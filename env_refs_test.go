@@ -138,6 +138,11 @@ func TestEnvRefsEveryWriterRefusesAnUnlistedReference(t *testing.T) {
 	env := newProcessEnv()
 	n := envRefsNode(t, "LISTED_KEY", env)
 	ctx := n.Ctx
+	// the boot reads its root key and the node's own service name, nothing else
+	boot := len(env.reads)
+	for _, r := range env.reads[:boot] {
+		assert.Contains(t, []string{"env/root", "OTEL_SERVICE_NAME"}, r, "the boot read only its root key and the node's service name")
+	}
 
 	// the environment document and the overrides
 	for _, kind := range []catalog.SettingsKind{catalog.SettingsEnvironment, catalog.SettingsOverrides} {
@@ -196,10 +201,7 @@ func TestEnvRefsEveryWriterRefusesAnUnlistedReference(t *testing.T) {
 	_, err = n.App.PutRecipe.Do(ctx, "gh", catalog.ConnectionRecipe{Name: "gh", Kind: "oauth2", AuthorizeURL: "https://x.example/a", TokenURL: "https://x.example/t", ClientID: "id", ClientSecret: "${LISTED_KEY}"})
 	require.NoError(t, err)
 
-	for _, r := range env.reads {
-		if r == "OTEL_SERVICE_NAME" {
-			continue // the node's own service name, read once at boot, never a reference
-		}
+	for _, r := range env.reads[boot:] {
 		assert.Equal(t, "env/root", r, "no write read the process environment")
 	}
 }
