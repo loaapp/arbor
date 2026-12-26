@@ -323,7 +323,7 @@ store/plantest/       what the Postgres store's test packages share: the seeding
 store/redis/          EphemeralStore implementation (targets MemoryDB in prod: cluster mode, hash-tag keys);
                       a write of several commands is one Lua call, never a MULTI/EXEC transaction
                       (`TestNoTransactionalPipelineInTheStore`: a refused MULTI leaves go-redis's connection with
-                      replies unread)
+                      replies unread); the node reaches it through redis_spec.go (a host:port, or a redis:// or rediss:// URL with a user, a CA file and a ${NAME} password reference, never a literal password: docs/model.md "The node's connection to Redis")
 store/localfs/        ArtifactStore on a local directory (S3 stand-in)
 archive/              the archive file of a closed session (docs/2026-10-04-design-archive.md §2): gzip JSON Lines with a versioned
                       header, a streaming writer and reader over domain's rows; imports domain only

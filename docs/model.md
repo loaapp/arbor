@@ -6033,7 +6033,8 @@ a `.env` file is read first):
 |---|---|---|
 | `--listen` | `:8080` (node), `127.0.0.1:8080` (serve) | the one listener |
 | `--store` | `memory | sqlite[:path] | postgres://…`; empty uses `--postgres` | the coordination store; on Postgres the node's pool holds the larger of 4 and its CPUs unless the URL sets `pool_max_conns` (each node a pool of its own, so a fleet's connections are that times its nodes) |
-| `--ephemeral` | `memory | redis:<addr>`; Redis beside Postgres, else memory | the ephemeral store |
+| `--ephemeral` | `memory | redis:<addr> | redis://[user@]<addr> | rediss://[user@]<addr>`; Redis beside Postgres, else memory | the ephemeral store; the URL forms and the password's reference are in "The node's connection to Redis" below |
+| `--redis`, `--trace-redis` | `localhost:6379`; none | the Redis `--ephemeral` defaults to beside Postgres, and the trace store's own instance; both take every spelling `--ephemeral` does |
 | `--redis-readers` | 256 | the Redis client's pool for blocking reads: one connection for each open tail (below) |
 | `--data-dir` | `~/.arbor` | the SQLite file, blobs, `arbor.token`, `tls/` |
 | `--artifact-dir` | memory, or `<data-dir>/artifacts` with SQLite | the blob store |
@@ -6096,6 +6097,35 @@ sign that a node has more open tails than `--redis-readers`**: a tail that waite
 ends its stream, and its client reconnects by its cursor and loses nothing; the commands' pool's `waits` and
 `timeouts` stay at zero through it. The metrics are read from the store as the node opened it, so a `--dev`
 node, whose stores run through the chaos decorator, reports them too.
+
+**The node's connection to Redis (K-50, `redis_spec.go`).** One spec names an instance, for `--ephemeral`, `--redis` and
+`--trace-redis` alike, and one function (`redisConn`) builds the options of both pools and of the cluster client from it:
+- `host:port` (or several seeds, comma-separated) and `redis:host:port`: plain, no user, as ever.
+- `redis://[user@]host:port[,host:port…]`: plain, with an ACL user.
+- `rediss://[user@]host:port[,host:port…]`: TLS (1.2 or later), the server verified against the system roots; a single
+  server's certificate must name its seed's host, a cluster's nodes each their own. `?ca=/path/ca.pem` trusts that one CA
+  instead of the system roots. No spelling turns the verification off.
+- The password is never in the spec: `?password_ref=${NAME}` names the process variable that holds it, read through the
+  node's environment (`Deps.EnvLookup`, as `--master-key-ref` is, not bounded by `--env-refs`). A URL that carries one
+  (`user:pass@`, `?password=`) is refused at boot, `req.invalid` naming the setting (`ephemeral`, `trace_redis`) and never
+  repeating the value. `secret:<ref>` is not accepted: the secret plane is on the database, which opens after the
+  ephemeral store.
+- User, password and TLS apply to both pools, to every node a cluster client discovers and to the trace store's instance
+  (each spec its own). A rejected login is one refusal that says so (`req.invalid`), not "refused INFO cluster".
+- The spec, its user, its reference and its CA path are not printed: the boot's description of its stores carries the
+  addresses alone (`storeAddress`), and a refusal or a ping error names the addresses only.
+
+A narrow ACL for the node's user (derived from `store/redis` and the clients in `external.go`; go-redis's own connection
+setup sends `HELLO 3` with the credentials and `CLIENT SETINFO`, the latter's refusal ignored):
+
+| What | Commands | Keys |
+|---|---|---|
+| the store | `GET SET DEL HGET HGETALL HDEL PEXPIRE PTTL XADD XREAD XRANGE XREVRANGE XLEN XINFO` | `arbor:{*}:*` (every key is `arbor:{<session>}:<name>`; a trace is `arbor:{trace:<id>}:…`, the fleet's metrics `arbor:{fleet}:…`) |
+| the hash write (one Lua script, `HashSet`) | `EVALSHA`, and `EVAL` when the server has no such script (`NOSCRIPT`); `HSET` and `PEXPIRE` inside it | the same keys |
+| the boot | `INFO cluster` (refused: the boot says it cannot tell a cluster from a single server) and `PING` | |
+| a cluster client | `CLUSTER SLOTS` (the topology) | |
+
+As a Redis ACL rule: `on >… ~arbor:{*}:* +hello +auth +client|setinfo +ping +info|cluster +cluster|slots +get +set +del +hget +hgetall +hdel +hset +pexpire +pttl +xadd +xread +xrange +xrevrange +xlen +xinfo|stream +evalsha +eval`. `EVAL` and `HSET` are inside the script, which Redis checks against the same user. MemoryDB takes the same rules in its ACL. A trace store on its own instance needs the same list.
 
 **The duration of the node's calls to the ephemeral store** (`arbor.ephemeral.call.duration_seconds`,
 built 2026-11-16, `ephemeral_timed.go`, K-55). The root wraps the ephemeral store, whatever it is (Redis, memory,

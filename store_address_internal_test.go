@@ -15,7 +15,8 @@ func TestStoreAddressesNameNoCredential(t *testing.T) {
 		"sqlite:/var/lib/arbor/arbor.db":                                 "/var/lib/arbor/arbor.db",
 		"memory":                                                         "",
 		"redis:cache.internal:6379":                                      "cache.internal:6379",
-		"redis:redis://default:pw@cache.internal:6380/2":                 "cache.internal:6380/2",
+		"rediss://default@cache.internal:6380?password_ref=${PW}":        "cache.internal:6380",
+		"rediss://default:pw@cache.internal:6380":                        "", // a literal password is refused at boot; the address names nothing of it
 		"s3://blobs/arbor":                                               "s3://blobs/arbor",
 	} {
 		assert.Equal(t, want, storeAddress(in), in)

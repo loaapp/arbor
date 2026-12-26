@@ -3,7 +3,6 @@ package arbor
 import (
 	"context"
 	"errors"
-	"net"
 	"runtime"
 	"strings"
 	"time"
@@ -145,54 +144,49 @@ type noRetryCmd struct{ goredis.Cmder }
 
 func (noRetryCmd) NoRetry() bool { return true }
 
-// openRedis backs the ephemeral edge with Redis/MemoryDB. addr is the
-// server's address, or several comma-separated seeds. The node asks the
-// server it dialled whether it runs in cluster mode (INFO cluster,
-// cluster_enabled:1): if so it builds the cluster client seeded with the
-// addresses, else the single-node client. A MemoryDB cluster is one
-// configuration endpoint, so the answer is the server's, not the number of
-// addresses.
-func openRedis(ctx context.Context, addr string) (domain.EphemeralStore, func() error, error) {
-	return openRedisPools(ctx, addr, redisPools{}, nil)
+// openRedis backs the ephemeral edge with Redis/MemoryDB. spec is the
+// server's address, several comma-separated seeds, or a redis:// or
+// rediss:// URL (redisSpec). The node asks the server it dialled whether it
+// runs in cluster mode (INFO cluster, cluster_enabled:1): if so it builds
+// the cluster client seeded with the addresses, else the single-node client.
+// A MemoryDB cluster is one configuration endpoint, so the answer is the
+// server's, not the number of addresses.
+func openRedis(ctx context.Context, spec string) (domain.EphemeralStore, func() error, error) {
+	return openRedisPools(ctx, spec, redisPools{}, nil)
 }
 
 // openRedisVia is openRedis with the connection's dialer given (nil: the
 // client's own), the seam the tests count and cut connections through.
-func openRedisVia(ctx context.Context, addr string, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (domain.EphemeralStore, func() error, error) {
-	return openRedisPools(ctx, addr, redisPools{}, dial)
+func openRedisVia(ctx context.Context, spec string, dial redisDialer) (domain.EphemeralStore, func() error, error) {
+	return openRedisPools(ctx, spec, redisPools{}, dial)
 }
 
-// openRedisPools is openRedisVia with the pools' sizes given. The store has
-// two clients of one address and the same options, each with a pool of its
-// own: the commands' (every call but a blocking read) and the readers' (the
-// blocking reads of the tails), so a command never waits for a connection
-// a reader holds (store/redis NewEphemeralStoreWithReaders). Both are closed
-// by the closer returned.
-func openRedisPools(ctx context.Context, addr string, pools redisPools, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (domain.EphemeralStore, func() error, error) {
+// openRedisPools is openRedisVia with the pools' sizes given, a password
+// reference read from the process environment.
+func openRedisPools(ctx context.Context, spec string, pools redisPools, dial redisDialer) (domain.EphemeralStore, func() error, error) {
+	return openRedisSpec(ctx, "ephemeral", spec, nil, pools, dial)
+}
+
+// openRedisSpec is the one door to a Redis instance: the ephemeral store's
+// and the trace store's both come through it. field names the setting the
+// spec came from; lookup is the node's environment (nil: os.LookupEnv), where
+// the password reference is read. The store has two clients of one address
+// and the same options (redisConn builds them), each with a pool of its own:
+// the commands' (every call but a blocking read) and the readers' (the
+// blocking reads of the tails), so a command never waits for a connection a
+// reader holds (store/redis NewEphemeralStoreWithReaders). Both are closed by
+// the closer returned.
+func openRedisSpec(ctx context.Context, field, spec string, lookup func(string) (string, bool), pools redisPools, dial redisDialer) (domain.EphemeralStore, func() error, error) {
 	pools = pools.withDefaults()
-	var seeds []string
-	for _, a := range strings.Split(addr, ",") {
-		if a = strings.TrimSpace(a); a != "" {
-			seeds = append(seeds, a)
-		}
+	rs, err := parseRedisSpec(field, spec)
+	if err != nil {
+		return nil, nil, err
 	}
-	if len(seeds) == 0 {
-		return nil, nil, domain.Invalid("redis address is empty", domain.FieldDetail("ephemeral", "required", addr))
+	conn, err := rs.conn(ctx, lookup)
+	if err != nil {
+		return nil, nil, err
 	}
-	singleOptions := func(poolSize int) *goredis.Options {
-		return &goredis.Options{
-			Addr:                  seeds[0],
-			PoolSize:              poolSize,
-			MaxRetries:            redisMaxRetries,
-			DialerRetries:         redisDialerRetries,
-			DialTimeout:           redisDialTimeout,
-			ReadTimeout:           redisReadTimeout,
-			WriteTimeout:          redisWriteTimeout,
-			ContextTimeoutEnabled: true,
-			Dialer:                dial,
-		}
-	}
-	single := goredis.NewClient(singleOptions(pools.Commands))
+	single := goredis.NewClient(conn.single(pools.Commands, dial))
 	pctx, cancel := context.WithTimeout(ctx, redisPingTimeout)
 	defer cancel()
 	info, err := single.Do(pctx, "INFO", "cluster").Text()
@@ -200,29 +194,23 @@ func openRedisPools(ctx context.Context, addr string, pools redisPools, dial fun
 		_ = single.Close()
 		var reply goredis.Error // an error reply: the server answered and refused
 		if errors.As(err, &reply) {
+			if m := reply.Error(); strings.HasPrefix(m, "WRONGPASS") || strings.HasPrefix(m, "NOAUTH") || strings.HasPrefix(m, "ERR AUTH") {
+				return nil, nil, domain.Invalid("redis refused the user and password this node gave ("+rs.String()+"): check the user and the variable the spec's password_ref names",
+					domain.FieldDetail(field, "auth", "the server's reply: "+m))
+			}
 			// Guessing "single" for a server that would not say would be MOVED
 			// on every key of a cluster, so the boot is refused, with the reason.
 			return nil, nil, domain.Unavailable("redis refused INFO cluster, which tells a cluster from a single server", reply)
 		}
-		return nil, nil, domain.Unavailable("redis ping", err)
+		return nil, nil, domain.Unavailable("redis ping ("+rs.String()+")", err)
 	}
 	if !strings.Contains(info, "cluster_enabled:1") {
-		readers := goredis.NewClient(singleOptions(pools.Readers))
+		readers := goredis.NewClient(conn.single(pools.Readers, dial))
 		return arborredis.NewEphemeralStoreWithReaders(single, readers, "arbor"), closeBoth(single, readers), nil
 	}
 	_ = single.Close()
 	clusterClient := func(poolSize int) *goredis.ClusterClient {
-		cc := goredis.NewClusterClient(&goredis.ClusterOptions{
-			Addrs:                 seeds,
-			PoolSize:              poolSize, // one a server node
-			MaxRetries:            redisMaxRetries,
-			DialerRetries:         redisDialerRetries,
-			DialTimeout:           redisDialTimeout,
-			ReadTimeout:           redisReadTimeout,
-			WriteTimeout:          redisWriteTimeout,
-			ContextTimeoutEnabled: true,
-			Dialer:                dial,
-		})
+		cc := goredis.NewClusterClient(conn.cluster(poolSize, dial))
 		cc.AddHook(noRetryHook{})
 		return cc
 	}
@@ -230,7 +218,7 @@ func openRedisPools(ctx context.Context, addr string, pools redisPools, dial fun
 	if err := cc.Ping(pctx).Err(); err != nil {
 		_ = cc.Close()
 		_ = readers.Close()
-		return nil, nil, domain.Unavailable("redis cluster ping", err)
+		return nil, nil, domain.Unavailable("redis cluster ping ("+rs.String()+")", err)
 	}
 	return arborredis.NewEphemeralStoreWithReaders(cc, readers, "arbor"), closeBoth(cc, readers), nil
 }
