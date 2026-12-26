@@ -279,6 +279,12 @@ secrets/              the secret plane, a third plane beside the catalog and the
                       secrets.ResolveTemplate (a header value's references resolved first, its {app} and {partition}
                       placeholders substituted into the literal text after and never scanned again) and
                       secrets.Env, the one environment read. Imports domain only; its stores also secrets
+content/cipher/       the built-in content cipher (docs/2026-12-26-design-content-encryption.md): domain.ContentCipher over a
+                      domain.KeySource: AES-256-GCM with a random nonce per value (sealed text enc1.<alg>.<keyid>.<data>,
+                      domain.ParseSealed), the keyed HMAC-SHA-256 digest under the scope's digest subkey, STREAM-style chunked
+                      AEAD for blobs (1 MiB segments). Imports domain only; key derivation is domain.DeriveKey alone
+                      (TestContentCryptoStaysApart). Its suite is domain/ciphertest (Fake, an in-memory KMS-like KeySource);
+                      arbor.WithContentKeySource / WithContentCipher plug another (nothing seals until C3)
 tokens/               the token source, the node's own credential at the outside issuer (docs/2026-11-11-design-identity.md §9):
                       tokens.Source, the domain.TokenSource (a token by audience, app and scope: an ES256 client
                       assertion signed through go-jose with the fleet's active key, read at each assertion; a
