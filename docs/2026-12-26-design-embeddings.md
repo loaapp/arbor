@@ -1,6 +1,6 @@
 # Search with embeddings
 
-**Design · proposed · written with Claude for the owner's review. Nothing is built.**
+**Design · accepted, 2026-12-26 · written with Claude; the owner's rulings D7 to D11 are folded in (§2.1). Nothing is built.**
 
 Written 2026-12-26 as the brief for search's second stage: embeddings computed through the
 model gateway, a hybrid ranking of the lexical and the vector result, and today's BM25 kept
@@ -23,6 +23,13 @@ alone, as it is now. Vectors are plain `float32` blobs searched exactly in Go, n
 index: it is the one choice that works on all three stores, in the tests, and under encryption
 (§5, §6). Each module owns its vectors; they share a small library of ranking code, not a
 service.
+
+Since the owner's rulings of 2026-12-26 (§2.1), what is embedded and indexed is **redacted
+text**: a PII detector, whose seam the content-encryption brief defines
+(`docs/2026-12-26-design-content-encryption.md` §14A), replaces identifiers with typed
+markers before a chunk is embedded or indexed. The index is stored clear when a detector
+ran, and sealed and searched in the node's memory when none did; the node's status says
+which (§6).
 
 ## 1. What exists today
 
@@ -125,18 +132,39 @@ that wrote `hybrid` today has said what it wants.
   (`Module.Settings()`, nil today for artifacts and memory); an app's `uses` declares what an
   app needs.
 
-## 2. Decisions for the owner
+## 2. Decisions
 
 | # | Decision | Recommendation |
 |---|---|---|
 | D1 | Where embeddings are called | A new optional face on a provider, `model.Embedder`, and `Gateway.Embed`, reusing resolution, admission, breaker and pricing; chat API first (`/embeddings`) |
 | D2 | Where vectors live | Each module keeps its own rows (artifacts, memory, the build's docs), `float32` blobs, exact search in Go; a shared pure library for chunking, cosine and fusion |
-| D3 | Index technology | No pgvector, no sqlite-vec, no external vector database in the first build; pgvector only later, as an accelerator behind the same interface, when a scope outgrows exact search |
-| D4 | Encryption | A vector is content: encrypted at rest with the placement's key, decrypted into the node's memory to search; the BM25 vocabulary is never persisted, so it is not a stored leak (§6) |
+| D3 | Index technology | No pgvector, no sqlite-vec, no external vector database in the first build; pgvector or an external backend later, as an accelerator or a plugged retriever behind the same interface, usable on a redacted (clear) index (ruling D7, §6, §12.3) |
+| D4 | Encryption and redaction | The index holds redacted text (typed markers from the PII detector, content-encryption brief §14A); it is stored clear only when a detector ran, else sealed under the (app, partition) key and searched in the node; the node status reports the mode; no blanket `store_clear` (ruling D7, §6) |
 | D5 | Opt-in and fallback | `search: 'hybrid'` on a kind (exists), a `uses.memory` search flag, `embedding` settings; no model means BM25 alone, silently correct, never an error |
-| D6 | Who pays | The app, through a usage row per (app, partition, day) with a daily cap; a query's own embedding is reported as the tool call's cost |
+| D6 | Who pays | The app: daily caps per app only; usage recorded per (app, partition, day) so a per-partition cap can come later; a cap pauses indexing and search keeps working; a query's own embedding is reported as the tool call's cost (ruling D9) |
 | D7 | Session history | Not embedded in the first stage |
 | D8 | Pluggability | Three seams, each a Go interface with a contract suite, an in-memory implementation and a built-in default, replaced by a `With…` option on the root: the embedder, the retrieval backend (index and search) and the fuser (§12) |
+
+### 2.1 The owner's rulings, 2026-12-26
+
+The brief's own decisions above are numbered D1 to D8 in this document. The owner's rulings
+of 2026-12-26 are cited here as "ruling D7" to "ruling D11" (the numbers of the
+coordinator's list, which also holds D1 to D6 and D12 to D14 for the other two briefs).
+
+- **Ruling D7, redacted index.** Index redacted text, with typed markers from the PII
+  detector, before embedding and BM25. The index is stored clear only when a detector ran;
+  otherwise it is sealed and searched in memory. The node status reports the mode. A
+  detector catches identifiers, not sensitive facts, and the brief says so. Agents are
+  instructed to search semantically; an exact-value search means opting out of encryption,
+  or an external system reached through tools. There is no blanket `store_clear` (§6).
+- **Ruling D8, memory search.** `search_notes` ships in stage two, after artifacts (wave E6).
+- **Ruling D9, caps.** App caps only; usage recorded per (app, partition, day).
+- **Ruling D10, hosted models.** Any model is allowed, stated plainly in the settings' words
+  and the node status. "Require redaction before sending" is an opt-in setting per embedding
+  endpoint or provider, since some (Bedrock, for one) are trusted with personal data (§6, §9).
+- **Ruling D11, dev model.** `nomic-embed-text` through Ollama (§10).
+- **Ruling D1, key scope** (content-encryption brief): the key is the (app, partition) key,
+  never a placement key; this brief says so wherever it named a placement.
 
 ## 3. What is embedded, and how it is cut
 
@@ -146,9 +174,10 @@ that wrote `hybrid` today has said what it wants.
    the lint warning `hybrid-is-lexical` goes away when stage two lands. Instances written
    before the model is set are backfilled (§4.3).
 2. **Memory notes**, where the app opts in (`uses.memory: { search: true }`, written beside
-   its other options). Memory has no search today, so this stage also gives it a first one,
+   its other options). Memory has no search today, so stage two also gives it a first one,
    an agent tool `search_notes(query)` over the notes the agent may see, lexical alone with
-   no embedding model and hybrid with one. This is also the answer to a long working-memory
+   no embedding model and hybrid with one (ruling D8: it ships in stage two, after
+   artifacts, as wave E6). This is also the answer to a long working-memory
    index: a model asks for what it needs by meaning.
 3. **The bundle's reference files** (`docs/`), which the agent searches with `.docs({search:
    true})`. They are the same for every session of a build: embed once per build hash, keyed
@@ -244,7 +273,7 @@ a 50,000-note app does not drain a daily cap in a minute: it takes days at a mod
   `arbor:"app"` setting) is a cap the service honours by pausing, with `search status`
   reporting "paused at the day's cap". An unpriced model counts tokens and has no money cap
   (the same "unknown, never zero" rule); a token cap `embedding.max_tokens_per_day` covers it.
-  The partition is recorded so a deployment that bills by tenant can; the cap is the app's.
+  The partition is recorded so a deployment that bills by tenant can, and a per-partition cap can be added later; the cap is the app's alone (ruling D9). A cap hit **pauses indexing**: search keeps working on what is already indexed, and answers lexically for the rest.
 - **A query's embedding** is one short input made inside a tool call: the tool **reports it
   as the call's cost** (`ToolCall.ReportCost`), so the session's meter and its caps see
   what a search costs, as they see a model call. A route called by a person (not an agent)
@@ -262,11 +291,11 @@ a 50,000-note app does not drain a daily cap in a minute: it takes days at a mod
 
 | Option | For | Against |
 |---|---|---|
-| **pgvector** (HNSW or IVFFlat) in Postgres | one query does filter and nearest-neighbour; HNSW has the better recall and speed at a million rows; IVFFlat builds faster and smaller but needs training data in the table before the index is made | absent from `embedded-postgres` (§1.4), so the contract suite cannot run it without shipping a build; no equivalent on SQLite; a vector column in cleartext is a leak of content (§6); a filtered HNSW query on a selective filter can return fewer than k rows (pgvector's `hnsw.ef_search` and, since 0.8, iterative scan) |
+| **pgvector** (HNSW or IVFFlat) in Postgres | one query does filter and nearest-neighbour; HNSW has the better recall and speed at a million rows; IVFFlat builds faster and smaller but needs training data in the table before the index is made | absent from `embedded-postgres` (§1.4), so the contract suite cannot run it without shipping a build; no equivalent on SQLite; a vector column is clear, which is acceptable only for a redacted index (§6); a filtered HNSW query on a selective filter can return fewer than k rows (pgvector's `hnsw.ef_search` and, since 0.8, iterative scan) |
 | **sqlite-vec** | what pgvector is for SQLite | C, so not loadable by `modernc.org/sqlite`; a different driver is a build change |
 | **A pure-Go index in memory** (a Go HNSW library, or a flat scan) | works everywhere, testable, one implementation for all stores | an index per scope in each node's memory, rebuilt on a node's start; for a scope of 100,000 chunks of 768 floats a flat scan is about 300 MB and tens of milliseconds, an HNSW costs more memory on top |
 | **An external vector database** (Qdrant, Pinecone, Redis vector search) | scale and features | a fourth technology (`CLAUDE.md`: "Three technologies, no more"); a second place content lives, erases and checks must reach; MemoryDB's vector search would make Redis a store of content, which it is not |
-| **Exact search in a store table** (`float32` blobs) | the same schema and contract suite on memory, SQLite and Postgres; erase, fork, archive and the consistency checker are the module's own; encryption by the codec as for any content column | a scan per query: linear in the scope's chunk count |
+| **Exact search in a store table** (`float32` blobs) | the same schema and contract suite on memory, SQLite and Postgres; erase, fork, archive and the consistency checker are the module's own; a sealed index by the codec as for any content column, a redacted one clear (§6) | a scan per query: linear in the scope's chunk count |
 
 ### 5.2 Recommendation: blobs, exact search, per-scope cache
 
@@ -299,7 +328,7 @@ critical path:
 
 Why a partition's scope is small: a tenant's notes and documents are the unit of scale
 (`docs/2026-11-07-design-placement.md`: the partition is the tenant); a scan is over one
-placement's rows. The large-scope case, an app-wide kind of a million chunks, is exactly
+(app, partition)'s rows. The large-scope case, an app-wide kind of a million chunks, is exactly
 where the accelerator earns its keep and where the owner's eventual numbers decide.
 
 ### 5.3 Versioning
@@ -309,78 +338,88 @@ row. A row's schema carries no `vector(768)` type, so a model of a different siz
 migration: the blob's length is its dimension, checked against `dim` on read. The schema
 check (`schema_check.go`) sees plain tables.
 
-## 6. Encryption: are vectors content?
+## 6. Redaction and encryption: are vectors content?
 
-The roadmap row asks for content columns encrypted at rest, a key per placement wrapped by
-a master key, the session id as additional authenticated data, a decorator at every seam
-content crosses, and for the memory module's lexical index to be decided: "encode it, or say
-the vocabulary is clear". This design has to answer for three things: the **chunk text**,
-the **vector** and the **BM25 vocabulary**.
+Rewritten after the owner's ruling D7 (2026-12-26). The content-encryption brief
+(`docs/2026-12-26-design-content-encryption.md`, accepted the same day) seals content under
+**one key per (app, partition)** (its D1, never a placement key), wrapped by the app's, the
+environment's and the root. This design has to answer for three things: the **chunk text**,
+the **vector** and the **BM25 vocabulary**. The PII detector it relies on is that brief's
+(§14A: `domain.PIIDetector`, `arbor.WithPIIDetector`, the finding with its `Redacted` text
+and `Spans`, the built-in default `NoPII` that flags nothing, the suite `piitest`, wave
+C11); this brief uses it and does not redefine it.
 
-**The chunk text is content.** A chunk row would repeat the artifact's or note's text; it
-does not need to. The row stores a **ref and an offset range**, not the text: the snippet a
-hit returns is cut from the source at read time through the source module's own (encrypted)
-read. Nothing new is stored in clear, and a source's deletion or erase removes its chunks
-with it.
+**The index holds redacted text.** A chunk is cut from the source, then the detector
+replaces each value it finds with a typed marker (`[EMAIL]`, `[PHONE]`, ...), and the
+embedding, the BM25 terms and any stored text are made from the redacted text only. A
+query is redacted the same way before it is embedded. The chunk row keeps offsets into the
+**source** (the finding's spans map between the two), so a hit's snippet is still cut from
+the source at read time through the source module's own access check and decrypt: the
+snippet is the real text, the index is not. Two modes follow from whether a detector ran
+("ran" means a detector other than the built-in default is configured; the default flags
+nothing, so a node with no detector is in the second mode):
 
-**A vector is content.** An embedding is a lossy but not a safe summary of its text: it
-supports similarity queries by anyone holding it (which documents are near this one?), and
-published *embedding inversion* attacks (Vec2Text and its successors) recover short texts,
-names and numbers from a dense vector of a common model with high fidelity. A leaked table
-of vectors is therefore a leak of an approximation of the text, and an attacker with the
-vectors and the same model can run searches against them. For a deployment that encrypts
-content to hold up against a read of the database, **the vector column is a content column
-and is encrypted with the same codec, key per placement, AAD the source's id**.
-
-**What encryption costs a vector search.** A pgvector index cannot be built over
-ciphertext: the database has to see the floats to compute a distance, so an encrypted column
-and an in-database nearest-neighbour query are incompatible. This is the main argument for
-D2 and D3: **with blobs and a search in the node, it works unchanged.** The node reads the
-placement's ciphertext rows, decrypts them with the key the node already holds for that
-placement, holds the decoded matrix in its memory (the cache of §5.2) and searches there.
-The database never sees a float. The cost is that the node's memory holds plaintext
-vectors, which is exactly the trust boundary of every other decrypted content (a step's
-state, a note) and no wider; the cache is dropped with the placement's key (an erase
-destroys the key, which makes every cached matrix for it unreachable by design: a node
-drops the entry when it learns the key is gone, within the cache's own invalidation).
-
-The options, then:
-
-| Option | Meaning | Verdict |
+| Mode | The index | Where it is searched |
 |---|---|---|
-| **A. Vectors encrypted as content, searched in the node** | blob per chunk, codec at the module store seam, cache decrypted in memory | **Recommended.** Feasible on every store, the same contract suite, honest under inversion, costs a cold-start read and decrypt of a scope's vectors (about 3 KiB a chunk at 768 floats: a fast AEAD pass) |
-| **B. Vectors clear, text encrypted** | the vector is "control", an index on the database | Rejected as the default. It is the pgvector-friendly way and it leaks a content approximation to anyone who reads the table or a backup. Acceptable only as a deployment's explicit choice (`embedding.store_clear`), documented as a weaker mode, off by default, and never when content encryption is on |
-| **C. Encrypted search** (homomorphic or searchable encryption, a secure enclave for search) | the database computes on ciphertext | Rejected: research cost and latency far beyond the need, and no store supports it |
-| **D. A coarser, quantized or rotated vector** that is "safe" to store clear | reduce inversion fidelity | Rejected: unproven, loses recall and still leaks neighbourhoods |
-| **E. Embed with a local model so no content leaves the node** | the provider never sees the text | Orthogonal, and a **separate disclosure the owner decides**: the embedding provider receives every chunk's text. A hosted embedding model is an outbound disclosure of content like a chat call is, and the setting's words say so (§9). For the work-account and sensitive cases the setting `embedding.model` should point at a local or a self-hosted endpoint |
+| **Redacted, clear** (a detector ran) | vectors, chunk rows and any persisted terms are stored clear: they hold markers where identifiers were | in the node, or in SQL: pgvector, and a plugged external backend, become usable on it (§5.2, §12.3) |
+| **Sealed** (no detector ran) | the vector blob is sealed as content under the scope's key, through the codec at the module store seam | in the node's memory only, from decrypted vectors per (app, partition, kind), as the artifacts search is; the database never sees a float |
 
-**The BM25 vocabulary.** `textindex` is built in memory from the source's decrypted text and
-**never persisted** (§1.1), so no vocabulary or posting list exists at rest. It is not a
-stored leak; the roadmap's question ("encode it, or say the vocabulary is clear") is
-answered by **neither, there is nothing stored**: the index is derived in memory after the
-content's own decrypt, as the vector matrix is. The one thing to guard is the opposite
-temptation: persisting the index to avoid a rebuild would create a content-bearing table
-(terms are content), and the same codec rule would then apply to it. This design does not
-persist it. (If a later stage persists posting lists for speed, its terms are content and its
-rows go under the codec: stated here so the content-encryption design's field list gets it.)
+The node's status (`search status`, and the node's own status route) **reports the mode**
+and, in the first, the detector. Each chunk row records the mode and the detector's id and
+version it was made under, and a row of another mode is re-embedded, never mixed, as a row of
+another model is (§4.2): adding, changing or removing a detector marks the index stale and
+the backfill (§4.3) rebuilds it.
 
-**What the content-encryption design must therefore add** to its field list:
-`artifacts_chunk.vector`, `memory_chunk.vector`, the docs table's vectors, **and** the
-chunk's ref and offsets are control (clear), the heading path is content (a heading is text:
-encrypted, or dropped from the row and read from the source at hit time, which this design
-prefers: no content at all in the chunk row but the vector). The decorator's honesty test in
-`internal/boundaries` classifies the new store methods like any other. The usage row
-(`search_usage`) is cost, control and clear. Telemetry never carries a chunk's text or a
-query (the scrubber seam), only counts and the cost attributes.
+**The limit, stated plainly.** A detector catches identifiers (names, emails, account
+numbers), not sensitive facts. "The patient has a rare blood disorder" passes a detector
+unchanged, and so does its embedding. Redaction is therefore a deliberate trade the setting's
+words and the node's status say aloud, not a guarantee of privacy: an app whose sensitive part
+is the facts runs with no detector (the sealed mode) or keeps the content in a system it
+reaches through tools. Embeddings of unredacted text are known to leak much of their source
+(Vec2Text and its successors recover short texts, names and numbers from a dense vector of a
+common model), which is why an unredacted index is never stored clear: there is no blanket
+`embedding.store_clear` (the first draft's option B is dropped).
 
-**Recommendation (D4):** treat vectors as content, encrypted at rest under the placement's
-key and searched in the node; persist nothing of the lexical index; state the
-embedding-provider disclosure in the setting's words; sequence the build so the chunk table
-is written **through the module store seam the codec will wrap** (all reads and writes in
-one interface), so the codec lands on it without a change. If content encryption is not
-built before stage two, the vector column ships in clear *only on stores where the content
-columns are also clear*, and the codec adds it to the list; there is no state in which text
-is encrypted and its vector is not.
+**What this asks of agents and authors.** Search is by meaning. The tool's description
+(§7.3) tells the agent to describe what it wants rather than quote an exact value, and the
+docs say that an exact-value search (find the note with this email) is not what the index
+does: it needs the app to opt out of encryption for that content, or an external system the
+agent reaches through its tools.
+
+**The hosted model sees the text it is sent.** What goes to the embedding endpoint is the
+redacted chunk when a detector ran and the whole chunk when none did. Any model is allowed
+(ruling D10), and the setting's words and the node's status say plainly which model, whether
+it is hosted, and whether the text is redacted before it leaves. Some providers (Bedrock, for
+one) are trusted with personal data and the owner does not want redaction forced on them; for
+the ones that are not, **`embedding.require_redaction`** is an opt-in per embedding endpoint or
+provider (§9): when it is on for the endpoint in use, a chunk no detector has run over is not
+sent, indexing pauses with `search status` saying "paused: redaction required, no detector",
+and search answers lexically (§7.4). Off is the default.
+
+**The BM25 vocabulary.** `textindex` is built in memory from the source's text and **never
+persisted** (§1.1), so no vocabulary or posting list exists at rest: it is not a stored leak.
+For a kind or a note set that searches by hybrid, the in-memory index is built from the
+redacted text too, so both lists are drawn from what the index holds. The artifacts module's
+existing lexical-only search is unchanged (content-encryption brief §11). If a later stage
+persists posting lists for speed, they follow the mode rule above: clear when redacted, sealed
+otherwise.
+
+**What the content-encryption design's field list gets.** `artifacts_chunk.vector`,
+`memory_chunk.vector` and the docs table's vectors are classed by mode: sealed through the
+codec when no detector ran, clear when one did (the policy table says `seal|clear by index
+mode`, and the honesty test in `internal/boundaries` checks both branches). The chunk's ref and
+offsets are control (clear). The heading path is dropped from the row and read from the source
+at hit time (a heading is text and may hold an identifier), so a chunk row holds no text, only
+the vector. The usage row (`search_usage`) is cost, control and clear. Telemetry never carries
+a chunk's text or a query (the scrubber seam), only counts and the cost attributes.
+
+**Recommendation (D4):** index redacted text; store it clear only when a detector ran and
+sealed otherwise; report the mode; persist nothing of the lexical index; sequence the build so
+the chunk table is written **through the module store seam the codec will wrap** (all reads and
+writes in one interface), so the codec lands on it without a change. If content encryption is
+not built before stage two, the vector column ships in clear *only on stores where the content
+columns are also clear*, and the codec adds it to the list; there is no state in which text is
+sealed and an unredacted vector is stored clear.
 
 ## 7. Query
 
@@ -434,7 +473,10 @@ refs.
   embedder unavailable, the breaker open, the day's cap). A hit's `score` is the fused
   score; `source`, `ref`, `section`, `snippet` are as now, so `read(ref, {section})` follows.
   The tool's description says what is searchable and whether meaning is in play, as the
-  lexical one lists its sources (`tools.go:430`).
+  lexical one lists its sources (`tools.go:430`), and **instructs the agent to search by
+  meaning**: describe what is wanted in words, not an exact identifier, since the index holds
+  redacted text (§6). An exact value is looked up through an external system the agent
+  reaches through its tools, or the app opts that content out of encryption.
 - **HTTP route:** the module's `GET /search` (`?q=, ?kinds=, ?limit=`, `routes.go:28,53`) gains `?mode=` in place (no new path, no alias) and the memory module's
   equivalent, both under the access rules of their module. `@arbor/client`'s search gains
   `mode` and the reply's `mode`.
@@ -493,12 +535,12 @@ and their words in `catalog/settings_schema_text.go`:
 
 | Key | Scope | Meaning |
 |---|---|---|
-| `embedding.model` | env, app | A `domain.ModelConfig` as `model.<role>` is (`domain/settings.go:53`; role `embedding`): provider record, model, API (`chat`), base URL, key, limits, a stated price. The words say plainly: **the provider receives the text of every chunk**; point it at a local or self-hosted endpoint for private content |
+| `embedding.model` | env, app | A `domain.ModelConfig` as `model.<role>` is (`domain/settings.go:53`; role `embedding`): provider record, model, API (`chat`), base URL, key, limits, a stated price. Any model is allowed. The words say plainly: **the provider receives the text of every chunk, redacted when a detector ran and whole when none did**; the node status says which model and whether it is hosted. Point it at a local or self-hosted endpoint, or a provider you trust with personal data, for private content |
 | `embedding.dimensions` | app | Ask a model that supports it for shorter vectors; part of the model id |
 | `embedding.max_micros_per_day`, `max_tokens_per_day` | app | The caps of §4.4; 0 is no cap, stated |
 | `embedding.batch` | env | Chunks per call, default 64 |
 | `embedding.weights` | app | Fusion weights, default `[1, 1]` |
-| `embedding.store_clear` | env | The weaker mode of §6 option B, off |
+| `embedding.require_redaction` | env, app | On the embedding model's own record, per endpoint or provider (ruling D10): when true, a chunk is sent only after a detector ran over it, and indexing pauses otherwise. Default false; some providers (Bedrock) are trusted with personal data |
 
 Role-level model records already merge, override per environment and redact secrets
 (`docs/configuration-model.md`); no new mechanism. A bundle's `uses` says *what* searches
@@ -511,8 +553,8 @@ and a fleet on a hosted model without a change.
 
 The owner's machine runs Ollama at `localhost:11434/v1` (`CLAUDE.md`, Housekeeping), which
 serves `POST /v1/embeddings` in OpenAI's shape. The dev path needs only an embedding model
-pulled (for example `nomic-embed-text` at 768 dimensions or `mxbai-embed-large` at 1024; the
-choice is the owner's and not a dependency of the design) and, in the project's settings,
+pulled (the dev default is `nomic-embed-text` at 768 dimensions, the owner's ruling D11;
+`mxbai-embed-large` at 1024 is the larger option and not a dependency of the design) and, in the project's settings,
 `model.embedding: {api: chat, base_url: http://localhost:11434/v1, model: nomic-embed-text,
 price: {input: 0, output: 0}}`. `arbor dev watch` applies it with `--set`. The local model is
 priced at zero as a statement, so `search status` shows tokens and no money. The `chat`
@@ -609,7 +651,7 @@ remains for the tables behind it.
 **Arbor decides, and the backend is never trusted to.** Both options, and the rule:
 
 - **Namespaces carry the hard boundary.** The module addresses a backend by a namespace it
-  derives, `<app>/<placement>/<kind>` (the placement is the tenant, `docs/2026-11-07-design-
+  derives, `<app>/<partition>/<kind>` (the partition is the tenant, `docs/2026-11-07-design-
   placement.md`), never by anything the caller supplies. A query reaches only the namespaces
   of the caller's resolved scopes (`readKeys`, `treeKeys`, §7.2); a participant or an agent
   cannot name another.
@@ -636,31 +678,35 @@ remains for the tables behind it.
 
 ### 12.3 Encryption when the backend is external
 
-§6's answer, vectors encrypted and searched in the node, **holds only for the built-in
-retriever**: a pgvector index, an OpenSearch domain or Pinecone must see floats to compute
-distance, so for a plugged backend the vector **is clear to that backend** and the
-encryption stance becomes a choice the embedder of Arbor makes, stated by the system:
+§6's two modes decide what a plugged backend may hold. The sealed mode (no detector ran) holds
+**only for the built-in retriever**: a pgvector index, an OpenSearch domain or Pinecone must see
+floats to compute distance. The redacted mode (ruling D7) changes that: an index made from
+redacted text is stored clear by design, so a pgvector column or an external backend is
+**usable on a redacted index**, with its own at-rest encryption and access control, and the
+backend receives markers where identifiers were. What the backend receives is stated by the
+system:
 
 - `Retriever.Caps().Encryption` is one of `node` (the node searches over decrypted vectors:
-  the built-in), `backend` (the backend holds clear vectors and its own at-rest encryption
-  and access control, the usual managed-service case) or `bring-your-own` (the backend takes
-  a key handle from the embedder's KMS, a vendor's client-side scheme). Arbor does not
-  claim for a plugged backend what only the node can prove.
-- When **content encryption is on** (the roadmap's P1 row) and the retriever's mode is not
-  `node`, the node **refuses to start** (or refuses the app's declaration, `conflict.search_
-  backend_clear`) unless the deployment names the exception (`embedding.allow_clear_backend:
-  true`, naming the backend, so the record of the decision is the setting). There is no
-  silent downgrade: text encrypted and its vector in a clear external index is the one state
-  §6 forbids, so it takes an explicit act, as `embedding.store_clear` did.
-- What goes to a plugged backend is minimal: **ids, vectors and filters**, plus text only
-  for a backend whose `Caps.TextIn` is true (a lexical or integrated-inference one), and the
-  setting's words say that the backend and the embedder (if hosted) each receive content.
-  Never the source's access metadata beyond the namespace and filter keys.
-- A **bring-your-own encryption** is also possible one layer up: the content-encryption
-  codec is itself a seam (the roadmap's "stateless decorator in the shape of `store/routed`");
-  whether it takes a pluggable `KeyProvider` (KMS, HSM, a customer-held key) is that
-  design's call, and this brief only requires that the chunk tables go through it (§6) so a
-  plugged key provider reaches vectors the same as text.
+  the built-in, sealed mode), `backend` (the backend holds the vectors clear and its own
+  at-rest encryption and access control, the usual managed-service case) or `bring-your-own`
+  (the backend takes a key handle from the embedder's KMS, a vendor's client-side scheme).
+  Arbor does not claim for a plugged backend what only the node can prove.
+- **The refusal narrows to the unredacted index.** When content encryption is on and the
+  retriever's `Caps.Encryption` is not `node`, the node refuses to start (or refuses the app's
+  declaration, `conflict.search_backend_clear`) **only if no detector ran**, since then the
+  backend would hold vectors of unredacted text in clear. With a detector configured there is
+  no refusal; the status reports "redacted, clear, on <backend>". A deployment that wants an
+  unredacted index in a clear backend anyway names the exception (`embedding.
+  allow_clear_backend: true`, naming the backend, so the record of the decision is the
+  setting). There is no silent downgrade.
+- What goes to a plugged backend is minimal: **ids, vectors and filters**, plus text only for a
+  backend whose `Caps.TextIn` is true (a lexical or integrated-inference one), and then the
+  **redacted** text; the setting's words say that the backend and the embedder (if hosted) each
+  receive content. Never the source's access metadata beyond the namespace and filter keys.
+- A **bring-your-own encryption** is one layer up: the content-encryption brief makes the
+  key source and the cipher pluggable (`WithContentKeySource`, `WithContentCipher`, its
+  Decision 10), and this brief requires only that the sealed mode's chunk tables go through
+  the codec (§6), so a plugged key provider reaches vectors the same as text.
 
 ### 12.4 The three-technologies rule
 
@@ -691,12 +737,12 @@ green and the lexical behaviour unchanged. E1 and E2 can run in parallel.
 |---|---|---|---|
 | **E1** | `domain.Embedder` and its suite `embedtest`, the `arbor.WithEmbedder` option, `model.Embedder` (a provider's optional face), `chat.Provider.Embed` over `POST /embeddings` with batch, dimensions and usage; `Gateway.Embed` (resolve, admission, breaker, price, spans, the cost on the response); `scripted` embedder with faults | **M** | the embedder contract on scripted and chat (an `httptest` server of OpenAI's shape); gateway tests for fallback, breaker open, throttle, budget hold and pricing of an embedding call; the live Ollama test behind `tooltest` |
 | **E2** | `vecindex`: chunker, float32 blob codec, exact cosine over a matrix with a filter; `domain.Fuser`, `fusetest` and RRF as its default; `domain.Retriever`, `retrievertest` (isolation, filter, delete, idempotence), the in-memory retriever and `arbor.WithRetriever`/`WithFuser` | **M** | property tests on RRF and the codec round trip; chunker golden files over the docs of the repo; a benchmark of the scan at the sizes of §5.2 |
-| **E3** | The artifacts module over the `Retriever` seam (the built-in is the chunk table below; the module re-checks every match through `visible` whatever the backend): chunk table and store (memory, SQLite, Postgres) with `storetest`; chunks replaced on write in the same transaction; the pending service under a lease; the vector cache; hybrid in `Search`, `mode` and the fallback ladder; the `hybrid-is-lexical` lint warning retired and its test changed with a note | **L** | the chunk contract on three stores with faults; the lease and retry tests on the injected clock; the access-equals-lexical test; hybrid beats lexical on the synonym fixture; model change re-embeds, never mixes; the integration run on Postgres, since a store changes (a dispatched integration run, `CLAUDE.md`) |
-| **E4** | Cost and settings: `embedding.*` keys with tags and words, the usage table, the daily caps, `ToolCall.ReportCost` for a query, `search status` | **M** | the settings walk test (`TestTheConfigurationWalks`); cap pauses and resumes at the day's rollover on the clock; unpriced model counts tokens; usage row per app and partition |
+| **E3** | The artifacts module over the `Retriever` seam (the built-in is the chunk table below; the module re-checks every match through `visible` whatever the backend): chunk table and store (memory, SQLite, Postgres) with `storetest`; chunks replaced on write in the same transaction; the pending service under a lease; each chunk cut from the source, then redacted by the configured `domain.PIIDetector` (the interface and `NoPII` from content-encryption C11; a first slice of it may land alone) before it is embedded or indexed, the row recording the mode and detector; the vector cache; hybrid in `Search`, `mode` and the fallback ladder; the `hybrid-is-lexical` lint warning retired and its test changed with a note | **L** | the chunk contract on three stores with faults; the lease and retry tests on the injected clock; the access-equals-lexical test; hybrid beats lexical on the synonym fixture; model change re-embeds, never mixes; the integration run on Postgres, since a store changes (a dispatched integration run, `CLAUDE.md`) |
+| **E4** | Cost and settings: `embedding.*` keys with tags and words, the usage table, the daily caps (app only; the usage row per (app, partition, day); a cap pauses indexing, search keeps working), `embedding.require_redaction`, `ToolCall.ReportCost` for a query, `search status` reporting the mode | **M** | the settings walk test (`TestTheConfigurationWalks`); cap pauses and resumes at the day's rollover on the clock; unpriced model counts tokens; usage row per app and partition |
 | **E5** | The surface: agent tool `mode`, HTTP route, `@arbor/client`, CLI `search status|reindex`, SDK typing (`search: 'hybrid'` no longer warns), the docs page and the permission recipe lines (`cli/init.go`, `docs/agent.md`), a handoff note for the console under `docs/console-handoff/` | **M** | CLI surface tests (`agent_surface_test.go`, `--json`, `--yes` on `reindex`); route table and client route test; the docs search finds the page |
 | **E6** | Memory: chunk table and store on the same pattern, `search_notes`, `uses.memory.search`, the working-memory index's pointer to it | **M** | as E3 on memory's three stores and `storetest`; the note filter's scopes equal the lexical's |
 | **E7** | The bundle's reference files: the docs table keyed by build hash, embedded at the first hybrid query or at publish, shared across sessions | **S** | one embed per build hash across sessions; a new build re-embeds only changed files (the content hash) |
-| **E8** | A reference adapter proving the seam outside the module (a pgvector retriever, in its own package, tests under `tooltest` where the extension exists), the boundaries test of §12.4, the `Caps.Encryption` start-up check of §12.3. Content encryption joins: the chunk tables' vector columns on the codec's field list and honesty test (when that design is built, or in it) | **S**, inside that row | the codec's wrapped contract suites include the chunk stores; a test that a stored vector is not the plaintext blob |
+| **E8** | A reference adapter proving the seam outside the module (a pgvector retriever, in its own package, tests under `tooltest` where the extension exists), the boundaries test of §12.4, the `Caps.Encryption` start-up check of §12.3, refusing only an unredacted index. Content encryption joins: the chunk tables' vector columns on the codec's field list and honesty test, classed by index mode (when that design is built, or in it) | **S**, inside that row | the codec's wrapped contract suites include the chunk stores; a test that a sealed-mode vector is not the plaintext blob and a redacted-mode row holds no planted identifier |
 | **E9** (only if measured) | An accelerator: pgvector HNSW behind the interface where the extension is present; or an in-memory HNSW | **L** | recall at k against the exact result, on a scope of the measured threshold; skipped by `tooltest` where the extension is absent, failing where CI names it |
 
 A thin vertical slice for a first live look: E1, E2 and E3 for a single kind on SQLite and
@@ -721,21 +767,25 @@ own artifacts before E4 to E7 are spent.
   embedding wire, such as Bedrock's `InvokeModel`, would be a new API kind registered like
   the others, `providers.Register`, when needed).
 - **Persisting the lexical index.** §6: it is derived and in memory by design.
+- **Unredacted clear vectors** (`embedding.store_clear`, the first draft's option B): dropped by ruling D7; a clear index is a redacted one.
+- **A detector of sensitive facts.** §6: detectors catch identifiers; sealing, or an external system, is the answer for facts.
 
-## 15. Questions for the owner
+## 15. Questions, answered 2026-12-26
 
-1. **D2/D3:** exact search in Go with blobs, accelerator later, not pgvector first. It trades
-   a scan per query for working on every store, in the tests, and under encryption. Agree?
-2. **D4:** vectors are content and are encrypted; `embedding.store_clear` exists only as an
-   explicit weaker mode. Is that mode wanted at all, or is it better absent?
-3. **D5:** memory gains a `search_notes` tool as part of this. Wanted in stage two, or only
-   artifacts first?
-4. **D6:** the app pays and caps per day. Does a deployment need a per-partition cap now?
-5. **Disclosure:** should a hosted embedding model be refused for an app that declares
-   sensitive content, or is the setting's warning enough? (The work-account cases suggest a
-   local or self-hosted model only.)
-6. Which embedding model is the default for the dev path: a small Ollama model, and none
-   shipped in `price/builtin.yaml` until one is chosen?
+1. **D2/D3:** exact search in Go with blobs, accelerator later, not pgvector first. No ruling
+   was asked; it stands as written, and ruling D7 makes pgvector and external backends usable
+   later on a redacted index (§6, §12.3).
+2. **D4:** *answered (ruling D7).* The index holds redacted text and is stored clear only when
+   a detector ran, else sealed and searched in memory; no blanket `store_clear`; the node
+   status reports the mode.
+3. **D5:** *answered (ruling D8).* `search_notes` ships in stage two, after artifacts (E6).
+4. **D6:** *answered (ruling D9).* App caps only; usage recorded per (app, partition, day) so
+   a per-partition cap can come later; a cap pauses indexing and search keeps working.
+5. **Disclosure:** *answered (ruling D10).* Any model is allowed, said plainly in the
+   settings' words and the node status; refusing a hosted model is not the rule. "Require
+   redaction before sending" is opt-in per embedding endpoint or provider.
+6. **Dev model:** *answered (ruling D11).* `nomic-embed-text` through Ollama; nothing shipped
+   in `price/builtin.yaml` until one is chosen.
 
 ## 16. Prior art read for this design
 
