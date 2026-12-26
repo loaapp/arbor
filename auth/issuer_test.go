@@ -274,6 +274,12 @@ func TestScopeTableFromConfig(t *testing.T) {
 			assert.Equal(t, tc.field, de.Details[0].Field, name)
 		}
 	}
+	empty, err := auth.ParseAudienceScopes("anonymous=")
+	require.NoError(t, err)
+	assert.Equal(t, map[domain.Audience][]string{domain.AudienceAnonymous: {}}, empty, "an explicit empty row is kept: that audience holds no scope")
+	tbl, err = auth.NewScopeTable(nil, empty)
+	require.NoError(t, err)
+	assert.Empty(t, tbl.Scopes(domain.Anonymous()))
 	_, err = auth.ParseAudienceScopes("dm")
 	assert.True(t, domain.HasCode(err, "req.invalid"), "no = is a format error")
 

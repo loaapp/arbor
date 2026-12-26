@@ -235,8 +235,15 @@ type Credential struct {
 	// Token is the header's credential after the scheme, as sent.
 	Token string
 	// Proof is the request's proof-of-possession header as sent (RFC 9449's
-	// DPoP header), "" when it sends none. No authenticator reads it yet.
+	// DPoP header), "" when it sends none.
 	Proof string
+	// Method is the request's HTTP method, what a proof's htm is compared
+	// with exactly.
+	Method string
+	// URL is the request's URL as RFC 9449 §4.3 compares htu (scheme, host,
+	// port unless default, path; no query, no fragment), built from the
+	// node's public origin, never the Host header; "" with none (§12).
+	URL string
 	// Local is true when the request came from the loopback interface and
 	// carries no forwarding header (Forwarded, X-Forwarded-For): the one fact
 	// the local profile's loopback trust needs.
@@ -1112,17 +1119,29 @@ token exchange for downstream calls as the person (the outbound delegation seam,
 `docs/tasks.md`). RSA keys. A key per node, and with it the edge's audit by node
 (§9.2).
 
-**A key-bound token, later.** Nothing is built for proof of possession, and nothing
-in the interface stands in its way. The credential an authenticator receives is the
-request's authorization material, not a bare bearer token: its scheme, its token and
-the request's proof header (§2.1), and the generic implementation carries a token's
-`cnf` through unverified (§4.4, step 9). A later implementation of a key-bound scheme
-(RFC 9449's DPoP, or a signed request) checks the proof against `cnf` and handles its
-scheme; what it needs beyond the proof (the request's method and its URL at the node's
-configured public origin, never the `Host` header) is added to `Credential` as fields
-beside `Proof`, and `domain.Authenticator` does not change. Through an Uplink such a
-proof still verifies, since the edge rewrites neither the path nor the body
-(`docs/uplink-protocol.md` §1.1).
+**A key-bound token (the edge's half built 2026-12-26, issue #35).** Nothing here
+verifies a proof: no key-bound authenticator ships, and the generic implementation
+carries a token's `cnf` through unverified (§4.4, step 9). What an implementation of
+RFC 9449's DPoP, or a signed request, needs of the request is on the credential
+(§2.1), beside `Proof`: `Method`, the request's HTTP method, and `URL`, the request's
+URL as §4.3 compares `htu`: scheme, host (the port when it is not the scheme's default)
+and path, no query and no fragment. The edge builds `URL` from the node's configured
+public origin (`--public-url`: its scheme, host and port; a path on it is not used,
+the API lives at the root) and the request's path, never from the `Host` header or any
+`Forwarded` or `X-Forwarded-*` header, which a caller sets. A node with no public URL
+(or one that is not an http(s) origin) leaves `URL` empty and does not fall back to
+`Host`: an authenticator that binds a proof to the URL refuses, since it cannot tell a
+proof for this request from one captured at another. `domain.SameHTU` is the one
+comparison (scheme and host without case, a default port as none, query and fragment
+ignored, the path exact); an authenticator compares a proof's `htm` with `Method`
+exactly and its `htu` with `URL` through it. `domain.Authenticator` did not change. The
+contract is `authtest.RunRequestBinding`, run on `authtest.BoundProof` (a reference
+whose proof is "<method> <url>"): the proof is accepted for its own method and URL and
+refused for another method, path, host, scheme or port, and for a credential with no
+URL; an `httpapi` test runs it through the edge. Through an Uplink such a proof still
+verifies, since the edge rewrites neither the path nor the body (`docs/uplink-protocol.md`
+§1.1) and the public URL is the one the outside reaches. Still not built: the
+verifying authenticator itself, and a replay cache of proof `jti`s.
 
 ## 13. Open, for the owner
 

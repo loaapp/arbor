@@ -1,6 +1,11 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"net"
+	"net/url"
+	"strings"
+)
 
 // Credential is the request's authorization material, as the edge read it
 // (docs/2026-11-11-design-identity.md §2.1). The edge builds it once per request, so
@@ -14,12 +19,25 @@ type Credential struct {
 	// Token is the header's credential after the scheme, as sent.
 	Token string
 	// Proof is the request's proof-of-possession header as sent (RFC
-	// 9449's DPoP header), "" when it sends none. No authenticator reads
-	// it yet.
+	// 9449's DPoP header), "" when it sends none. A key-bound authenticator
+	// checks it against Method and URL.
 	Proof string
+	// Method is the request's HTTP method as the edge received it ("GET",
+	// "POST"): what a proof's htm claim (RFC 9449 §4.3) is compared with,
+	// exactly (the method is case-sensitive).
+	Method string
+	// URL is the request's URL as RFC 9449 §4.3 compares a proof's htu
+	// claim: the scheme, the host (and the port when it is not the
+	// scheme's default) and the path, with no query and no fragment. The
+	// edge builds it from the node's configured public origin
+	// (--public-url), never from the Host header or any X-Forwarded-*
+	// header, which a caller controls; a node with no public origin leaves
+	// it "", and an authenticator that needs it refuses (a proof it cannot
+	// bind to this request is no proof). Compare it with SameHTU.
+	URL string
 	// Local is true when the request came from the loopback interface and
-	// carries no forwarding header (Forwarded, X-Forwarded-For): the one
-	// fact the local profile's loopback trust needs.
+	// carries no forwarding header (Forwarded, X-Forwarded-For): the one fact
+	// the local profile's loopback trust needs.
 	Local bool
 }
 
@@ -49,4 +67,53 @@ const CredentialBearer = "bearer"
 // recorded but its class of failure.
 type Authenticator interface {
 	Authenticate(ctx context.Context, c Credential) (id Identity, ok bool, err error)
+}
+
+// SameHTU says whether two URLs are the same request target as RFC 9449
+// §4.3 compares a proof's htu claim with the request's URL: scheme and host
+// compare without case, a scheme's default port is the same as none (RFC
+// 3986 §6.2.3), the query and the fragment are ignored, an empty path is
+// "/", and the path compares exactly (case-sensitive, no trailing-slash
+// folding). A URL that is empty, relative, unparseable or carries userinfo
+// is the same as nothing: false, even against itself. An authenticator
+// compares a proof's htu with Credential.URL through it.
+func SameHTU(a, b string) bool {
+	x, ok := NormalizeHTU(a)
+	if !ok {
+		return false
+	}
+	y, ok := NormalizeHTU(b)
+	return ok && x == y
+}
+
+// NormalizeHTU is the form SameHTU compares: "<scheme>://<host>[:<port>]<path>"
+// with the scheme and host lower-cased, a default port dropped, no query and
+// no fragment. ok false for a URL SameHTU would never match.
+func NormalizeHTU(raw string) (string, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" {
+		return "", false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return "", false
+	}
+	port := u.Port()
+	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+		port = ""
+	}
+	if port != "" {
+		host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	return scheme + "://" + host + path, true
 }
