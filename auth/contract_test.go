@@ -138,3 +138,12 @@ func TestLocalKeepsTheContract(t *testing.T) {
 		}
 	})
 }
+
+// An authenticator that binds a proof to the request (a key-bound scheme,
+// docs/2026-11-11-design-identity.md §12) accepts it for its own method and URL
+// and refuses it for another: the contract of the Credential's Method and
+// URL, over the suite's reference.
+func TestARequestBoundProofHoldsOnlyForItsRequest(t *testing.T) {
+	var b authtest.BoundProof
+	authtest.RunRequestBinding(t, b, b.ProofFor)
+}

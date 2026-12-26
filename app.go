@@ -1326,6 +1326,13 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	apiDeps.CapabilitySheet = a.CapabilitySheet
 	apiDeps.MintDevToken, apiDeps.Dev = a.MintDevToken, cfg.Dev
 	apiDeps.PublicURL = cfg.PublicURL
+	if deps.Authorizer == nil {
+		// the credential-less caller holds the table's anonymous row: the
+		// session scopes by default, and what --audience-scopes
+		// "anonymous=..." names (an explicit empty row: none), which can
+		// only narrow it, the row of anonymous holding no other scope
+		apiDeps.AnonymousScopes = append([]string{}, scopeTable.Scopes(domain.Anonymous())...)
+	}
 	apiDeps.CORSOrigins = cfg.CORSOrigins
 	apiDeps.Warnings = warnings
 	// the tails' events (tail_healed, tail_gap) go into the node's window

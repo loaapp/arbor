@@ -4577,7 +4577,7 @@ neither is ever marked built-in.
 The authorizer maps audience to scopes from deployment config (`--operator-audiences`,
 default `employee,service`; `--audience-scopes`): an operator audience adds
 `sessions:read_all` and `admin:read`, the service audience `admin:write` too, an
-unnamed audience holds the user scopes, anonymous only the session scopes, and an
+unnamed audience holds the user scopes, anonymous only the session scopes (`--audience-scopes anonymous=`, an empty row, gives it none: a credential-less caller is then 401 on a route that needs a scope; the row can only narrow), and an
 identity from an outside issuer at most the session scopes (above). A managed identity adds
 its `scopes` attribute.
 
@@ -4877,9 +4877,14 @@ reads `[role Name] text`.
 An **authenticator** (`domain.Authenticator`, `docs/2026-11-11-design-identity.md` §2) turns a
 credential into an identity or steps aside. The edge reads the request's credential once
 (`domain.Credential`: the Authorization header's scheme and token, the `DPoP` header as
-sent, and whether the request came from loopback with no forwarding header) and refuses a
+sent, the request's method and its URL as RFC 9449 §4.3 compares a proof's `htu` (scheme,
+host, port unless default, and path; no query, no fragment) built from the node's
+`--public-url` and never from the `Host` header or a forwarding header, empty on a node
+with no public URL so that an authenticator binding a proof to the URL refuses
+(`domain.SameHTU` compares), and whether the request came from loopback with no
+forwarding header) and refuses a
 header that is not `<scheme> <token>` before any authenticator runs. A chain runs per node
-(`--auth`, first handled wins): `users` (managed identities, always first), `jwt` (the
+(`--auth`, first handled wins; `custom` names the authenticators added in code alone, and a list naming none is `req.invalid`, never the default): `users` (managed identities, always first), `jwt` (the
 node's self-signed HS256 tokens, `--secret`), `local` (the data dir's `arbor.token` and
 trusted loopback, the local profile's default with `jwt`), `none`; each handles the
 `bearer` scheme alone (`local` also a credential-less loopback request). No credential is
@@ -4890,7 +4895,7 @@ authenticator given in code is added to the chain after `users`
 own authenticators may answer the reserved `service` audience (or anonymous, an empty
 subject, `Internal`), and the chain refuses such an identity from an added one as
 `internal.authenticator` (500). `auth.Static` is the in-memory authenticator with its
-failures; `auth/authtest` is the contract suite every implementation passes. Public routes
+failures; `auth/authtest` is the contract suite every implementation passes, with `RunRequestBinding` for one that binds a proof to the request (`authtest.BoundProof` its reference). Public routes
 authenticate leniently. The **issuer** mints session tokens (subject `session:<id>`,
 audience anonymous, 24 h), user tokens (`arbor admin token`) and identity tokens
 (`iid`, `gen`, 365 days by default), and refuses an identity token outside the `users`
