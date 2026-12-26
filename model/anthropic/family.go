@@ -84,6 +84,35 @@ func thinkingOff(id string) sdk.ThinkingConfigParamUnion {
 	return sdk.ThinkingConfigParamUnion{OfDisabled: &sdk.ThinkingConfigDisabledParam{}}
 }
 
+// bindingModels are the models whose thinking blocks are bound to the
+// content before them (the API's prefix check, "preserved thinking":
+// platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks):
+// a signature records the system, the tools and every earlier message, and a
+// request in which any of them differs from what the block followed is
+// refused ("The block is bound to a different conversation"), or on some
+// models read as it stands. The docs list Fable 5.1 and 5.2, Mythos 5.1 and
+// 5.2, Opus 5.5 and 5.6, Sonnet 5.5 and 5.6 and Haiku 5.5; Opus 5 and
+// Sonnet 5 (no point) do not run it. The match is as families' is, anywhere
+// in the name, so a platform's spelling counts; fable and mythos by their
+// generation, since the docs name every release of them from 5.1.
+var bindingModels = []string{
+	"claude-fable-5-", "claude-mythos-5-",
+	"claude-opus-5-5", "claude-opus-5-6",
+	"claude-sonnet-5-5", "claude-sonnet-5-6",
+	"claude-haiku-5-5",
+}
+
+// bindsThinking says id's thinking blocks are bound to their prefix.
+func bindsThinking(id string) bool {
+	id = strings.ToLower(id)
+	for _, m := range bindingModels {
+		if strings.Contains(id, m) {
+			return true
+		}
+	}
+	return false
+}
+
 func familyOf(id string) family {
 	id = strings.ToLower(id)
 	for _, e := range families {

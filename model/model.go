@@ -265,6 +265,14 @@ type Response struct {
 	// asked for, which the record must be able to show.
 	Adjusted []string
 
+	// Bound says the response carries reasoning the provider bound to the
+	// content that preceded it in the request (Anthropic's thinking blocks
+	// on the models that check a block's prefix): a later request that
+	// carries the reasoning back must carry that content as it was, so the
+	// loop journals what it sent after the conversation (the dynamic tail)
+	// with the response. False for every other response.
+	Bound bool
+
 	// Replayed is the recorded exchange this response was served from (a
 	// replay fork, model.md §2.12 "Intercepts" (recorded)): no provider answered and it
 	// cost nothing. "" for every response a provider gave.

@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/url"
@@ -652,7 +653,77 @@ func (p *Provider) Generate(ctx context.Context, req model.Request) iter.Seq2[mo
 	})
 }
 
+// generate is one call, and when the API refuses it because a thinking block
+// is bound to a different conversation (boundElsewhere), once more asking it
+// to drop the blocks it cannot check (dropBlocks). The loop keeps what a
+// call carried before a thinking block where it was (loop.keptTail), so the
+// refusal is a history an earlier build wrote, a window folded under it or a
+// change of the instructions or tools: the actor would park on it for good,
+// and the reasoning it costs is only that of the blocks the API names. A
+// refusal is retried only before anything of the reply was given.
 func (p *Provider) generate(ctx context.Context, req model.Request) iter.Seq2[model.Event, error] {
+	return func(yield func(model.Event, error) bool) {
+		for pass := 0; ; pass++ {
+			retry := false
+			started := false
+			for ev, err := range p.attempt(ctx, req, pass > 0) {
+				if err != nil && pass == 0 && !started && boundElsewhere(err) && bindsThinking(req.Model) {
+					retry = true
+					break
+				}
+				started = started || ev.Type == model.EventStarted
+				if !yield(ev, err) {
+					return
+				}
+			}
+			if !retry {
+				return
+			}
+			slog.WarnContext(ctx, "a thinking block is bound to a different conversation; the call is made again dropping the blocks the API cannot check",
+				slog.String("model", req.Model))
+		}
+	}
+}
+
+// betaThinkingBinding is the value of the anthropic-beta header that adds
+// thinking.block_binding.
+const betaThinkingBinding = "thinking-binding-controls-2026-08-01"
+
+// boundMessage is what the API's refusal says; its docs say to match this
+// and nothing else of the message (the error has the type
+// invalid_request_error and no error_code).
+const boundMessage = "The block is bound to a different conversation"
+
+// boundElsewhere is the API's 400 for a thinking block whose prefix changed.
+func boundElsewhere(err error) bool {
+	var e *model.Error
+	return errors.As(err, &e) && e.Class == model.ClassInvalid && strings.Contains(e.Message, boundMessage)
+}
+
+// dropBlocks asks the API to drop the thinking blocks that fail its prefix
+// check (thinking.block_binding.prefix_mismatch_behavior: "drop_block", with
+// the beta header). The setting takes adaptive thinking, the only kind the
+// models that bind run with, and a request that set none thinks that way by
+// default, so one that set none is sent as adaptive. ok is false when the
+// body thinks any other way.
+func dropBlocks(body *sdk.MessageNewParams) (ok bool) {
+	t := body.Thinking
+	thinking := map[string]any{"type": "adaptive"}
+	switch {
+	case t.OfAdaptive != nil:
+		raw, err := json.Marshal(t)
+		if err != nil || json.Unmarshal(raw, &thinking) != nil {
+			return false
+		}
+	case t.OfEnabled != nil, t.OfDisabled != nil, t.OfBetweenTools != nil:
+		return false
+	}
+	thinking["block_binding"] = map[string]any{"prefix_mismatch_behavior": "drop_block"}
+	body.SetExtraFields(map[string]any{"thinking": thinking})
+	return true
+}
+
+func (p *Provider) attempt(ctx context.Context, req model.Request, drop bool) iter.Seq2[model.Event, error] {
 	return func(yield func(model.Event, error) bool) {
 		body, adjusted, err := buildRequest(req)
 		if err != nil {
@@ -664,14 +735,22 @@ func (p *Provider) generate(ctx context.Context, req model.Request) iter.Seq2[mo
 			return
 		}
 		acc := &accumulator{adjusted: adjusted}
+		var extra []option.RequestOption
+		if drop {
+			if !dropBlocks(&body) {
+				yield(model.Event{}, model.Invalid(name, boundMessage+", and the request does not think adaptively, which dropping the blocks needs"))
+				return
+			}
+			extra = append(extra, option.WithHeaderAdd("anthropic-beta", betaThinkingBinding))
+		}
 		if req.Stream {
-			p.stream(ctx, body, acc, yield)
+			p.stream(ctx, body, acc, yield, extra...)
 			return
 		}
 
 		var reply *http.Response
-		msg, err := p.client.Messages.New(ctx, body, option.WithResponseInto(&reply),
-			option.WithRequestTimeout(unbounded), option.WithHeaderDel("X-Stainless-Timeout"))
+		msg, err := p.client.Messages.New(ctx, body, append(extra, option.WithResponseInto(&reply),
+			option.WithRequestTimeout(unbounded), option.WithHeaderDel("X-Stainless-Timeout"))...)
 		if !answered(reply) {
 			yield(model.Event{}, unanswered(ctx, reply, err))
 			return
@@ -799,9 +878,9 @@ func failure(kind, message string) *model.Error {
 	return out
 }
 
-func (p *Provider) stream(ctx context.Context, body sdk.MessageNewParams, acc *accumulator, yield func(model.Event, error) bool) {
+func (p *Provider) stream(ctx context.Context, body sdk.MessageNewParams, acc *accumulator, yield func(model.Event, error) bool, extra ...option.RequestOption) {
 	var reply *http.Response
-	events := p.client.Messages.NewStreaming(ctx, body, option.WithResponseInto(&reply))
+	events := p.client.Messages.NewStreaming(ctx, body, append(extra, option.WithResponseInto(&reply))...)
 	defer events.Close()
 	if !answered(reply) {
 		yield(model.Event{}, unanswered(ctx, reply, events.Err()))
@@ -1100,6 +1179,7 @@ func (a *accumulator) final() (*model.Response, error) {
 	}
 	flush()
 	resp.Output = append(resp.Output, calls...)
+	resp.Bound = bindsThinking(a.model) && slices.ContainsFunc(resp.Output, func(it domain.Item) bool { return it.Kind() == domain.ItemReasoning })
 	return resp, nil
 }
 
