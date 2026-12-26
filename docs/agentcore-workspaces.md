@@ -112,7 +112,7 @@ It needs the `admin:read` scope and is not in the permission recipe a coding age
 
 The steps below take a laptop with Docker, the AWS CLI and a signed-in AWS profile to an Arbor node whose agent opens a workspace in an AgentCore session, edits, builds and pushes. Each was run, in this order, from an empty data directory, on 2026-12-19 (the costs and the places where the steps differ from what one would guess are noted where they matter). Every command is for zsh or bash; variables are written `${NAME}` because zsh reads `$NAME:x` as a modifier.
 
-You need: the `arbor` binary of this repository's head; Docker that can build `linux/arm64`; `git`; `python3`; the AWS CLI v2 with a profile whose permission set may create an AgentCore runtime and an IAM role named `loa-workspace-agentcore*` (the example uses the account's `loa-workspace` profile); a GitHub fine-grained token for one repository (Contents read and write, Metadata read) in a file only you read, such as `~/.secrets/workspace_scratch_pat.txt`; and a model the node can reach. **Models tried:** a local `qwen3.8:27b` through Ollama (`ollama pull qwen3.8:27b`, the node's default) did the whole of step 9, from opening the workspace to the commit, in about 75 seconds; `gemma4:12b` did not complete it (it called the workspace's tools again and again while its host was being made). Use a model of 27B or more.
+You need: the `arbor` binary of this repository's head; Docker that can build `linux/arm64`; `git`; `jq`; the AWS CLI v2 with a profile whose permission set may create an AgentCore runtime and an IAM role named `loa-workspace-agentcore*` (the example uses the account's `loa-workspace` profile); a GitHub fine-grained token for one repository (Contents read and write, Metadata read) in a file only you read, such as `~/.secrets/workspace_scratch_pat.txt`; and a model the node can reach. **Models tried:** a local `qwen3.8:27b` through Ollama (`ollama pull qwen3.8:27b`, the node's default) did the whole of step 9, from opening the workspace to the commit, in about 75 seconds; `gemma4:12b` did not complete it (it called the workspace's tools again and again while its host was being made). Use a model of 27B or more.
 
 ### 1. Sign in, and keep the profile signed in
 
@@ -169,15 +169,14 @@ This is the runtime's own role (pull the image, write its logs), not the node's:
 
 ### 4. The runtime, first pass
 
-The AWS CLI cannot say a runtime's allowed ports, which the session address needs, so `scripts/agentcore-runtime.py` makes the runtime. (It is Python only for that reason: an `arbor admin` command in Go, over the AWS SDK the node already links, is to replace it: a row of `docs/roadmap.md`.) It takes the profile's credentials from the CLI in memory (nothing exported or written) and waits until the runtime is ready (about four minutes after a change):
+The AWS CLI cannot say a runtime's allowed ports, which the session address needs, so `arbor admin runtime add` makes the runtime, over the AWS SDK's control-plane client (it replaced a Python script, and needs no Python or boto3). It signs with the SDK's default credential chain (`AWS_PROFILE` or `--profile`, SSO, a role; nothing exported or written), takes the region from `--region` or `AWS_REGION`, and waits until the runtime is ready (about four minutes after a change, at most 25):
 
 ```
-python3 -m venv ~/.agentcore-venv && ~/.agentcore-venv/bin/pip install boto3
-~/.agentcore-venv/bin/python scripts/agentcore-runtime.py create --name loa_workspace_agentcore_laptop \
+arbor admin runtime add --name loa_workspace_agentcore_laptop \
   --image ${REGISTRY}/loa-workspace-agentcore:v0.13.2-rust --role-arn arn:aws:iam::${ACCOUNT}:role/${ROLE}
 ```
 
-It prints `RUNTIME_ID` and `RUNTIME_ARN`; keep both. (A runtime created a moment after its role may be refused while the service learns of the role: the script asks again for up to three minutes.) The runtime holds a placeholder hash until step 6.
+It prints `RUNTIME_ID` and `RUNTIME_ARN` (`--json` gives both, with the rest of the runtime); keep both. `--idle` and `--max-life` (seconds, 900 and 3600 by default) and `--memory-mib` set the sessions' timeouts and size. `arbor admin runtime get <id>` and `list` read what AWS holds. (A runtime created a moment after its role may be refused while the service learns of the role: the command asks again for up to three minutes.) The runtime holds a placeholder hash until step 6.
 
 ### 5. The node
 
@@ -205,8 +204,8 @@ Your commands to the node need its local token (a file in the data directory, fo
 
 ```
 A=(--server http://127.0.0.1:8791 --token "$(<~/.arbor/laptop/arbor.token)")
-HASH=$(arbor admin host bootstrap get --runtime small --json "${A[@]}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["sha256"])')
-~/.agentcore-venv/bin/python scripts/agentcore-runtime.py set-hash --id <RUNTIME_ID> --hash ${HASH}
+HASH=$(arbor admin host bootstrap get --runtime small --json "${A[@]}" | jq -r .sha256)
+arbor admin runtime set <RUNTIME_ID> --hash ${HASH}
 ```
 
 A second wait of about four minutes. From now on a new session's daemon takes only the node's bootstrap secret (see "The bootstrap secret" above).
@@ -259,7 +258,7 @@ Ask for something small: "open a workspace, add a file hello.txt saying hi, comm
 ```
 arbor session terminate --session ${SID} --app laptop --yes "${A[@]}"       # saves, ends the host
 # stop the node (Ctrl-C), then:
-~/.agentcore-venv/bin/python scripts/agentcore-runtime.py delete --id <RUNTIME_ID>
+arbor admin runtime rm <RUNTIME_ID> --yes
 aws iam delete-role-policy --role-name ${ROLE} --policy-name runtime && aws iam delete-role --role-name ${ROLE}
 aws logs delete-log-group --log-group-name /aws/bedrock-agentcore/runtimes/<RUNTIME_ID>-DEFAULT
 ```
@@ -268,14 +267,14 @@ An idle runtime costs nothing; a session is billed for the CPU and memory it hol
 
 ## A runtime in your VPC
 
-By default the runtime is made with `networkMode: PUBLIC`. To run its sessions in your own network, give `scripts/agentcore-runtime.py create` both `--subnet` and `--security-group`, each repeatable:
+By default the runtime is made with `networkMode: PUBLIC`. To run its sessions in your own network, give `arbor admin runtime add` both `--subnet` and `--security-group`, each repeatable:
 
 ```
-~/.agentcore-venv/bin/python scripts/agentcore-runtime.py create --name loa_ws_vpc --image ... --role-arn ... \
+arbor admin runtime add --name loa_ws_vpc --image ... --role-arn ... \
   --subnet subnet-0aaa --subnet subnet-0bbb --security-group sg-0ccc
 ```
 
-That sends `networkConfiguration={"networkMode": "VPC", "networkModeConfig": {"subnets": [...], "securityGroups": [...]}}`. One of the two without the other is refused before any AWS call; neither gives the public runtime. `set-hash` sends back the runtime's current network configuration, so it keeps the VPC settings (a test holds it). The `arbor admin` command that is to replace the script should carry the same two flags; it is not built.
+That sends `networkConfiguration={"networkMode": "VPC", "networkModeConfig": {"subnets": [...], "securityGroups": [...]}}`. One of the two without the other is refused before any AWS call; neither gives the public runtime. `arbor admin runtime set` sends back the runtime's current configuration as read, so it keeps the VPC settings (a test holds it).
 
 What AWS's documentation ("Configure Amazon Bedrock AgentCore Runtime and tools for VPC") confirms:
 
@@ -286,9 +285,9 @@ What AWS's documentation ("Configure Amazon Bedrock AgentCore Runtime and tools 
 
 Measured against the real service (2026-12-26):
 
-- `create` with `--subnet` and `--security-group` makes a VPC runtime, and the `allowedPorts` entry is accepted in VPC mode.
+- `add` with `--subnet` and `--security-group` makes a VPC runtime, and the `allowedPorts` entry is accepted in VPC mode.
 - The first VPC runtime in an account took 589 seconds to become ready, against about four minutes for a public one.
-- `get_agent_runtime` reports `networkModeConfig.requireServiceS3Endpoint` though `create` never sent it, and `UpdateAgentRuntime` refuses that field back on a runtime made after 2026-06-11, changed or not. `set-hash` drops it before the update.
+- `GetAgentRuntime` reports `networkModeConfig.requireServiceS3Endpoint` though `CreateAgentRuntime` never sent it, and `UpdateAgentRuntime` refuses that field back on a runtime made after 2026-06-11, changed or not. `arbor admin runtime set` drops it before the update.
 
 What is still unverified here:
 

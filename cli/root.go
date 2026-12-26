@@ -62,6 +62,10 @@ type cliConfig struct {
 	// it and the pass before it is done.
 	devTick <-chan time.Time
 
+	// runtimeService makes the service `admin runtime` acts through (nil: the AWS SDK's, on its default credential chain); a test
+	// hands a stub one.
+	runtimeService runtimeServiceFunc
+
 	// arborOpts are NewRoot's options, handed to every node a command
 	// builds (newNode).
 	arborOpts []arbor.Option
