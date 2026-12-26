@@ -198,6 +198,32 @@ func WithSecretResolver(r domain.SecretResolver) Option { return func(d *Deps) {
 // at boot).
 func WithCipher(c domain.Cipher) Option { return func(d *Deps) { d.Cipher = c } }
 
+// WithContentKeySource chooses the key source content is to be sealed
+// with (a KMS, Vault, an HSM wrapping data keys; Arbor does the AES
+// locally): domain.KeySource, docs/2026-12-26-design-content-encryption.md
+// §13. An embedder with one KMS passes it here and, through
+// secrets.CipherOver, to WithCipher.
+//
+// Wave C1 only stores the choice (App.ContentKeySource): the node seals
+// no content through it yet, and a node given one still runs plain. The
+// stores' decorators that use it are later waves (C2 onward), which will
+// default to the envelope cipher's keys (secrets.EnvelopeCipher.KeySource)
+// when the node has a root key.
+func WithContentKeySource(s domain.KeySource) Option {
+	return func(d *Deps) { d.ContentKeySource = s }
+}
+
+// WithContentCipher replaces the whole content cipher (a different
+// algorithm, a library that never exposes keys, a remote service):
+// domain.ContentCipher, §13 of the same brief. When given it replaces the
+// built-in cipher (content/cipher) and a WithContentKeySource is ignored.
+//
+// Wave C1 only stores the choice (App.ContentCipher): nothing seals
+// through it yet, and a node given one still runs plain.
+func WithContentCipher(c domain.ContentCipher) Option {
+	return func(d *Deps) { d.ContentCipher = c }
+}
+
 // WithHTTPTransport sends the node's outbound HTTP through rt instead of
 // the default guarded transport (a test's fake, an egress proxy):
 // arbor:http's calls and the outbound target's webhooks alike, one egress

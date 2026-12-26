@@ -175,8 +175,12 @@ var allowed = map[string][]string{
 	// the secret plane's stores and their suite: the plane's record, and
 	// domain
 	"secrets/store":     {"domain", "secrets", "storeerr"},
-	"secrets/storetest": {"domain", "secrets"},
-	"model/exchange":    {"domain"},
+	"secrets/storetest": {"domain", "secrets", "content/cipher", "domain/ciphertest"},
+	// the content cipher (docs/2026-12-26-design-content-encryption.md §13): domain alone, over
+	// a domain.KeySource; its contract suite is domain/ciphertest. TestContentCryptoStaysApart
+	// holds the key derivation to domain
+	"content/cipher": {"domain"},
+	"model/exchange": {"domain"},
 	// the provider registry fills a header from a credential source on the
 	// request (docs/2026-12-20-design-credential-sources.md): it holds the contract
 	// (domain.CredentialSource) and never the cache (credentials), the token
@@ -344,7 +348,7 @@ func TestLayering(t *testing.T) {
 		"module/coding/provision", "module/coding/provision/provisiontest", "module/coding/provision/docker", "module/coding/control", "module/coding/control/controltest", "module/coding/daemontest", "module/coding/remote",
 		"module/connections", "module/connections/recipes", "module/connections/storetest", "module/connections/store/memory", "module/connections/store/sqlite", "module/connections/store/postgres",
 		"module/console", "module/quality/check", "module/quality/match", "nodemod",
-		"jsonmerge", "jsonschema", "textindex", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
+		"jsonmerge", "jsonschema", "textindex", "content/cipher", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
 		"storeerr", "storeerr/sqliteerr", "storeerr/pgerr", "storeerr/rediserr",
 		"uplink", "uplink/edge", "uplink/uplinktest",
 		"catalog", "catalog/catalogtest", "catalog/store/memory", "catalog/store/sqlite", "catalog/store/postgres",
@@ -553,6 +557,49 @@ func TestJOSEStaysApart(t *testing.T) {
 	for dir := range joseImporters {
 		if !seen[dir] {
 			t.Errorf("joseImporters lists %s, which no longer imports %s: drop it from the list", dir, joseLibrary)
+		}
+	}
+}
+
+// contentKeyLibraries are the key-derivation libraries content encryption's
+// keys go through (docs/2026-12-26-design-content-encryption.md §11, §13): the
+// standard library's HKDF (Go 1.24, which is golang.org/x/crypto/hkdf moved
+// in) and x/crypto itself. No Tink, no AES-SIV (owner D2): the primitives are
+// AES-GCM and HMAC-SHA-256 of the standard library.
+var contentKeyLibraries = []string{"crypto/hkdf", "golang.org/x/crypto"}
+
+// contentKeyImporters are the packages that may import them, in code or in
+// tests: domain, whose DeriveKey is the one place a key is derived from a
+// key (subkeys of a purpose, the per-blob key of a stream); the content
+// cipher, the envelope cipher and the fakes call it.
+var contentKeyImporters = map[string]bool{"domain": true}
+
+// Only the listed packages import a key-derivation library, and nothing
+// imports Tink.
+func TestContentCryptoStaysApart(t *testing.T) {
+	fset, files := parseModule(t)
+	seen := map[string]bool{}
+	for _, gf := range files {
+		for _, imp := range gf.f.Imports {
+			p, _ := strconv.Unquote(imp.Path.Value)
+			if strings.HasPrefix(p, "github.com/google/tink") || strings.HasPrefix(p, "github.com/tink-crypto") {
+				t.Errorf("%s: imports %s: no Tink (content encryption's primitives are AES-GCM and HMAC-SHA-256)", fset.Position(imp.Pos()), p)
+			}
+			for _, lib := range contentKeyLibraries {
+				if p != lib && !strings.HasPrefix(p, lib+"/") {
+					continue
+				}
+				if contentKeyImporters[gf.dir] {
+					seen[gf.dir] = true
+					continue
+				}
+				t.Errorf("%s: imports %s: a key is derived from a key only in domain.DeriveKey (contentKeyImporters)", fset.Position(imp.Pos()), p)
+			}
+		}
+	}
+	for dir := range contentKeyImporters {
+		if !seen[dir] {
+			t.Errorf("contentKeyImporters lists %s, which no longer imports a key-derivation library: drop it from the list", dir)
 		}
 	}
 }

@@ -33,6 +33,14 @@ func TestContract(t *testing.T) {
 	})
 }
 
+func TestContentSeam(t *testing.T) {
+	storetest.RunContent(t, func(t *testing.T) secrets.Store {
+		s, err := sqlite.New(openKernel(t).DB())
+		require.NoError(t, err)
+		return s
+	})
+}
+
 func TestDown(t *testing.T) {
 	storetest.RunDown(t, func(t *testing.T) (secrets.Store, func()) {
 		db := openKernel(t).DB()

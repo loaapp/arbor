@@ -6,13 +6,16 @@ import (
 	"encoding/base64"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor"
 	"github.com/loaapp/arbor/arbortest"
+	contentcipher "github.com/loaapp/arbor/content/cipher"
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/ciphertest"
 	"github.com/loaapp/arbor/secrets"
 	"github.com/loaapp/arbor/usecase"
 )
@@ -98,4 +101,26 @@ func TestARootKeyTurnsTheEnvelopeCipherOn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, domain.IdentityCipher{}, plain.Cipher)
 	assert.Contains(t, logs.String(), "secrets are stored in clear")
+}
+
+// WithContentKeySource and WithContentCipher (docs/2026-12-26-design-content-encryption.md,
+// wave C1) only keep the choice: the node seals nothing through them yet,
+// so it still runs plain and its secret plane's cipher is untouched.
+func TestTheContentOptionsKeepTheChoiceAndSealNothingYet(t *testing.T) {
+	ctx := context.Background()
+	plain, err := arbor.New(ctx, arbor.Config{InMemory: true, Behavior: "echo", Secret: "test", NodeID: "plain"})
+	require.NoError(t, err)
+	assert.Nil(t, plain.ContentKeySource)
+	assert.Nil(t, plain.ContentCipher)
+
+	clock := ciphertest.NewClock(time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC))
+	src := ciphertest.NewFake(clock)
+	own := contentcipher.New(src, clock)
+	wired, err := arbor.New(ctx, arbor.Config{InMemory: true, Behavior: "echo", Secret: "test", NodeID: "wired"},
+		arbor.WithContentKeySource(src), arbor.WithContentCipher(own))
+	require.NoError(t, err)
+	assert.Same(t, src, wired.ContentKeySource)
+	assert.Same(t, own, wired.ContentCipher)
+	assert.Equal(t, domain.IdentityCipher{}, wired.Cipher, "the secret plane's cipher is WithCipher's alone")
+	assert.Zero(t, src.Calls(), "nothing asked the key source for a key")
 }
