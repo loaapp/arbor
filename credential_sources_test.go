@@ -445,3 +445,143 @@ func TestAnAWSSourceOnANodeWithoutCredentialsFailsAtUse(t *testing.T) {
 	assert.True(t, domain.HasCode(err, domain.CodeCredentialSource), "%v", err)
 	assert.Empty(t, g.seen(), "no request reached the gateway")
 }
+
+// awsEnvHelper writes a command that prints the AWS_ names it sees (the
+// names, never the values) as its token, valid an hour.
+func awsEnvHelper(t *testing.T, dir, name string) string {
+	t.Helper()
+	bash := tooltest.Path(t, "bash")
+	exp := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	path := filepath.Join(dir, name)
+	body := fmt.Sprintf("#!%s\nseen=$(env | grep '^AWS_' | cut -d= -f1 | sort | tr '\\n' ',')\nprintf '{\"token\":\"seen:%%s\",\"expires_at\":\"%s\"}' \"$seen\"\n", bash, exp)
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o755))
+	return path
+}
+
+// awsFailHelper fails after printing every AWS_ value it sees to stdout and stderr.
+func awsFailHelper(t *testing.T, dir, name string) string {
+	t.Helper()
+	bash := tooltest.Path(t, "bash")
+	path := filepath.Join(dir, name)
+	body := fmt.Sprintf("#!%s\nenv | grep '^AWS_' | tee /dev/stderr\nexit 3\n", bash)
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o755))
+	return path
+}
+
+func awsIdentitySourcesFile(t *testing.T, path, cmd, hostport, extra string) {
+	t.Helper()
+	text := fmt.Sprintf("sources:\n  gw:\n    kind: exec\n    hosts: [\"%s\"]\n    apps: [care]\n    command: [\"%s\"]\n%s", hostport, cmd, extra)
+	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+}
+
+type awsProcessEnv struct {
+	mu    sync.Mutex
+	vars  map[string]string
+	reads []string
+}
+
+func (e *awsProcessEnv) lookup(name string) (string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.reads = append(e.reads, name)
+	v, ok := e.vars[name]
+	return v, ok
+}
+
+func (e *awsProcessEnv) awsReads() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []string
+	for _, r := range e.reads {
+		if strings.HasPrefix(r, "AWS_") {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func newAWSProcessEnv() *awsProcessEnv {
+	return &awsProcessEnv{vars: map[string]string{
+		"AWS_REGION":                             "us-east-9",
+		"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "/v2/credentials/SECRET-URI-5",
+		"AWS_FOO":                                "unlisted-aws-value",
+		"AWS_ACCESS_KEY_ID":                      "AKIA-SECRET-6",
+	}}
+}
+
+func mintedAWSNames(t *testing.T, a *arbor.App, g *credGateway) string {
+	t.Helper()
+	s := envDoc(g.URL)
+	require.NoError(t, putEnv(a, s))
+	require.NoError(t, askModel(a, "care", s.Models["front"]))
+	seen := g.seen()
+	require.Len(t, seen, 1)
+	return strings.TrimPrefix(seen[0], "Bearer ")
+}
+
+// An opted-in exec source's command sees the listed AWS_ names that are set
+// and no other; one that is not opted in sees none, and a node where no
+// source opts in reads none of them.
+func TestAnExecSourceSeesTheNodesAWSIdentityOnlyWhenItOptsIn(t *testing.T) {
+	dir := t.TempDir()
+	cmd := awsEnvHelper(t, dir, "names")
+
+	// opted in: the listed names that are set, not AWS_FOO
+	g := newCredGateway(t)
+	file := filepath.Join(t.TempDir(), "sources.yaml")
+	awsIdentitySourcesFile(t, file, cmd, g.hostport(), "    aws_identity: true\n")
+	env := newAWSProcessEnv()
+	a := arbortest.BootApp(t, credCfg(dir, file, nil), arbor.WithEnvLookup(env.lookup))
+	assert.Empty(t, env.awsReads(), "boot reads none of them, not even for an opted-in source")
+	assert.Equal(t, "seen:AWS_ACCESS_KEY_ID,AWS_CONTAINER_CREDENTIALS_RELATIVE_URI,AWS_REGION,", mintedAWSNames(t, a, g))
+
+	// not opted in: none read, none seen
+	g2 := newCredGateway(t)
+	file2 := filepath.Join(t.TempDir(), "sources.yaml")
+	awsIdentitySourcesFile(t, file2, cmd, g2.hostport(), "")
+	env2 := newAWSProcessEnv()
+	a2 := arbortest.BootApp(t, credCfg(dir, file2, nil), arbor.WithEnvLookup(env2.lookup))
+	assert.Equal(t, "seen:", mintedAWSNames(t, a2, g2))
+	assert.Empty(t, env2.awsReads(), "a node with no opted-in source reads no AWS_ name")
+}
+
+// The opt-in is on the exec kind alone, and it is the only door: naming an
+// AWS_ variable in a source's own env list stays refused, opted in or not.
+func TestTheAWSIdentityOptInIsRefusedElsewhere(t *testing.T) {
+	dir := t.TempDir()
+	cmd := awsEnvHelper(t, dir, "names")
+	file := filepath.Join(t.TempDir(), "sources.yaml")
+
+	cc := "sources:\n  gw:\n    kind: client_credentials\n    hosts: [\"gw.example.com\"]\n    apps: [care]\n    audience: a\n    aws_identity: true\n"
+	require.NoError(t, os.WriteFile(file, []byte(cc), 0o600))
+	_, err := arbor.Build(context.Background(), credCfg(dir, file, nil))
+	require.Error(t, err)
+	assert.True(t, domain.HasCode(err, "req.invalid"), "%v", err)
+	assert.Contains(t, detailCodes(err), "sources.gw.aws_identity:kind")
+
+	for _, optIn := range []string{"", "    aws_identity: true\n"} {
+		awsIdentitySourcesFile(t, file, cmd, "gw.example.com", optIn+"    env: [AWS_REGION]\n")
+		_, err = arbor.Build(context.Background(), credCfg(dir, file, nil))
+		require.Error(t, err, "opted in %q", optIn)
+		assert.Contains(t, detailCodes(err), "sources.gw.env[0]:env_ref")
+	}
+}
+
+// A failing opted-in command's error carries no value of what it was given.
+func TestAFailingAWSIdentityCommandsErrorCarriesNoValue(t *testing.T) {
+	dir := t.TempDir()
+	g := newCredGateway(t)
+	file := filepath.Join(t.TempDir(), "sources.yaml")
+	awsIdentitySourcesFile(t, file, awsFailHelper(t, dir, "fail"), g.hostport(), "    aws_identity: true\n")
+	env := newAWSProcessEnv()
+	var logs strings.Builder
+	a := arbortest.BootApp(t, credCfg(dir, file, &logs), arbor.WithEnvLookup(env.lookup))
+	s := envDoc(g.URL)
+	require.NoError(t, putEnv(a, s))
+	err := askModel(a, "care", s.Models["front"])
+	require.Error(t, err)
+	for _, v := range []string{"us-east-9", "SECRET-URI-5", "AKIA-SECRET-6", "unlisted-aws-value"} {
+		assert.NotContains(t, fmt.Sprintf("%v %+v", err, domain.As(err)), v)
+		assert.NotContains(t, logs.String(), v)
+	}
+}

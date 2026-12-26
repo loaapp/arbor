@@ -300,7 +300,7 @@ credentials/          the credential sources (docs/2026-12-20-design-credential-
                       at use). The cache core (served to its expiry, never past it; refresh past two thirds of a life
                       clamped to 24h; one fetch at a time, bounded; backoff on every failure; a 401 expires it once),
                       Memory and credentialstest import domain only; kinds: exec (credentials/exec, a program under
-                      --credential-exec-dir, the one package under credentials/ that imports os/exec,
+                      --credential-exec-dir, with `aws_identity: true` an opt-in to a fixed list of the node's AWS_* names (domain.CredentialAWSIdentityEnv) beside its `env`, the one package under credentials/ that imports os/exec,
                       TestCredentialsSpawnNoProcessOutsideExec), client_credentials (the node's tokens.Source) and
                       aws_web_identity (credentials/awsfed: sts:GetWebIdentityToken on the node's own AWS identity,
                       the only importer of service/sts, TestSTSClientStaysApart). A token is never logged, stored or

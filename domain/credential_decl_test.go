@@ -277,3 +277,27 @@ func TestAnAWSWebIdentityDeclarationIsChecked(t *testing.T) {
 		require.Error(t, d.Validate("sources.gw"), name)
 	}
 }
+
+// The AWS identity opt-in is the exec kind's alone, and the list of names it
+// opens is fixed, never the whole AWS_ family.
+func TestCredentialAWSIdentityBelongsToTheExecKind(t *testing.T) {
+	ok := validExec()
+	ok.AWSIdentity = true
+	require.NoError(t, ok.Validate("sources.gw"))
+
+	cc := domain.CredentialDecl{Kind: domain.CredentialKindClientCredentials, Hosts: []string{"gw.example.com"}, Apps: []string{"support"}, Audience: "gateway", AWSIdentity: true}
+	err := cc.Validate("sources.cc")
+	require.Error(t, err)
+	assert.True(t, domain.HasCode(err, "req.invalid"), "%v", err)
+	var fields []string
+	for _, d := range domain.As(err).Details {
+		fields = append(fields, d.Field)
+	}
+	assert.Equal(t, []string{"sources.cc.aws_identity"}, fields)
+
+	names := domain.CredentialAWSIdentityEnv()
+	assert.Contains(t, names, "AWS_REGION")
+	assert.Contains(t, names, "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")
+	assert.NotContains(t, names, "AWS_FOO")
+	assert.Len(t, names, 17)
+}
