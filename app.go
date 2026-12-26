@@ -454,10 +454,9 @@ const devSecret = "dev-secret-change-me"
 // cfg.InMemory every store is in-process; otherwise Postgres and Redis are
 // used (see OpenStores).
 func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
-	if deps.EnvLookup == nil {
-		deps.EnvLookup = os.LookupEnv
+	if cfg.ServiceName == "" {
+		cfg.ServiceName = "arbor"
 	}
-	cfg.ServiceName = nodeServiceName(cfg.ServiceName, deps.EnvLookup)
 	host, _ := os.Hostname()
 	if cfg.NodeID == "" {
 		cfg.NodeID = defaultNodeID(host, os.Getpid())
@@ -486,6 +485,9 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 			return nil, domain.Invalid("--model-header: "+k+": a ${credential:<name>} reference is an app's, written in its model header",
 				domain.CredentialPlaceDetail("model.headers."+k))
 		}
+	}
+	if deps.EnvLookup == nil {
+		deps.EnvLookup = os.LookupEnv
 	}
 	envRefs, err := nodeEnvRefs(cfg, deps)
 	if err != nil {
@@ -1673,17 +1675,4 @@ func storeClockFor(coord domain.CoordinationStore) domain.StoreClock {
 	}
 	c, _ := coord.(domain.StoreClock)
 	return c
-}
-
-// nodeServiceName is the node's own service.name: the configured one, else
-// OpenTelemetry's standard OTEL_SERVICE_NAME, else "arbor". An app's spans
-// are exported under the app's name instead (telemetry.AppServiceExporter).
-func nodeServiceName(configured string, lookup func(string) (string, bool)) string {
-	if configured != "" {
-		return configured
-	}
-	if v, ok := lookup("OTEL_SERVICE_NAME"); ok && v != "" {
-		return v
-	}
-	return "arbor"
 }

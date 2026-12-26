@@ -107,3 +107,14 @@ func TestVersionSaysWhetherTheSDKTypesAreEmbedded(t *testing.T) {
 	assert.Equal(t, "sdk-types: embedded", sdkTypesString(true))
 	assert.Equal(t, "sdk-types: missing (make sdk-types)", sdkTypesString(false))
 }
+
+// --service-name names the node's own service in exported telemetry, its
+// default OpenTelemetry's OTEL_SERVICE_NAME, read here and not by the node.
+func TestTheServiceNameIsAFlagFromOTelServiceName(t *testing.T) {
+	t.Setenv("OTEL_SERVICE_NAME", "edge-node")
+	f := NewRoot().PersistentFlags().Lookup("service-name")
+	require.NotNil(t, f)
+	assert.Equal(t, "edge-node", f.DefValue)
+	t.Setenv("OTEL_SERVICE_NAME", "")
+	assert.Equal(t, "", NewRoot().PersistentFlags().Lookup("service-name").DefValue, "empty: the node's default, arbor")
+}
