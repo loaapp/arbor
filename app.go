@@ -121,6 +121,12 @@ type App struct {
 	// Cipher is what the node seals values at rest with, by scope
 	// (WithCipher; domain.IdentityCipher when nothing is wired).
 	Cipher domain.Cipher
+	// ContentKeySource and ContentCipher are the choices of
+	// WithContentKeySource and WithContentCipher, nil when not given. Wave
+	// C1 of content encryption only keeps them: nothing seals through them
+	// yet (docs/2026-12-26-design-content-encryption.md §15).
+	ContentKeySource domain.KeySource
+	ContentCipher    domain.ContentCipher
 	// SecretPlane is the secret plane's records over Stores.Secrets, and
 	// Secrets the node's resolver: the chain over the plane, then the
 	// node's environment or what WithSecretResolver wired
@@ -390,6 +396,8 @@ type Deps struct {
 	DevEnvRefs       []string
 	ModuleAfter      func(time.Duration) <-chan time.Time // the waits of the schedules, quality, connections and outbound modules' loops (WithModuleAfter, the tests' seam); nil = the wall's
 	Cipher           domain.Cipher                        // seals values at rest by scope (WithCipher); nil = domain.IdentityCipher
+	ContentKeySource domain.KeySource                     // the keys content is to be sealed with (WithContentKeySource); kept only, nothing seals yet (C1)
+	ContentCipher    domain.ContentCipher                 // replaces the built-in content cipher (WithContentCipher); kept only, nothing seals yet (C1)
 	Pricer           price.Pricer                         // asked before the live sheet and the built-in rates
 	ToolPricer       price.ToolPricer                     // asked before the live sheet and the built-in rates
 	ToolSources      []loop.ToolSource                    // offered beside the tools file's registry
@@ -788,7 +796,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	modules := newModuleHost(registry, stores.Coord, clock, logger, tel.Tracer("arbor.module"))
 	deps.resources = modules
 	lifecycle := newSpendRecorder(modules, stores.Coord, usecase.Archives{Artifacts: stores.Artifacts, Codec: archive.Codec{}}, stores.Catalog, logger)
-	a := &App{Cfg: cfg, Telemetry: tel, Traces: traces, Cipher: cipher, SecretPlane: secretPlane, Secrets: secretChain, Clock: clock, IDs: ids, Stores: stores, Opened: opened, Issuer: issuer, OutsideIssuer: outsideIssuer, Modules: registry, Settings: settingsWalk, Memory: mem, Outbound: outbound,
+	a := &App{Cfg: cfg, Telemetry: tel, Traces: traces, Cipher: cipher, ContentKeySource: deps.ContentKeySource, ContentCipher: deps.ContentCipher, SecretPlane: secretPlane, Secrets: secretChain, Clock: clock, IDs: ids, Stores: stores, Opened: opened, Issuer: issuer, OutsideIssuer: outsideIssuer, Modules: registry, Settings: settingsWalk, Memory: mem, Outbound: outbound,
 		Schedules: scheds, ScheduleSource: scheduleSource, Quality: qualityMod, Coding: codingMod, Connections: connMod, Credentials: deps.credentials, Chaos: chaos, random: deps.Random, timers: timers}
 	// The token source (docs/2026-11-11-design-identity.md §9): with an outside issuer
 	// and the principal the fleet signs as; it fetches nothing until a

@@ -36,6 +36,14 @@ func TestContract(t *testing.T) {
 	})
 }
 
+func TestContentSeam(t *testing.T) {
+	storetest.RunContent(t, func(t *testing.T) secrets.Store {
+		s, err := postgres.New(context.Background(), newPool(t))
+		require.NoError(t, err)
+		return s
+	})
+}
+
 func TestDown(t *testing.T) {
 	storetest.RunDown(t, func(t *testing.T) (secrets.Store, func()) {
 		pool := newPool(t)
