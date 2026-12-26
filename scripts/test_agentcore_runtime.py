@@ -67,6 +67,16 @@ class SetHashTest(unittest.TestCase):
         self.assertEqual(u["environmentVariables"], {"A": "b", "WORKSPACE_TOKEN_HASH": "h" * 64})
         self.assertEqual(u["agentRuntimeId"], "rid")
 
+    def test_drops_the_s3_endpoint_flag_the_service_refuses_back(self):
+        # get_agent_runtime reports requireServiceS3Endpoint though create never
+        # sent it, and UpdateAgentRuntime refuses the field on a newer runtime
+        read = {"networkMode": "VPC", "networkModeConfig": {"subnets": ["subnet-1"], "securityGroups": ["sg-1"], "requireServiceS3Endpoint": False}}
+        ctl = Ctl({"networkConfiguration": read, "environmentVariables": {}, "roleArn": "r"})
+        run(ctl, ["set-hash", "--id", "rid", "--hash", "h" * 64])
+        self.assertEqual(ctl.updated[0]["networkConfiguration"],
+                         {"networkMode": "VPC", "networkModeConfig": {"subnets": ["subnet-1"], "securityGroups": ["sg-1"]}})
+        self.assertIn("requireServiceS3Endpoint", read["networkModeConfig"], "the reply read is not changed in place")
+
 
 if __name__ == "__main__":
     unittest.main()

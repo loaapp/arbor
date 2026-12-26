@@ -284,7 +284,13 @@ What AWS's documentation ("Configure Amazon Bedrock AgentCore Runtime and tools 
 - Without internet, these VPC endpoints are required (and recommended with a NAT, to avoid its charges): `ecr.dkr`, `ecr.api`, an S3 gateway endpoint (ECR keeps image layers in S3) and `logs` (CloudWatch Logs).
 - The security group needs no inbound rule for a runtime that only makes outbound connections (the documentation's RDS example says "Not required"). It needs outbound rules for what the runtime reaches.
 
-What it does not confirm, and so is unverified here until someone creates a VPC runtime of the Workspace image:
+Measured against the real service (2026-12-26):
+
+- `create` with `--subnet` and `--security-group` makes a VPC runtime, and the `allowedPorts` entry is accepted in VPC mode.
+- The first VPC runtime in an account took 589 seconds to become ready, against about four minutes for a public one.
+- `get_agent_runtime` reports `networkModeConfig.requireServiceS3Endpoint` though `create` never sent it, and `UpdateAgentRuntime` refuses that field back on a runtime made after 2026-06-11, changed or not. `set-hash` drops it before the update.
+
+What is still unverified here:
 
 - The git remote is yours to reach: the subnets need a route to it (NAT, or a private route if it is inside your network), and the security group's outbound rules must allow it. The documentation names no git host; this follows from the workspace cloning and pushing.
 - Whether the node's calls to the session (the session address on port 8000, signed by the node, and the `allowedPorts` entry) work in VPC mode as they do in public mode. The documentation describes `InvokeAgentRuntime` for VPC runtimes without noting a change, and says nothing of this port; it is untested here.
