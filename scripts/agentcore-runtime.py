@@ -14,7 +14,7 @@ resolver, in memory: nothing is exported, written to a file or printed.
 --subnet and --security-group (each repeatable) put the runtime's sessions in your VPC (networkMode VPC); give both or neither
 (neither: PUBLIC). set-hash sends back the runtime's current network configuration, so it keeps what create made.
 
-It waits until the runtime is ready (about four minutes after a change) and prints the id and the ARN, which the node's
+It waits until the runtime is ready (about four minutes after a change; the first runtime in a VPC took about ten) and prints the id and the ARN, which the node's
 --coding-agentcore-runtime flag takes.
 """
 import argparse, json, os, subprocess, sys, time
@@ -104,6 +104,12 @@ def set_hash(a):
     members = ctl.meta.service_model.operation_model("UpdateAgentRuntime").input_shape.members
     kw = {k: cur[k] for k in members if k in cur and k not in ("agentRuntimeId", "clientToken")}
     kw["agentRuntimeId"] = a.id
+    net = kw.get("networkConfiguration")
+    if net and "requireServiceS3Endpoint" in net.get("networkModeConfig", {}):
+        # the read reports it though create never sent it, and the service
+        # refuses it back on a runtime made after 2026-06-11, changed or not
+        mc = {k: v for k, v in net["networkModeConfig"].items() if k != "requireServiceS3Endpoint"}
+        kw["networkConfiguration"] = dict(net, networkModeConfig=mc)
     env = dict(cur.get("environmentVariables", {}))
     env["WORKSPACE_TOKEN_HASH"] = a.hash
     kw["environmentVariables"] = env
