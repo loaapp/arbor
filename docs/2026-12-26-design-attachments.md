@@ -1,6 +1,6 @@
 # Chat attachments: photos and files on a turn
 
-Type: design. Status: proposed, for the owner; nothing built by this document. Size: **L** in all (eight waves, §13), a first useful slice in **M** (A1 to A3). Public specs only.
+Type: design. Status: accepted, 2026-12-26 (the owner's rulings D12 to D14 are folded in, with D1 and D6 for encryption; §12 says which questions they answered). Nothing built by this document. Size: **L** in all (eight waves, §13), a first useful slice in **M** (A1 to A3). Public specs only.
 
 Roadmap row: "Chat attachments" (P2 feature, owner, 2026-11-10) and "Large content by reference" (P2 design, same section). Where this document and the code disagree, the code wins. File references are to `main` at 2026-12-26.
 
@@ -68,7 +68,7 @@ An attachment is a **blob the session holds, named by a message**. It is not a f
 - **A convenience, not a second path:** the A2A edge accepts a `raw` part (§9) and adopts it into a blob before the post exists; the client library's `send(text, { files })` uploads each, then posts the refs.
 - **Large content** (the roadmap's "by reference" note): above 15 MiB the upload is two steps, ask for a target and put the bytes at a landing place, adopted at the door (checked, written as a blob, the landing copy deleted). Not wave A1; the ceiling stays 15 MiB until a use case asks (A8). One S3 `PutObject` of 15 MiB is fine; the 5 GiB single-put limit is no constraint.
 - **Size.** Platform ceiling `MaxArtifactBytes` (15 MiB) stays; a root narrows it with `maxBytes`. A per-session total (`attachments.session_bytes`, default 256 MiB, settings key tagged `app`) stops a loop of uploads from filling the store; the upload is `limit.attachments` (429-class) beyond it. The 32 on a message becomes the root's `maxCount` with 32 as the ceiling.
-- **Type.** Today any media type is stored. Recommendation: the root declares an allow-list (§4), the node has a ceiling list, and the bytes are sniffed: `http.DetectContentType` plus a magic-number table for PDF, PNG, JPEG, GIF, WebP; a declared type that contradicts the sniffed one is `req.invalid.attachment_type`. Default ceiling list: `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `application/pdf`, `text/plain`, `text/markdown`, `text/csv`, `application/json`. Everything else (office files, archives, audio, video) a root must name, and a binary the model cannot read is useful only to tools. `image/svg+xml` and `text/html` are never on the default list (§7).
+- **Type.** Today any media type is stored. **Decided (owner, 2026-12-26, D12): the node keeps a ceiling list, a root declares within it, and the bytes are sniffed.** The ceiling list is an env-scope setting (`attachments.types`), the types no root may exceed; its default: `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `application/pdf`, `text/plain`, `text/markdown`, `text/csv`, `application/json`. `image/svg+xml` and `text/html` are **off** it (§7); an operator may widen the list (office files, archives, audio, video), and a binary the model cannot read is useful only to tools. A root's `accepts.types` (§4) must lie within the ceiling, else the revision check refuses it. Upload sniffs with `http.DetectContentType` plus a magic-number table for PDF, PNG, JPEG, GIF and WebP; a declared type that contradicts the sniffed one is `req.invalid.attachment_type`.
 - **Who may upload.** Unchanged: the caller resolved against the session, with `session.upload` (`Blobs.Put`); a role's grant decides, an anonymous caller only where the root's roles admit it. The upload route's size and type refusals happen before `Put`, so a refused body is never stored. The reference is checked at the post as today (`ReadsBlob`), and the post additionally checks the **root's declaration** (§4) against each blob's stat: type, size, count.
 - **When the upload outlives the post.** An uploaded, never-referenced blob stays until the session's purge. Acceptable because of the session cap; an orphan sweep (blobs no message names, older than a day) is A8, only if the cap proves too coarse.
 
@@ -80,8 +80,8 @@ The roadmap row: "a root declaring whether it accepts them." Where: the actor's 
 agent('support').accepts({ types: ['image/*', 'application/pdf'], maxBytes: 8 << 20, maxCount: 5 })
 ```
 
-- `domain.AgentDef.Accepts` (`{Types []string, MaxBytes int64, MaxCount int}`; nil means **none**). The post refuses an attachment to an actor that declares none, `req.invalid.attachments` with the field `payload.attachments`, saying which types the actor accepts (the refusal is a sentence an implementor can act on). This changes today's behavior, where any actor takes refs; there is no stored data and no compatibility to keep (CLAUDE.md), and the plain actors' tests change with it.
-- The declaration is also read **at revision check** (`catalog.CheckRevision`): a root that accepts `image/*` while its model policy has a candidate whose provider lacks `Images`, or accepts `application/pdf` with a candidate lacking `Files`, is a finding. This makes `Capabilities.Images/Files` finally read, and is better than a refusal in the middle of a conversation. Chat Completions candidates are a finding for a PDF root and the message says so.
+- **Decided (owner, 2026-12-26, D12).** A root declares `accepts` (`types`, `maxBytes`, `maxCount`); **declaring none refuses**. `domain.AgentDef.Accepts` (`{Types []string, MaxBytes int64, MaxCount int}`; nil means **none**). The post refuses an attachment to an actor that declares none, `req.invalid.attachments` with the field `payload.attachments`, saying which types the actor accepts (the refusal is a sentence an implementor can act on). This changes today's behavior, where any actor takes refs; there is no stored data and no compatibility to keep (CLAUDE.md), and the plain actors' tests change with it. The declaration lies within the node's ceiling list (§3).
+- The declaration is also read **at revision check** (`catalog.CheckRevision`), which **refuses** a declaration the app's model cannot take (owner, D12): a root that accepts `image/*` while its model policy has a candidate whose provider lacks `Images`, or accepts `application/pdf` with a candidate lacking `Files` (and no converter plugged for the type, §15.3), or accepts a type outside the node's ceiling list, fails the check with a finding that names the root, the type and the candidate. This makes `Capabilities.Images/Files` finally read, and is better than a refusal in the middle of a conversation. Chat Completions candidates fail a PDF root and the message says so.
 - A per-ingress narrowing (a public ingress accepts fewer types than the operator console) is a setting, `ingress.<name>.attachments`, tagged `app`; the intersection rules. Not wave A1.
 - A session-level opt-out follows from the inbox control already: a refused role gets no message at all.
 
@@ -107,7 +107,7 @@ An `attachment` item type would put a thing in the conversation that is not one 
 
 ### 5.4 Fork, archive, replay
 
-A replay reads the journal's items, with handles; `resolveAttachments` runs per call, so a replay of a model call that happened with bytes asks the store again; a blob missing at replay time reads `unavailable` and the quality module sees the difference (a replay's blob reads are the fork's reads through the origin, which exist today). Archive keeps the references in rows; the blobs wait for the purge as now.
+A replay reads the journal's items, with handles; `resolveAttachments` runs per call and applies §6.2's turn rule to the journal, so a replay of a model call that happened with bytes asks the store again; a blob missing at replay time reads `unavailable` and the quality module sees the difference (a replay's blob reads are the fork's reads through the origin, which exist today). Archive keeps the references in rows; the blobs wait for the purge as now.
 
 ### 5.5 The exchange record
 
@@ -128,9 +128,65 @@ Text types are **inlined as a text part by the loop for every provider**, framed
 
 Provider hooks and detail: `detail` on an image part comes from a setting (`attachments.image_detail`: `auto`, `low`, `high`) for OpenAI-style providers; Anthropic has none. An image above a provider's size limit (Anthropic 5 MB per image, 8000 px a side; OpenAI 20 MB) is refused by the provider with an error today the loop would park on; the resolver checks the blob's size against the provider's declared limit (a `Capabilities.MaxImageBytes`, `MaxFileBytes`, filled from the providers' documented limits and overridable per endpoint) and degrades to the note instead, and the post's refusal at the root's `maxBytes` should be set below it. A downscale in the node is not proposed (an image library on the request path); a client resizes before upload, as chat products do.
 
-### 6.2 Which attachments carry bytes
+### 6.2 Which attachments carry bytes: the turn they arrive in, then an index entry
 
-Re-sending every photo on every call of a long conversation is the real cost. Recommendation: **bytes ride the most recent K attachment-bearing messages** (`attachments.window`, a key tagged `actor`, default 3); older ones become the note line with the ref, which the model can bring back with `read`, now returning the image as a result part (§8). The window slides, which breaks Anthropic's prompt cache prefix at the message that falls out; the cost is one cache miss per slide, not per call. Alternatives: always all (cost unbounded and context fills), only the current turn (the model forgets the photo it was just asked about). The compaction path already summarises old turns; a summarised message keeps its note.
+**Decided (owner, 2026-12-26, D13): follow Claude Code.** The first draft's "last three
+attachment-bearing messages" window is dropped.
+
+- **During the turn.** An attachment's bytes ride **every model call of the turn it arrived
+  in**: the call that first sees the message and every call after it in the same turn (each
+  tool round), so the model has the file while it works on it.
+- **After the full turn.** When the chat turn is over, the bytes are replaced by an **index
+  entry**, one line per attachment (`[attachment name.png: image/png, 1234 bytes, ref art_…,
+  turn 3]`), and the agent brings the content back **with a tool**: `read` (§8) with the ref
+  returns the image or file part, or the text up to its cap. The entry is the loop's index of
+  what exists and how to recall it, the same idea as the memory module's index of notes: what
+  is not in the window is named, and recalled on demand.
+- **Large tool results get the same treatment.** A tool result above a threshold (a setting,
+  `attachments.result_threshold_bytes`, tagged `actor`, default 32 KiB; its name and home are
+  settled with the settings walk in A2) is put in the blob store when it is produced, as the
+  browser's screenshot is (§1.3), the turn's calls see it in full, and after the turn the
+  window holds an index entry naming the ref; the journal holds the reference only. This also
+  ends today's resending of every screenshot on every call of a long conversation.
+- **It is a function of the journal, not a rewrite.** The journal keeps the reference parts
+  (§5.2); `resolveAttachments` decides per call, from where the current turn starts, whether a
+  part resolves to bytes (this turn) or to its index entry (an earlier turn). A replay and a
+  fork apply the same rule to the same journal, so they send what the original sent.
+- **The prompt-cache breakpoint** goes on the last part of the **last attachment** of the
+  current turn (`promptCacheBreakpoint`), so Anthropic's cache covers the photo and everything
+  before it for the rest of the turn; the bytes are byte-identical across the turn's calls
+  (§6.4).
+
+**An interaction to flag: the history changes at a turn boundary.** At the end of a turn the
+messages that held bytes now hold index entries, so the request's prefix changes at the first
+such message. Two effects, both once per boundary and neither per call:
+
+1. **The prompt cache misses once.** The first call of the next turn rebuilds the cache from
+   the first changed message on; every later call of that turn hits it again. The first draft
+   paid this once per slide of the window; this pays it once per turn that dropped an
+   attachment.
+2. **Bound thinking blocks of earlier turns are refused.** Anthropic's reasoning on Fable 5.1+,
+   Opus 5.5, Sonnet 5.5 and the other models that bind is bound to the content before it:
+   a request in which anything before a thinking block changed is refused with "The block is
+   bound to a different conversation". The loop journals the tail a bound response followed
+   (`run.keptTail`, `loop/generate.go`), so that tail is where the bytes were, and the change
+   from bytes to an index entry is exactly such a change. The existing fallback handles it
+   (pull request 34, `model/anthropic`): on that 400 the provider asks once more with
+   `thinking.block_binding.prefix_mismatch_behavior: drop_block` and the
+   `thinking-binding-controls-2026-08-01` beta header, and the API drops the thinking blocks
+   that fail the check. The cost is one refused request and a retry at the first call of the
+   next turn (not every call: after the retry the prefix is stable), and the earlier turns'
+   reasoning is not carried forward; their text and tool calls are. That fallback takes
+   adaptive thinking only, which is what the binding models run with.
+
+**The wave owes a test (A2): `TestAttachmentTurnBoundaryDropsBoundThinking`** (in `loop`, with
+the scripted Anthropic server of `model/anthropic/binding_test.go`): a turn with an image and a
+bound thinking response; the next turn's first request carries the index entry where the bytes
+were, the scripted server refuses it with the bound-block message, the provider retries once
+with `drop_block`, the turn completes, and later calls of the turn send no retry. It also
+asserts that the second call of the **same** turn still carries the bytes and the prefix is
+byte-identical (the cache hit), and `make live` runs the same walk against Anthropic before
+the merge word on `loop/` or `model/` (CLAUDE.md).
 
 ### 6.3 Tokens and cost
 
@@ -139,24 +195,24 @@ Cost needs no new accounting: the meter counts the provider's reported usage, an
 ### 6.4 Repeat sends, provider file ids, caching
 
 - **Recommendation: send the bytes each call, from the store; no provider file ids in v1.** A provider file id belongs to one provider's account and retention, expires on its schedule, does not survive a fork's re-routing to another provider, and moves the user's content out of the encryption design's reach (the provider holds it at rest under its own keys until deleted). It saves upload bandwidth, which at 15 MiB from the node's own store is not the bottleneck; the model's input tokens cost the same either way.
-- **Prompt caching** does the real saving: the attachment sits at a stable place in the prefix (its message) and a `promptCacheBreakpoint` goes on the last part of the last attachment-bearing message, so Anthropic's cache covers the photo and the conversation before it. The bytes must be byte-identical across calls (the same blob, the same base64), which `resolveAttachments` guarantees by being a pure function of the ref.
+- **Prompt caching** does the real saving: the attachment sits at a stable place in the prefix (its message) and a `promptCacheBreakpoint` goes on the last part of the last attachment of the current turn (§6.2), so Anthropic's cache covers the photo and the conversation before it for the turn's remaining calls. The bytes must be byte-identical across calls (the same blob, the same base64), which `resolveAttachments` guarantees by being a pure function of the ref.
 - A later optimization (A8), only if measured: an endpoint-scoped file-id cache in the ephemeral store keyed by `(endpoint, sha256)` with a TTL under the provider's retention, falling back to bytes when the id is gone. Owner's call; the decision above stands without it.
 
 ## 7. Security
 
 - **Content type is not trusted.** Sniff on upload (§3); the stored type is the sniffed one. A mismatch is refused, not corrected.
-- **SVG and HTML.** Not accepted by default: providers do not take SVG as an image, and both are script carriers when served. If a root names them, they are stored but never sent to a model as an image, and the download route serves any type with `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox; default-src 'none'`; an inline display is the console's own render of an allow-listed raster type only. PDFs likewise download, the console embeds nothing active. "Sanitising" an SVG (stripping scripts) is not proposed: a sanitiser is an attack surface of its own and the answer to "I need SVG" is that a root accepts it as a download-only type.
+- **SVG and HTML.** Off the node's ceiling list (§3): providers do not take SVG as an image, and both are script carriers when served. If an operator adds them to the ceiling list and a root names them, they are stored but never sent to a model as an image, and the download route serves any type with `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox; default-src 'none'`; an inline display is the console's own render of an allow-listed raster type only. PDFs likewise download, the console embeds nothing active. "Sanitising" an SVG (stripping scripts) is not proposed: a sanitiser is an attack surface of its own and the answer to "I need SVG" is that a root accepts it as a download-only type.
 - **Count and size.** Per upload (§3), per message (`maxCount`), per session (`attachments.session_bytes`), and the existing request rate limits apply to the upload route; a decompression bomb is not a concern for the node since it never decodes an image (only the header's dimensions are read, bounded to the first 64 KiB).
 - **URL attachments.** Only A2A's `url` part (§9) and only where the ingress allows it (`fetch_urls`): fetched through the egress guard (`module/coding`'s `egress`, the same one `module/outbound` uses), https only, redirects re-checked by the guard, a size cap on the stream (stop at the root's `maxBytes + 1`), a timeout, no cookies and no credentials. The fetched bytes are adopted as a blob at the door before the message is committed, so a replay never reads a URL (the roadmap's "adopts it at the door").
 - **A scanning hook.** `domain.AttachmentScanner`, `Scan(ctx, name, mime, data) error`, optional, set with `arbor.WithAttachmentScanner`, called on upload before `Put` and on a fetched part before adoption; a refusal is `req.invalid.attachment_refused` with the scanner's reason. Arbor ships none. **Malware scanning is out of scope**: the node never executes an attachment and tools that open one run in the workspace's sandbox, so the hook exists for a deployment that must, not as a promise. The same applies to prompt injection in a document or an image: attachment content is untrusted input like any user text, no more and no less, and the guardrails (`domain/guardrails.go`) are where a deployment answers it.
 - **Access.** Reads follow `ReadsBlob`. The one change §8 makes (an offered blob readable by participants) is an explicit act of the actor, recorded on its message, never a default.
-- **The erase and purge paths** remove attachments: purge's `DeleteSession` (`purge_session.go:304`) already; a participant's erase (`usecase/erase_participant.go`) must also delete blobs that participant created in sessions they were in, which I did not find it doing; a test pins both (A7).
+- **The erase and purge paths** remove attachments (and §10's participant-key setting makes the erase of a participant destroy a key): purge's `DeleteSession` (`purge_session.go:304`) already; a participant's erase (`usecase/erase_participant.go`) must also delete blobs that participant created in sessions they were in, which I did not find it doing; a test pins both (A7).
 
 ## 8. Tools: receiving and producing a file
 
 **Receiving.**
 
-- The artifacts module's `read` tool takes an attachment's ref (it already reads the session's blobs). For an image it returns a **tool result part** (`input_image` with the ref, the browser's mechanism, §1.3) so the model sees the photo again; for a PDF an `input_file` part; for text its content up to the cap; anything else its description. This is how the model reaches a photo older than the window (§6.2).
+- The artifacts module's `read` tool takes an attachment's ref (it already reads the session's blobs). For an image it returns a **tool result part** (`input_image` with the ref, the browser's mechanism, §1.3) so the model sees the photo again; for a PDF an `input_file` part; for text its content up to the cap; anything else its description. This is the recall tool of §6.2: how the model reaches a photo, a file or a large tool result from an earlier turn, and it ships with A2, since the index entries depend on it.
 - A plain actor (code) reads `m.body.attachments` (typed in the SDK) and the blob through the artifacts module's call or `ctx` helper; nothing new.
 - The coding workspace: the agent often wants the file in the tree (a CSV to analyse, a screenshot to compare). A `ws_import` operation: copy a session blob into the workspace at a relative path, through the module's `Blobs` dependency; a local engine writes it, a remote one sends it to the daemon as a file write (the daemon's `workspace/1` already has a write). It is subject to the workspace's path rules and size limits, a held call is not needed (it writes inside the tree only). Size **S**, after A3.
 
@@ -192,43 +248,82 @@ A handoff note under `docs/console-handoff/<date>-attachments.md` for `ui`, not 
 
 ## 10. Content encryption: attachments at rest
 
-The P1 row ("Content encryption") lists artifact content, messages and the archive as content, with envelope encryption under a key per placement and the session id as additional authenticated data, applied by a decorator at the artifact store's seam. Attachments are blobs, so they are inside the design without a line of their own; three things in this design decide how well:
+This section defers to the content-encryption brief
+(`docs/2026-12-26-design-content-encryption.md`, accepted 2026-12-26), which decided the three
+inputs this brief gave it, and restates only what attachments need.
 
-1. **The ref is a hash of the plaintext** (`art_` + SHA-256, `ArtifactRef`, in the pure `domain` package). Anyone who can list the bucket can test whether a known file is present, and the ledger's references are therefore not free of content in the strict sense. Recommendation, as input to the encryption brief: the decorator computes a keyed ref, `art_` + HMAC-SHA-256(placement key, bytes), at a Put, so a dedupe holds inside a placement and a hash of a known file means nothing outside it. The cost: `ArtifactRef(data)` stops being a pure function of the bytes and moves from `domain` to the decorator's composition; every caller of the pure function (the quality module's case keys among them) is looked at. If the brief decides the oracle is acceptable, nothing changes here.
-2. **The AAD.** The row's AAD is the session id, but a blob is **copied by a fork** inside the store without passing the bytes through (`ArtifactStore.Copy`, `domain/artifact.go:52-57`), and a fork reads through its origin. A ciphertext bound to the session id cannot be copied to the fork's home. Recommendation: for blobs the AAD is the **placement and the ref**, since a session's blobs live in its placement and a ref names its content; the fork stays a copy inside the store.
-3. **Streaming and range reads.** A 15 MiB blob encrypted as one GCM message must be buffered whole to verify; chunked (1 MiB chunks, a counter in the nonce, the AAD plus the chunk index) lets S3 range reads and the model's resolver stream. A blob record's `mime` and `bytes` are control fields and stay clear; `description` (model-written text about the content) and any filename go in the encrypted part, as does the message's `attachments` list as part of the payload.
+1. **The key** (its D1): one key per (app, partition), the same key as the session's other
+   content; there is no placement key. A blob is sealed under it by default.
+2. **The ref is a keyed digest** (its D2): `art_` plus HMAC-SHA-256 of the plaintext under the
+   scope's MAC key, in hex, the same keyed digest that names the ledger's blobs. A dedupe holds
+   inside an (app, partition) and a hash of a known file means nothing outside it.
+   `ArtifactRef(data)` stops being a pure function of the bytes: it moves to a
+   `domain.Digester` handed from the root (its wave C6), and every caller of the pure function
+   (the quality module's case keys among them) takes the digester. Values are sealed with random
+   AES-GCM nonces, never deterministically: the digest, not the ciphertext, carries equality.
+3. **Chunked, ranged sealing** (its Decision 8, wave C5): a blob is sealed in 1 MiB segments
+   (a STREAM-style construction over the standard library's AES-GCM, the class and ref in the
+   data), so the ranged read of §15.1 (`GetRange`) decrypts only the segments it spans and a
+   truncated or reordered blob is refused. A fork's in-store `Copy` stays inside the store within
+   the scope; a copy across scopes is read, opened, sealed and written.
+4. **Whose key seals an upload** (its D6, decided 2026-12-26): the partition's key by default;
+   a per-app setting, `uploads.seal_under`, seals an upload under the uploader's participant
+   key instead. The consequences, as that brief states them: the participant's erase destroys
+   the key and the file is unreadable everywhere it was copied, backups included; a read of it
+   afterwards answers **"file removed"** (a typed result, `not_found.cipher_key` mapped by the
+   attachment read, so the transcript keeps its reference and the agent is told the file is
+   gone); the uploader's key must exist as long as anyone reads the file, and a replay or a
+   fork after the erase reads "file removed" too. **What survives:** derived text. A conversion
+   (§15.3), an extraction or an index entry made from the file is sealed under the partition's
+   key, so it stays readable until the partition's key is destroyed, and the "file removed"
+   message does not remove it. An app that must remove what the file said removes its derived
+   text by its own erase.
+5. **Names and descriptions** are content: the message's `attachments` list rides in the
+   payload (sealed with it), a blob's `description` is sealed in place, and its `mime` and
+   `bytes` are control and stay clear.
 
-At erase, the partition's key destruction makes every attachment unreadable even where a delete failed; the purge still deletes them (§7). The model provider sees plaintext, as it does the user's text, which is the user's to know: the design says so in the app-facing document. Telemetry: §11.
+At erase, the partition's key destruction makes every attachment unreadable even where a delete
+failed; the purge still deletes them (§7). The model provider sees plaintext, as it does the
+user's text, which is the user's to know: the design says so in the app-facing document.
+Telemetry: §11.
 
 ## 11. Telemetry
 
-Spans, logs and metrics carry facts about attachments and never content: a count, a total size, the mime class (`image`, `pdf`, `text`, `other`), the root's declaration outcome, the estimated tokens and whether a part was degraded to a note. Not a filename (it is content: "Q3-layoffs.xlsx"), not a description, not a ref (it is a hash of the file, §10), and not the text a scanner returned. A test greps a span, a log line, a metric label and an error envelope for a planted filename and a planted description, as the credential sources' test does. The activity view says "attached 2 files" by count, from the payload, with the names read by a participant who may read them, never composed by the node into a stored note.
+Spans, logs and metrics carry facts about attachments and never content: a count, a total size, the mime class (`image`, `pdf`, `text`, `other`), the root's declaration outcome, the estimated tokens and whether a part was degraded to a note. Not a filename (it is content: "Q3-layoffs.xlsx"), not a description, not a ref (a keyed digest of the file, §10: no oracle outside its scope, but still an identifier of the content), and not the text a scanner returned. A test greps a span, a log line, a metric label and an error envelope for a planted filename and a planted description, as the credential sources' test does. The activity view says "attached 2 files" by count, from the payload, with the names read by a participant who may read them, never composed by the node into a stored note.
 
-## 12. Questions for the owner
+## 12. Questions for the owner, answered 2026-12-26
 
-- **Q1.** An actor that declares no `accepts` refuses attachments (§4). Today any actor takes refs. Agree, or keep the plain-actor default open and refuse only agents? Recommendation: refuse everywhere, declare to accept.
-- **Q2.** Rename `artifacts` to `attachments` (field, CLI verbs, client, SDK, docs) in one change (§5.1)? Recommendation yes; it touches the CLI and the client and needs a console handoff.
-- **Q3.** Default allow-list (§3): images, PDF, plain text, markdown, CSV, JSON. Office files are not on it. Agree?
-- **Q4.** Bytes ride the last three attachment-bearing messages (§6.2). Number and cost trade-off: yours.
-- **Q5.** No provider file ids in v1 (§6.4).
-- **Q6.** `Offered` on the blob record and a store method (§8) for what an agent gives the person, a small change to the artifact store's contract and its three implementations.
-- **Q7.** The keyed ref and the placement AAD (§10) belong to the encryption brief; settle them there, and this design follows.
-- **Q8.** Export and import of a session with attachments: an archive file today holds rows and state documents; whether the user's blobs travel with it is open, and I recommend they do (it is the user's conversation), as a count-bounded section of the file in A7.
+- **Q1.** An actor that declares no `accepts` refuses attachments. **Decided (D12): yes, refuse
+  everywhere; declare to accept** (§4).
+- **Q2.** Rename `artifacts` to `attachments` in one change (§5.1). No ruling was asked; it
+  stands as recommended.
+- **Q3.** The default allow-list. **Decided (D12):** a node ceiling list (images, PDF, plain
+  text, markdown, CSV, JSON; SVG and HTML off; office files not on it), a root declares within
+  it, and the revision check refuses a declaration the app's model cannot take (§3, §4).
+- **Q4.** Which attachments carry bytes. **Decided (D13):** the turn they arrive in, then an
+  index entry the agent recalls with a tool; the same for large tool results (§6.2). The
+  "last three messages" number is gone.
+- **Q5.** No provider file ids in v1 (§6.4). No ruling was asked; it stands.
+- **Q6.** `Offered` on the blob record and a store method (§8). No ruling was asked; it stands.
+- **Q7.** The keyed ref and the key scope (§10). **Settled by the content-encryption brief**
+  (D1, D2, D6); this design follows.
+- **Q8.** Export and import carrying blobs (A7). No ruling was asked; it stands as
+  recommended.
 
 ## 13. Build waves
 
 Sizes: S under a day, M a few days, L a week or more. Each wave is a branch and a pull request; the tests named are what the wave needs beyond the usual contract and boundaries ones. The kernel's contract suites do not change except where A4 changes the artifact store.
 
-- **A1 (M). The declaration and the typed reference.** `AgentDef.Accepts` and the SDK's `.accepts`; `payload.attachments` replacing `payload.artifacts` end to end (usecase, loop, SDK, client, CLI, docs, recipe, handoff note); the post checks type, size, count against the declaration; the upload sniffs and checks the ceiling list; `attachments.session_bytes`. Tests: a table of refusals (no declaration, wrong type, a mismatched sniff, too big, too many, a ref not the caller's), the rename's grep test (no `payload.artifacts`), `TestEveryDestructiveCommandTakesYes` and the agent-surface tests for the renamed commands.
-- **A2 (M). The model sees the file.** `forModel` keeps parts; user items carry image and file parts; `resolveAttachments` replaces `inlineImages` (user items, `input_file`, the window of §6.2, text inlining, the fallback note); the exchange records references (§5.5); a prompt-cache breakpoint. Tests: per provider a request-mapping test (the scripted provider records the request) for image, PDF, text and an unsupported type on Chat Completions; a replay with the blob gone reads `unavailable`; the 1 MiB-image exchange test; determinism of the bytes across calls.
+- **A1 (M). The declaration and the typed reference.** `AgentDef.Accepts` and the SDK's `.accepts` (declaring none refuses, D12); `payload.attachments` replacing `payload.artifacts` end to end (usecase, loop, SDK, client, CLI, docs, recipe, handoff note); the post checks type, size, count against the declaration; the node's ceiling list (`attachments.types`, SVG and HTML off) and the upload's sniff; `attachments.session_bytes`. Tests: a table of refusals (no declaration, wrong type, a type outside the ceiling, a mismatched sniff, too big, too many, a ref not the caller's), the rename's grep test (no `payload.artifacts`), `TestEveryDestructiveCommandTakesYes` and the agent-surface tests for the renamed commands.
+- **A2 (M to L). The model sees the file, for the turn.** `forModel` keeps parts; user items carry image and file parts; `resolveAttachments` replaces `inlineImages` (user items, `input_file`, text inlining, the fallback note) and applies the turn rule of §6.2: bytes on every call of the turn they arrive in, an index entry after it, for attachments and for large tool results (`attachments.result_threshold_bytes`); the `read` tool returns image and file parts (moved here from A5, since the index entries depend on it); the exchange records references (§5.5); the prompt-cache breakpoint after the turn's last attachment. Tests: per provider a request-mapping test (the scripted provider records the request) for image, PDF, text and an unsupported type on Chat Completions; the turn rule (second call of a turn carries the bytes, the next turn carries the index entry, and `read(ref)` brings them back); a large tool result stored once and indexed after the turn; **`TestAttachmentTurnBoundaryDropsBoundThinking`** (§6.2: the one refused request and the `drop_block` retry at the boundary, none after, the cache prefix byte-identical within the turn); a replay with the blob gone reads `unavailable`; the 1 MiB-image exchange test; determinism of the bytes across calls.
 - **A2b (M). The plug points** (§15): `AttachmentScanner`, `AttachmentConverter` and the ranged read on `ArtifactStore` in `domain`, the `With…` options, in-memory and built-in defaults, the contract suites, the resolver calling the converter and the upload calling the scanner. Tests: each suite against the memory and the built-in implementation; a replaced scanner refusing an upload stores nothing; a converter's output is journaled as a derived blob and never re-run on replay; a failing converter degrades to the note; a store that fails reads `unavailable`.
-- **A3 (S). The revision check and capabilities.** `CheckRevision` reads `Accepts` against `Capabilities.Images/Files`; `MaxImageBytes/MaxFileBytes` on the capabilities and the degrade rule. Tests: findings per combination; an oversize image degrades to a note.
+- **A3 (S). The revision check and capabilities.** `CheckRevision` refuses a declaration the app's model cannot take, reading `Accepts` against `Capabilities.Images/Files`, a converter's coverage and the ceiling list (D12); `MaxImageBytes/MaxFileBytes` on the capabilities and the degrade rule. Tests: a refusal per combination; an oversize image degrades to a note.
 - **A4 (M). Offer and download.** `ArtifactStore.Offer`, the three stores, the contract suite, the chaos decorator; `ReadsBlob` admits an offered blob; the download headers (§7); `ctx.attach`; an outbox entry's `attachments`. Tests: an offered blob is readable by a participant and an unoffered agent blob is not; headers on an SVG; a fork copies the flag.
-- **A5 (M). Tools.** The `read` tool returns image and file parts; `ws_import` and `ws_export` on a local and a remote workspace (the daemon test stand-in); MCP image content stored and returned. Tests: a ref round trip through a workspace; the path rules; a cap on a remote write.
+- **A5 (M). Tools.** `ws_import` and `ws_export` on a local and a remote workspace (the daemon test stand-in); MCP image content stored and returned (the `read` tool's parts moved to A2). Tests: a ref round trip through a workspace; the path rules; a cap on a remote write.
 - **A6 (M). A2A and the outbound webhook.** FilePart in, raw adopted, url refused unless `fetch_urls`; FilePart out; the card's input modes; the entry's `attachments`. Tests: a conformance walk of the reference A2A client with a file; a url part through the egress guard (a private address refused, a redirect to one refused, a stream over the cap stopped).
 - **A7 (S to M). Lifecycle.** Participant erase removes the blobs the participant made; export and import carry blobs (Q8); a purge and an archive count. (The scanner's wiring moved to A2b below.) Tests: erase and purge leave no blob (`usecase/check.go`'s residue check names a blob no row references); an import with a missing blob.
 - **A8 (L, only when asked). Large content and the file-id cache.** The upload target and landing place (§3), signed URLs for the webhook, the file-id cache (§6.4), the orphan sweep. Not scheduled.
-- **The encryption wave** is the P1 program's, not this one's: it reads §10.
+- **The encryption waves** are the P1 program's, not this one's: §10 defers to the content-encryption brief (C5 for the chunked blobs, the `uploads.seal_under` setting and the "file removed" read; C6 for the keyed refs and the `Digester`). A2 and A4 do not wait for them: the store they call is the same interface.
 
 The console's composer and display (§9.4) are `ui`'s work, started after A1's handoff note and finished against A2.
 
@@ -242,7 +337,7 @@ Owner's requirement: every piece an embedder may want to replace (their own encr
 
 ### 15.1 Where the bytes are: `ArtifactStore` suffices
 
-**Recommendation: no dedicated attachment store.** `domain.ArtifactStore` already is the seam: Put/Get/Stat/List/Delete/Copy/DeleteSession, a memory, local and S3 implementation, a contract suite (`artifacttest`) and fault models, and an option swaps it. Attachments are blobs, so a bring-your-own store (GCS, Azure, a customer's vault) implements that interface and passes `artifacttest`. A second interface would duplicate the first and fork the lifecycle (purge, archive, fork copy, erase), which is all written against it. Two extensions, both on the existing interface and its suite: `Offer` (§8), and a **ranged read**, `GetRange(ctx, home, ref, off, n)`, so a converter or the chunked cipher (§10) need not buffer 15 MiB; the memory and local stores implement it trivially, S3 with a range request. Bring-your-own **encryption** is the same: the content-encryption program's decorator is the `domain.Cipher` seam (`arbor.WithCipher`), so a customer's KMS or HSM plugs in there and attachments inherit it; this design adds no second one.
+**Recommendation: no dedicated attachment store.** `domain.ArtifactStore` already is the seam: Put/Get/Stat/List/Delete/Copy/DeleteSession, a memory, local and S3 implementation, a contract suite (`artifacttest`) and fault models, and an option swaps it. Attachments are blobs, so a bring-your-own store (GCS, Azure, a customer's vault) implements that interface and passes `artifacttest`. A second interface would duplicate the first and fork the lifecycle (purge, archive, fork copy, erase), which is all written against it. Two extensions, both on the existing interface and its suite: `Offer` (§8), and a **ranged read**, `GetRange(ctx, home, ref, off, n)`, so a converter or the chunked cipher (§10) need not buffer 15 MiB; the memory and local stores implement it trivially, S3 with a range request. Bring-your-own **encryption** is the same: the content-encryption brief makes the key source and the cipher pluggable (`arbor.WithContentKeySource`, `arbor.WithContentCipher`), so a customer's KMS or HSM plugs in there and attachments inherit it; this design adds no second one.
 
 ### 15.2 The scanner: `domain.AttachmentScanner`
 
@@ -252,7 +347,7 @@ Owner's requirement: every piece an embedder may want to replace (their own encr
 
 For a type a provider cannot take (a PDF on Chat Completions, an office file, an image above the provider's limit, audio) the resolver (§6.1) asks the converter instead of degrading to the note. `Convert(ctx, Source, Want) ([]Part, error)`: `Source` is the blob (ref, mime, a ranged reader), `Want` is what the model can take (`text`, `image/jpeg`, a size bound, the provider's `Capabilities`), and the result is parts (text, or a smaller image). It also serves resizing (an image over `MaxImageBytes`) and PDF-to-page-images. Chained and selected by type: `arbor.WithAttachmentConverter(match, c)`, the first whose `match` fits wins.
 
-**The conversion is committed, not recomputed.** The converter's output is put in the blob store as a derived blob (created by the platform, its record naming the source ref) and the user item holds the derived ref; a replay and a fork read the same bytes and never run the converter again, a nondeterministic converter (an OCR model) cannot change history, and the cost is paid once, when the message is consumed. The conversion is a recorded call of that step (a call's result is one of the five things a step commits), so a crash resumes with the converted bytes and does not convert twice. A converter failure is the note, never a parked turn. Size and time are bounded by the node (`attachments.convert_bytes`, a deadline). Built-in default: the text inliner of §6.1 alone; no PDF, office, OCR or image library ships. Contract suite: a converter is asked once per (ref, want); its result is journaled by reference; a replay does not call it; a failure degrades to the note; a result over the bound is refused.
+**The conversion is committed, not recomputed (decided, owner D14, 2026-12-26).** The converter's output is put in the blob store as a derived blob (created by the platform, its record naming the source ref) and the user item holds the derived ref; a replay and a fork read the same bytes and never run the converter again, a nondeterministic converter (an OCR model) cannot change history, and the cost is paid once, when the message is consumed. The conversion is a recorded call of that step (a call's result is one of the five things a step commits), so a crash resumes with the converted bytes and does not convert twice. Under encryption the derived blob is sealed under the partition's key even where the original is under the uploader's (§10), so it survives the original's removal. **To check before A2b starts (the conductor, per D14): that "recorded call of that step" is how the loop's recorded-call mechanism works for a call made while a message is consumed rather than during a model turn; if it is not, the conversion is recorded as the step's note naming the derived ref, and the contract above (once per (ref, want), reused by replay and fork) is what holds either way.** A converter failure is the note, never a parked turn. Size and time are bounded by the node (`attachments.convert_bytes`, a deadline). Built-in default: the text inliner of §6.1 alone; no PDF, office, OCR or image library ships. Contract suite: a converter is asked once per (ref, want); its result is journaled by reference; a replay does not call it; a failure degrades to the note; a result over the bound is refused.
 
 ### 15.4 Search is the same shape, not this design's
 
