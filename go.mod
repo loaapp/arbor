@@ -5,14 +5,15 @@ go 1.27.1
 require (
 	github.com/alicebob/miniredis/v2 v2.39.0
 	github.com/anthropics/anthropic-sdk-go v1.76.0
-	github.com/aws/aws-sdk-go-v2 v1.51.1
+	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.1
 	github.com/aws/aws-sdk-go-v2/config v1.33.16
 	github.com/aws/aws-sdk-go-v2/credentials v1.20.16
 	github.com/aws/aws-sdk-go-v2/service/bedrockagentcore v1.65.1
+	github.com/aws/aws-sdk-go-v2/service/bedrockagentcorecontrol v1.91.0
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.114.9
 	github.com/aws/aws-sdk-go-v2/service/sts v1.51.9
-	github.com/aws/smithy-go v1.31.2
+	github.com/aws/smithy-go v1.32.0
 	github.com/coder/websocket v1.8.15
 	github.com/containerd/errdefs v1.0.0
 	github.com/evanw/esbuild v0.28.2
@@ -54,8 +55,8 @@ require (
 require (
 	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.8 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.19 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.19 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.20 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.11 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.24 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.12 // indirect

@@ -7,6 +7,7 @@ The index of this directory. A **reference** says how the thing is now and keeps
 ## Records, newest first
 
 - [`2026-12-26-design-content-encryption.md`](2026-12-26-design-content-encryption.md): Content encryption: the sealed form, the key per partition, the field list, the pluggable cipher and key source, ten build waves. Design, proposed, for the owner's review.
+- [`2026-12-26-design-embeddings.md`](2026-12-26-design-embeddings.md): Search with embeddings: the gateway embeds chunks, vectors kept per module as encrypted blobs and searched exactly, hybrid ranking with BM25 as the fallback, build waves E1 to E9. Design, proposed, not built.
 - [`2026-11-23-plan-store-branch-2.md`](2026-11-23-plan-store-branch-2.md): The second store branch: the rows that wait for it, an order with one schema change a store, four questions for the owner, what it inherits from `store-fixes`' checklist. Plan, proposed.
 - [`2026-11-22-design-model-options.md`](2026-11-22-design-model-options.md): Model options and a provider's own tools (2026-11-22). Design, approved by the coordinator on the owner's delegation, not built.
 - [`2026-11-15-proposal-store-window.md`](2026-11-15-proposal-store-window.md): One window of store changes: what it would hold, what it buys, what it costs. Proposal, draft, for the owner.
@@ -76,6 +77,7 @@ The index of this directory. A **reference** says how the thing is now and keeps
 - [`2026-12-15-design-remote-workspaces.md`](2026-12-15-design-remote-workspaces.md): Remote workspaces: a pod's workspace on another machine (the Workspace daemon over `workspace/1`, a provisioner with Docker first, GitHub App tokens). Design, proposed; the Workspace daemon's side built, revised 2026-12-16.
 - [`2026-12-19-design-child-holds.md`](2026-12-19-design-child-holds.md): A child's held approval answered by its parent (the `parent` addressee, `child_event` `held`, the relay a parent's code answers through) so an A2A client approves a push as the task's `input-required`. Design, approved, building.
 - [`2026-12-20-design-credential-sources.md`](2026-12-20-design-credential-sources.md): Credential sources: a token the node mints (a command, its own client credentials) for a model gateway's header, `${credential:<name>}`, cached by its expiry and filled on each request. Design, approved; the AWS kind not built.
+- [`2026-12-26-design-attachments.md`](2026-12-26-design-attachments.md): Chat attachments: photos and files on a turn (a root declares what it accepts, a typed reference on the message, the loop resolving it per provider, an offer back, A2A files, encryption at rest). Design, proposed; nothing built.
 
 ## References
 
