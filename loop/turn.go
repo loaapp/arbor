@@ -124,6 +124,9 @@ type modelCalls struct {
 	counted  bool
 	lost     bool
 	watching bool
+	// tail is the dynamic tail of the call in flight: the items its request
+	// carried after the conversation (request.go).
+	tail []domain.Item
 	// intercepted is the intercept mode that answered the call in flight
 	// in a provider's place (stub, fault; replay.go), its exchange's mark.
 	intercepted string

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,7 +90,8 @@ func (r *run) generate(ctx context.Context, policy domain.ModelPolicy, call int)
 	// The response as journaled: the assistant message (or the first
 	// output item) carries the accounting.
 	output, calls := r.stamp(resp)
-	items := append(append([]domain.Item(nil), r.conv.pending...), output...)
+	items := append(append([]domain.Item(nil), r.conv.pending...), r.keptTail(resp)...)
+	items = append(items, output...)
 	r.conv.pending = nil
 	cost := r.llmCost(resp)
 	r.b.res.Meter = r.b.res.Meter.Plus(cost)
@@ -108,6 +110,28 @@ func (r *run) generate(ctx context.Context, policy domain.ModelPolicy, call int)
 		return nil, &errCommit{err}
 	}
 	return resp, nil
+}
+
+// keptTail is the dynamic tail of the call that was answered, to journal
+// between what the call consumed and its response, or nil. The tail is the
+// text of the modules, notes and directives a call carries after the
+// conversation, never journaled (model.md §9): the next call builds its own.
+// A provider that binds reasoning to the content before it (Response.Bound:
+// Anthropic's thinking blocks on the models that check a block's prefix)
+// refuses a later request in which that content differs from what the
+// reasoning followed, and a tail that moved to the new end is such a change.
+// So when the response carries reasoning of that kind, the tail it followed
+// stays in the history at the place it was sent, and the next call's tail
+// goes after it. A response without reasoning, or from a provider that
+// binds nothing, keeps nothing: the window is what it always was.
+func (r *run) keptTail(resp *model.Response) []domain.Item {
+	if resp == nil || !resp.Bound || len(r.gen.tail) == 0 {
+		return nil
+	}
+	if !slices.ContainsFunc(resp.Output, func(it domain.Item) bool { return it.Kind() == domain.ItemReasoning }) {
+		return nil
+	}
+	return append([]domain.Item(nil), r.gen.tail...)
 }
 
 // interimReply is the text a model wrote beside the tool calls of one

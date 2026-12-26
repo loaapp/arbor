@@ -3124,6 +3124,17 @@ awaited); the Supervisor mode line; the deferred-tools line; the budget directiv
 cycle note; the closing directive; the leaked-call note; a typed reply's retry note; then the tool catalog
 (`tool_choice: none` when exhausted or closing).
 
+The one exception to "never journaled": a response whose reasoning the provider binds to
+the content before it (`model.Response.Bound`: Anthropic's thinking blocks on Fable 5.1+,
+Mythos 5.1+, Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, Haiku 5.5, which refuse a request in
+which anything before a thinking block changed) journals the tail its call carried
+(`run.keptTail`), between what the call consumed and the response, so the next request
+holds it where it was sent and its own tail follows. Every other response keeps
+nothing. The Anthropic provider, on the 400 "The block is bound to a different
+conversation" (a history older than this rule, a changed prompt), asks once more with
+`thinking.block_binding.prefix_mismatch_behavior: drop_block` and the
+`thinking-binding-controls-2026-08-01` beta header.
+
 **Compaction.** `prepareFold` asks the context strategy (`domain.ContextStrategy`:
 `ShouldFold`, `Fold`, `AdmitReport`, pure; `loop.DefaultStrategy` or one registered
 by name) once per activation, before the first call: fold when the items

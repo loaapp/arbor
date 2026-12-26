@@ -41,6 +41,9 @@ type reply struct {
 	finish    model.Finish
 	detail    string
 	reasoning bool
+	// bound marks that reasoning as bound to the content before it
+	// (model.Response.Bound)
+	bound bool
 }
 
 type gateway struct {
@@ -99,6 +102,7 @@ func (g *gateway) Generate(ctx context.Context, policy domain.ModelPolicy, req m
 		if r.reasoning {
 			resp.Output = append(resp.Output, domain.Item{Type: domain.ItemReasoning, Content: domain.Parts(),
 				RawContent: []domain.Part{{Type: domain.PartReasoningText, Text: "thinking"}}})
+			resp.Bound = r.bound
 		}
 		if text != "" {
 			resp.Output = append(resp.Output, domain.AssistantText(text))
