@@ -32,6 +32,11 @@ The backlog's preamble as it stood:
   `docs/2026-11-10-design-telemetry-read.md`, `9d83531a` H2 the state per step, a step's facts written at the
   commit, spend that outlives a purge, per-key staging authors); `docs/console-handoff.md` opens with
   the index by page and what is still not served.
+- (closed 2026-12-26, built as `arbor admin runtime add|get|list|set|rm` over the SDK's `bedrockagentcorecontrol` client, package `agentcoreruntime`; `scripts/agentcore-runtime.py` and its test are gone, `docs/agentcore-workspaces.md` names the commands) **P3 feature (conductor, 2026-12-19).** **An `arbor admin` command for an AgentCore runtime**, in Go over the AWS SDK the
+  node already links, to replace `scripts/agentcore-runtime.py` (which needs Python and boto3 only because the AWS CLI cannot
+  say a runtime's allowed ports): create (image, role, the idle timeout and maximum lifetime, a size), set the bootstrap hash,
+  delete, each waiting until the runtime is ready, taking the profile's credentials from the SDK's default chain. The guide in
+  `docs/agentcore-workspaces.md` ("Your laptop") says so.
 
 ## Arbor stability, the current milestone
 

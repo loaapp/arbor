@@ -631,15 +631,16 @@ func TestDockerClientStaysApart(t *testing.T) {
 }
 
 // awsAgentCoreLibraries are the AWS SDK's packages of Amazon Bedrock AgentCore
-// Runtime: its service client, and the SigV4 signer that signs the requests to a
+// Runtime: its service client, its control-plane client (the operator's `arbor admin runtime`), and the SigV4 signer that signs the requests to a
 // session. The SDK's other packages the node links for
 // its own reasons (the S3 artifact store, the credential chain) are not listed.
-var awsAgentCoreLibraries = []string{"github.com/aws/aws-sdk-go-v2/service/bedrockagentcore", "github.com/aws/aws-sdk-go-v2/aws/signer/v4"}
+var awsAgentCoreLibraries = []string{"github.com/aws/aws-sdk-go-v2/service/bedrockagentcore", "github.com/aws/aws-sdk-go-v2/service/bedrockagentcorecontrol", "github.com/aws/aws-sdk-go-v2/aws/signer/v4"}
 
 // awsAgentCoreImporters are the packages that may import awsAgentCoreLibraries,
 // in code or in tests: the AgentCore backend of the coding module's provisioner and
-// its test double of the front door that checks a signature. Every one listed imports one.
-var awsAgentCoreImporters = map[string]bool{"module/coding/provision/agentcore": true, "module/coding/provision/agentcore/agentcoretest": true}
+// its test double of the front door that checks a signature, and the operator's runtime
+// package (agentcoreruntime, with its test double of the control plane). Every one listed imports one.
+var awsAgentCoreImporters = map[string]bool{"module/coding/provision/agentcore": true, "module/coding/provision/agentcore/agentcoretest": true, "agentcoreruntime": true, "agentcoreruntime/runtimetest": true}
 
 // Only the AgentCore backend imports the AgentCore client and signer: the coding
 // module, the provisioner's interface, its in-memory implementation, the control

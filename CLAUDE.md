@@ -234,6 +234,8 @@ storeerr/             the one classifier of a store driver's errors every store'
                       import nothing of ours, storeerr/sqliteerr (database/sql over modernc.org/sqlite), storeerr/pgerr
                       (pgx, pgxpool, by SQLSTATE) and storeerr/rediserr (go-redis, by the server's error reply; the Redis
                       store's) each its own driver alone; their tests produce every case for real
+agentcoreruntime/     `arbor admin runtime`'s engine: an AgentCore runtime made, read, listed, re-hashed and deleted over the AWS
+                      SDK's control client, each waiting by the injected clock; runtimetest its fake control plane
 uplink/               the Uplink protocol, uplink/1 (docs/uplink-protocol.md): a reverse HTTP tunnel over a WebSocket a node
                       dials to an edge. uplink is the contract, no I/O (the ten frames, Encode/Decode, strict; the limits, the
                       close and reset codes, the subprotocol uplink.1 and the version uplink/1, the route rules and their

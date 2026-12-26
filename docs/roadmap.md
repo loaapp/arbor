@@ -2,7 +2,7 @@
 
 Every open feature, program, design question and decision, and the stability milestone's plan (its criteria and its `ST-n` lines). The defects are in `docs/bugs.md`.
 
-Open, counted from the rows below across the whole file: **3 open P1, 39 open P2 and 41 open P3**, and 29 with no priority in its label (the milestone's criteria and lines, and the owner's notes). A row's priority is the first one its label names (its leading parenthesized notes and bold spans); `TestTheBacklogsCountLinesAreTheirRows` (tests/shipped) holds this line to the rows.
+Open, counted from the rows below across the whole file: **3 open P1, 39 open P2 and 40 open P3**, and 29 with no priority in its label (the milestone's criteria and lines, and the owner's notes). A row's priority is the first one its label names (its leading parenthesized notes and bold spans); `TestTheBacklogsCountLinesAreTheirRows` (tests/shipped) holds this line to the rows.
 
 Split from `docs/tasks.md` on 2026-11-20 (the owner, through the coordinator): defects, gaps and hygiene in `docs/bugs.md`, features, programs and decisions in `docs/roadmap.md`, closed rows word for word in `docs/tasks-history.md`. Each row keeps its id (`K-n`, `ST-n`), its words and the heading it sat under, so a link to a row resolves by its id in one of the three.
 
@@ -17,11 +17,6 @@ priority is not meaningful yet. The P1 program is `docs/2026-11-08-plan-defects.
 
 ## Across the layers (the backlog's opening rows)
 
-- **P3 feature (conductor, 2026-12-19).** **An `arbor admin` command for an AgentCore runtime**, in Go over the AWS SDK the
-  node already links, to replace `scripts/agentcore-runtime.py` (which needs Python and boto3 only because the AWS CLI cannot
-  say a runtime's allowed ports): create (image, role, the idle timeout and maximum lifetime, a size), set the bootstrap hash,
-  delete, each waiting until the runtime is ready, taking the profile's credentials from the SDK's default chain. The guide in
-  `docs/agentcore-workspaces.md` ("Your laptop") says so.
 - **P3 feature (conductor, 2026-12-20).** **`assume_role` on the `aws_web_identity` credential source**: a named role the
   node assumes (STS `AssumeRole`, its session cached by the source) before it asks for the web identity token, so the
   token's `sub` is that role's session and not the node's own role. The first version signs with the node's default AWS
