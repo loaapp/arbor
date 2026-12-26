@@ -6,6 +6,7 @@ The index of this directory. A **reference** says how the thing is now and keeps
 
 ## Records, newest first
 
+- [`2026-12-26-design-content-encryption.md`](2026-12-26-design-content-encryption.md): Content encryption: the sealed form, the key per partition, the field list, the pluggable cipher and key source, ten build waves. Design, proposed, for the owner's review.
 - [`2026-11-23-plan-store-branch-2.md`](2026-11-23-plan-store-branch-2.md): The second store branch: the rows that wait for it, an order with one schema change a store, four questions for the owner, what it inherits from `store-fixes`' checklist. Plan, proposed.
 - [`2026-11-22-design-model-options.md`](2026-11-22-design-model-options.md): Model options and a provider's own tools (2026-11-22). Design, approved by the coordinator on the owner's delegation, not built.
 - [`2026-11-15-proposal-store-window.md`](2026-11-15-proposal-store-window.md): One window of store changes: what it would hold, what it buys, what it costs. Proposal, draft, for the owner.
