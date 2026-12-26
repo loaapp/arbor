@@ -2,7 +2,7 @@
 
 Every open defect, gap, hygiene row, test gap and question: what is built and wrong, or built with a hole a user can fall into. Clear these without losing the features, which are in `docs/roadmap.md`.
 
-Open, counted from the rows below across the whole file: **0 open P1, 0 open P2 and 76 open P3**, and 1 with no priority in its label. A row's priority is the first one its label names (its leading parenthesized notes and bold spans); `TestTheBacklogsCountLinesAreTheirRows` (tests/shipped) holds this line to the rows.
+Open, counted from the rows below across the whole file: **0 open P1, 0 open P2 and 75 open P3**, and 1 with no priority in its label. A row's priority is the first one its label names (its leading parenthesized notes and bold spans); `TestTheBacklogsCountLinesAreTheirRows` (tests/shipped) holds this line to the rows.
 
 Split from `docs/tasks.md` on 2026-11-20 (the owner, through the coordinator): defects, gaps and hygiene in `docs/bugs.md`, features, programs and decisions in `docs/roadmap.md`, closed rows word for word in `docs/tasks-history.md`. Each row keeps its id (`K-n`, `ST-n`), its words and the heading it sat under, so a link to a row resolves by its id in one of the three.
 
@@ -75,10 +75,6 @@ priority is not meaningful yet. The P1 program is `docs/2026-11-08-plan-defects.
   messages from its parent writes N bounces into the parent's inbox, past the cap**, on all three stores: a full
   child inbox can double its parent's. The cap is the client door's by the model, and a bounce is a platform
   message "bounded by the step" (`domain/bounds.go`); whether a kill's bounces should be bounded is not said.
-- **K-50.** **P3 gap (found by `backend` writing the same plan, 2026-11-15).** **No TLS and no credentials on the node's
-  Redis client:** it reaches only an unencrypted, open server (`goredis.Options{Addr: addr}` and nothing else; the
-  `redis:<addr>` spec has no place for a user, a password or a certificate). Before any fleet deployment; not built in
-  ST-16; it touches the configuration and the secret plane.
 - **P3 hygiene (the explorer's closing orderings, ST-12, 2026-11-15; `docs/wake-path.md` §9; classed by the
   coordinator).** **What the closing explorer left.** (a) A terminate to a parked actor makes it closing in the
   same write (every producer comes to `TerminateSubtree` or `terminateBy`), so the terminate clause of

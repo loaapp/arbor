@@ -516,7 +516,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		// a SQLite store measures its calls by the node's clock, and keeps
 		// the waits for its lock past the node's threshold (store_wait.go);
 		// the node hands it the live threshold at every reflect tick
-		stores, err = openStores(ctx, cfg, tel.Tracer("arbor.store"), sqlite.WithClock(clock), sqlite.WithLongWait(runtime.DefaultConfig(cfg.NodeID).StoreWait))
+		stores, err = openStoresEnv(ctx, cfg, deps.EnvLookup, tel.Tracer("arbor.store"), sqlite.WithClock(clock), sqlite.WithLongWait(runtime.DefaultConfig(cfg.NodeID).StoreWait))
 		if err != nil {
 			return nil, err
 		}
@@ -543,7 +543,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	// so a flood of traces cannot take the memory the kernel's ephemeral
 	// writes need; closed with the stores
 	if stores.TraceEphemeral == nil && cfg.TraceRedis != "" && cfg.TraceStore != TraceStoreMemory {
-		traceEph, closeTrace, err := openRedisPools(ctx, strings.TrimPrefix(cfg.TraceRedis, "redis:"), redisPools{Readers: cfg.RedisReaders}, nil)
+		traceEph, closeTrace, err := openRedisSpec(ctx, "trace_redis", cfg.TraceRedis, deps.EnvLookup, redisPools{Readers: cfg.RedisReaders}, nil)
 		if err != nil {
 			_ = stores.Close(ctx)
 			return nil, err
@@ -1353,6 +1353,10 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	return a, nil
 }
 
+// processEnv is the process environment as the node reads it when it was
+// handed no lookup of its own (WithEnvLookup): the Redis password's reference.
+func processEnv(name string) (string, bool) { return os.LookupEnv(name) }
+
 // OpenStores backs the three abstractions per config (see Config.Store).
 func OpenStores(ctx context.Context, cfg Config) (Stores, error) { return openStores(ctx, cfg, nil) }
 
@@ -1360,6 +1364,13 @@ func OpenStores(ctx context.Context, cfg Config) (Stores, error) { return openSt
 // (StoreTracer; nil none) and the options a SQLite coordination store is
 // opened with (a node's: its clock and its long-wait threshold).
 func openStores(ctx context.Context, cfg Config, tr trace.Tracer, sqliteOpts ...sqlite.Option) (Stores, error) {
+	return openStoresEnv(ctx, cfg, nil, tr, sqliteOpts...)
+}
+
+// openStoresEnv is openStores with the process environment a Redis password
+// reference is read from (nil: os.LookupEnv; a node hands its own, the tests'
+// seam WithEnvLookup).
+func openStoresEnv(ctx context.Context, cfg Config, lookup func(string) (string, bool), tr trace.Tracer, sqliteOpts ...sqlite.Option) (Stores, error) {
 	store, eph := cfg.storeSpecs()
 	var closers []func() error
 	closeAll := func(context.Context) error {
@@ -1384,18 +1395,18 @@ func openStores(ctx context.Context, cfg Config, tr trace.Tracer, sqliteOpts ...
 	switch {
 	case eph == "memory":
 		ephemeral = memory.NewEphemeralStore()
-	case strings.HasPrefix(eph, "redis:"):
+	case strings.HasPrefix(eph, "redis:") || strings.HasPrefix(eph, "rediss://"):
 		if cfg.RedisReaders < 0 {
 			return fail(domain.Invalid("redis readers' pool is negative", domain.FieldDetail("redis_readers", "min", fmt.Sprint(cfg.RedisReaders))))
 		}
-		s, closer, err := openRedisPools(ctx, strings.TrimPrefix(eph, "redis:"), redisPools{Readers: cfg.RedisReaders}, nil)
+		s, closer, err := openRedisSpec(ctx, "ephemeral", eph, lookup, redisPools{Readers: cfg.RedisReaders}, nil)
 		if err != nil {
 			return fail(err)
 		}
 		closers = append(closers, closer)
 		ephemeral = s
 	default:
-		return fail(domain.Invalid("unknown ephemeral store", domain.FieldDetail("ephemeral", "enum", eph+" (memory | redis:<addr>)")))
+		return fail(domain.Invalid("unknown ephemeral store", domain.FieldDetail("ephemeral", "enum", eph+" (memory | redis:<addr> | redis://[user@]<addr> | rediss://[user@]<addr>)")))
 	}
 
 	var arts domain.ArtifactStore = memory.NewArtifactStore()
@@ -1440,6 +1451,9 @@ func (c Config) storeSpecs() (store, eph string) {
 	if eph == "" {
 		if isPostgres(store) {
 			eph = "redis:" + c.RedisAddr
+			if strings.HasPrefix(c.RedisAddr, "redis://") || strings.HasPrefix(c.RedisAddr, "rediss://") {
+				eph = c.RedisAddr
+			}
 		} else {
 			eph = "memory"
 		}
@@ -1480,8 +1494,12 @@ func storeAddress(spec string) string {
 		return ""
 	case strings.HasPrefix(spec, "sqlite:"):
 		return strings.TrimPrefix(spec, "sqlite:")
-	case strings.HasPrefix(spec, "redis:") && !strings.HasPrefix(spec, "redis://"):
-		return storeAddress(strings.TrimPrefix(spec, "redis:"))
+	case strings.HasPrefix(spec, "redis:") || strings.HasPrefix(spec, "rediss://"):
+		// the address alone: never the user, the CA file or the password's reference
+		if rs, err := parseRedisSpec("ephemeral", spec); err == nil {
+			return rs.Address()
+		}
+		return ""
 	}
 	if strings.Contains(spec, "://") {
 		u, err := url.Parse(spec)

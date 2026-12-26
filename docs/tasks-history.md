@@ -510,6 +510,16 @@ symbol). The detail of each is in the document its row cited (`docs/read-write.m
   an activity entry or a batch of spans where it used to be resent (and could be doubled). Held by
   `TestRedisClient_ALostReplyIsNotSentAgain` and `TestRedisClient_ALostReplyIsNotSentAgainOnACluster`, on a real
   server (skipped per push until ST-16's step 3).
+- **K-50.** **P3 gap, closed 2026-12-25 (issue 26; found by `backend` writing the same plan, 2026-11-15).** **No TLS and no
+  credentials on the node's Redis client:** it reached only an unencrypted, open server (`goredis.Options{Addr: addr}` and
+  nothing else; the `redis:<addr>` spec had no place for a user, a password or a certificate). Before any fleet deployment.
+  **Built 2026-12-25 (`redis_spec.go`)**: a spec is `host:port` as ever or `redis://` / `rediss://[user@]host:port[,…]` with
+  `?ca=<file>` (the one CA to trust; the system roots otherwise; no way to skip verification) and `?password_ref=${NAME}`
+  (the password's process variable, read through `Deps.EnvLookup`; a literal password is refused at boot, `secret:` is not
+  accepted since the secret plane opens after the ephemeral store). One function, `redisConn`, builds the options of both
+  pools and of the cluster client, and `--ephemeral`, `--redis` and `--trace-redis` all go through it. Tests:
+  `redis_spec_test.go`, `redis_tls_test.go` (miniredis over TLS with a user and a password). The commands and key patterns a
+  narrow ACL needs are in `docs/model.md`, "The node's connection to Redis". Not built: IAM authentication for MemoryDB.
 - **K-49.** **P2 gap, closed 2026-11-15 (pull request 296; found by `backend` writing the plan for the Redis store on a real server, 2026-11-15).** **A node cannot
   reach a Redis cluster of more than one shard.** `openRedis` (`external.go`) builds a single-node client
   (`goredis.NewClient(&goredis.Options{Addr: addr})`) from the one address of `--redis <addr>` (or `--ephemeral
