@@ -7,8 +7,12 @@ It needs boto3 (python3 -m venv ~/.agentcore-venv && ~/.agentcore-venv/bin/pip i
 resolver, in memory: nothing is exported, written to a file or printed.
 
   agentcore-runtime.py create --name loa_ws_small --image <ecr uri> --role-arn <arn> [--idle 900] [--max-life 3600] [--memory-mib 8192]
+                           [--subnet <id> ... --security-group <id> ...]
   agentcore-runtime.py set-hash --id <runtime id> --hash <sha256 from `arbor admin host bootstrap get`>
   agentcore-runtime.py delete --id <runtime id>
+
+--subnet and --security-group (each repeatable) put the runtime's sessions in your VPC (networkMode VPC); give both or neither
+(neither: PUBLIC). set-hash sends back the runtime's current network configuration, so it keeps what create made.
 
 It waits until the runtime is ready (about four minutes after a change) and prints the id and the ARN, which the node's
 --coding-agentcore-runtime flag takes.
@@ -53,13 +57,23 @@ def wait_ready(ctl, rid):
     sys.exit("the runtime was not ready in 25 minutes")
 
 
+def network_configuration(a):
+    subnets, groups = a.subnet or [], a.security_group or []
+    if bool(subnets) != bool(groups):
+        sys.exit("a runtime in a VPC needs both --subnet and --security-group (give each at least once), or neither for a public runtime: got %s" % ("--subnet only" if subnets else "--security-group only"))
+    if not subnets:
+        return {"networkMode": "PUBLIC"}
+    return {"networkMode": "VPC", "networkModeConfig": {"subnets": subnets, "securityGroups": groups}}
+
+
 def create(a):
+    network = network_configuration(a)  # refused before any AWS call
     ctl = control()
     kw = dict(
         agentRuntimeName=a.name,
         agentRuntimeArtifact={"containerConfiguration": {"containerUri": a.image}},
         roleArn=a.role_arn,
-        networkConfiguration={"networkMode": "PUBLIC"},
+        networkConfiguration=network,
         protocolConfiguration={"serverProtocol": "MCP"},
         requestHeaderConfiguration={"requestHeaderAllowlist": ["X-Workspace-Token"]},
         lifecycleConfiguration={"idleRuntimeSessionTimeout": a.idle, "maxLifetime": a.max_life},
@@ -111,7 +125,7 @@ def delete(a):
     sys.exit("the runtime is still being deleted")
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create")
@@ -122,6 +136,8 @@ def main():
     c.add_argument("--max-life", type=int, default=3600)
     c.add_argument("--memory-mib", type=int, default=0)
     c.add_argument("--hash", default="")
+    c.add_argument("--subnet", action="append", help="a subnet id for the runtime's VPC (repeatable; needs --security-group)")
+    c.add_argument("--security-group", action="append", help="a security group id for the runtime's VPC (repeatable; needs --subnet)")
     c.set_defaults(fn=create)
     h = sub.add_parser("set-hash")
     h.add_argument("--id", required=True)
@@ -130,7 +146,7 @@ def main():
     d = sub.add_parser("delete")
     d.add_argument("--id", required=True)
     d.set_defaults(fn=delete)
-    a = p.parse_args()
+    a = p.parse_args(argv)
     a.fn(a)
 
 

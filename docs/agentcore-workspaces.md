@@ -24,7 +24,7 @@ Made by the operator, once per size, from the Workspace project's AgentCore imag
 | Setting | Value |
 |---|---|
 | protocol | MCP |
-| network | PUBLIC |
+| network | PUBLIC, or VPC ("A runtime in your VPC" below) |
 | platform version | V2 (the default for a new runtime) |
 | allowed ports | one entry, 8000, so that the control routes and `/ping` are reachable through the session endpoint (measured: they are) |
 | request header allowlist | `X-Workspace-Token` |
@@ -265,6 +265,30 @@ aws logs delete-log-group --log-group-name /aws/bedrock-agentcore/runtimes/<RUNT
 ```
 
 An idle runtime costs nothing; a session is billed for the CPU and memory it holds while it runs (see AWS's price list; the whole proof run of this section, three short sessions and two runtime builds, cost under a dollar). The pushed branch and the save ref stay in the repository; delete both there when you are done (`git push origin --delete arbor/save/<session>/<name>` for the save, and the branch if it was pushed). Keep the image (cents a month) or remove its tag with `aws ecr batch-delete-image`.
+
+## A runtime in your VPC
+
+By default the runtime is made with `networkMode: PUBLIC`. To run its sessions in your own network, give `scripts/agentcore-runtime.py create` both `--subnet` and `--security-group`, each repeatable:
+
+```
+~/.agentcore-venv/bin/python scripts/agentcore-runtime.py create --name loa_ws_vpc --image ... --role-arn ... \
+  --subnet subnet-0aaa --subnet subnet-0bbb --security-group sg-0ccc
+```
+
+That sends `networkConfiguration={"networkMode": "VPC", "networkModeConfig": {"subnets": [...], "securityGroups": [...]}}`. One of the two without the other is refused before any AWS call; neither gives the public runtime. `set-hash` sends back the runtime's current network configuration, so it keeps the VPC settings (a test holds it). The `arbor admin` command that is to replace the script should carry the same two flags; it is not built.
+
+What AWS's documentation ("Configure Amazon Bedrock AgentCore Runtime and tools for VPC") confirms:
+
+- AgentCore creates network interfaces in your subnets through the service-linked role `AWSServiceRoleForBedrockAgentCoreNetwork`, created on first use (your IAM entity needs `iam:CreateServiceLinkedRole` for it, which `BedrockAgentCoreFullAccess` includes). The subnets must be in a supported Availability Zone of the region (listed there by zone ID), and at least two private subnets in different zones are recommended.
+- A runtime in a VPC has no internet access by default. A public subnet does not give it any: use private subnets with a route to a NAT gateway.
+- Without internet, these VPC endpoints are required (and recommended with a NAT, to avoid its charges): `ecr.dkr`, `ecr.api`, an S3 gateway endpoint (ECR keeps image layers in S3) and `logs` (CloudWatch Logs).
+- The security group needs no inbound rule for a runtime that only makes outbound connections (the documentation's RDS example says "Not required"). It needs outbound rules for what the runtime reaches.
+
+What it does not confirm, and so is unverified here until someone creates a VPC runtime of the Workspace image:
+
+- The git remote is yours to reach: the subnets need a route to it (NAT, or a private route if it is inside your network), and the security group's outbound rules must allow it. The documentation names no git host; this follows from the workspace cloning and pushing.
+- Whether the node's calls to the session (the session address on port 8000, signed by the node, and the `allowedPorts` entry) work in VPC mode as they do in public mode. The documentation describes `InvokeAgentRuntime` for VPC runtimes without noting a change, and says nothing of this port; it is untested here.
+- That a session in a VPC starts as fast as one in public mode: the documentation says only that VPC connectivity may increase session startup times.
 
 ## Where saves go
 
