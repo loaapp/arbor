@@ -136,6 +136,7 @@ that wrote `hybrid` today has said what it wants.
 | D5 | Opt-in and fallback | `search: 'hybrid'` on a kind (exists), a `uses.memory` search flag, `embedding` settings; no model means BM25 alone, silently correct, never an error |
 | D6 | Who pays | The app, through a usage row per (app, partition, day) with a daily cap; a query's own embedding is reported as the tool call's cost |
 | D7 | Session history | Not embedded in the first stage |
+| D8 | Pluggability | Three seams, each a Go interface with a contract suite, an in-memory implementation and a built-in default, replaced by a `With…` option on the root: the embedder, the retrieval backend (index and search) and the fuser (§12) |
 
 ## 3. What is embedded, and how it is cut
 
@@ -543,28 +544,166 @@ The section of §9 belongs to whichever module owns the service; with two owners
 is a **kernel section** like the HTTP endpoints and schedules (`CLAUDE.md`, "Resource
 modules"): `embedding.*` is read by both and by the gateway's hook.
 
-## 12. Build waves
+## 12. Pluggable seams (the owner's requirement, 2026-12-26)
+
+The owner wants an embedder of Arbor to bring their own search backend or encryption, the way
+`WithAuthenticator` brings an authenticator. Three seams, in the order of how often they
+will be replaced. Each is an interface, has a contract suite a backend must pass, an
+in-memory implementation and a built-in default; a `With…` option on the root replaces it
+(`arbor.WithEmbedder`, `WithRetriever`, `WithFuser`; the root is not an extension point for
+anything else, `CLAUDE.md`, and these are the declared exceptions, like `WithToolSearcher`).
+
+### 12.1 The interfaces, and where they live
+
+All three are **in `domain`**, because they are abstractions the modules consume and a
+backend implements, and `domain` imports nothing of ours (the rule that put `Authenticator`
+and `ToolSearcher` there). The modules stay `domain`-and-`module` only. Implementations live
+in their own packages: the gateway's embedder in `model/`, the built-in retriever in the
+modules' stores.
+
+1. **`domain.Embedder`**: `Embed(ctx, EmbedRequest{Inputs, Kind: query|document, Dimensions})
+   (EmbedResult{Vectors, Model, Dim, Usage, Cost}, error)`. The default is the gateway's
+   (`Gateway.Embed`, E1: admission, breaker, price). A bring-your-own embedder is any Go value
+   implementing it (a local ONNX model, a vendor SDK, Bedrock's `InvokeModel`) and **replaces
+   the gateway for embeddings only**; chat is untouched. `Kind` exists because several models
+   embed queries and documents differently. Contract suite `domain/embedtest`: order and
+   length preserved, stable dimension, over-long and empty input refused as `req.invalid`,
+   usage reported, a cancelled context refused as `unavailable`.
+2. **`domain.Retriever`** (the index and search backend). Two halves, so a hosted backend
+   that embeds on its own (Bedrock Knowledge Bases, Pinecone's integrated inference) can skip
+   the `Embedder`:
+   - *Write:* `Upsert(ctx, Namespace, []Doc{ID, Text, Vector?, Meta})`, `Delete(ctx,
+     Namespace, ids | filter)`, `Count`, idempotent on `(Namespace, ID, ContentHash)`.
+   - *Read:* `Search(ctx, Query{Namespace, Text, Vector?, K, Filter, Mode}) ([]Match{ID,
+     Score, Rank}, error)` where `Mode` is `lexical | vector | hybrid` and `Caps() Capabilities{
+     Lexical, Vector, Hybrid, TextIn, VectorIn bool}` tells the module what the backend does
+     itself. A backend that is vector-only gets the module's own BM25 and fusion; one that is
+     hybrid returns a fused list and the module skips fusion.
+   - The module keeps the source of truth (text, refs, the access decision) and sends the
+     backend **ids and vectors, never what the module cannot recompute**; a backend is an
+     *index*, rebuildable from the source by a backfill (§4.3).
+   Implementations: **`vecindex.Local`**, the built-in (§5: blobs in the module's store, exact
+   cosine in the node, per-scope cache); **`memory`**, the in-memory one every abstraction
+   needs, with failure modes (`Unavailable`, `FailNext`, a write applied with the reply lost);
+   and, built by their owners and not by Arbor in this stage, adapters for pgvector,
+   OpenSearch, Pinecone, a Bedrock knowledge base. Arbor ships no adapter beyond the default
+   until one is asked for, and an adapter lives outside the module (its own package or
+   repository; module and store packages stay `domain`-only).
+3. **`domain.Fuser`**: `Fuse(lists []RankedList, weights []float64, k int) []Match`, pure and
+   deterministic. Default RRF (§7.1). Replaceable for weighted-sum, a learned fuser, or a
+   re-ranker step (§7.1 left that out; this is its seam: a `Fuser` may call a model, so it
+   takes a context and may fail, and a failure falls back to the default RRF). Contract suite
+   `domain/fusetest`: order within a list preserved, determinism, a chunk in both lists
+   outranks its place in either, `k` and empty lists.
+
+**Contract suites in the shape of `coordtest` and `auth/authtest`:** a suite is a function
+`Run(t, Harness)`, the harness builds a fresh implementation (and, for a backend, a way to
+seed and inspect), and the in-memory one and the built-in one run it in the unit suite; an
+adapter's owner runs the same call against their backend, so "passes the suite" is the
+definition of a conforming backend. `domain/retrievertest` (the retriever's: §12.2),
+`domain/embedtest`, `domain/fusetest`. The built-in's own store contract (`storetest`, §8)
+remains for the tables behind it.
+
+### 12.2 Access control and partition scoping, whatever the backend
+
+**Arbor decides, and the backend is never trusted to.** Both options, and the rule:
+
+- **Namespaces carry the hard boundary.** The module addresses a backend by a namespace it
+  derives, `<app>/<placement>/<kind>` (the placement is the tenant, `docs/2026-11-07-design-
+  placement.md`), never by anything the caller supplies. A query reaches only the namespaces
+  of the caller's resolved scopes (`readKeys`, `treeKeys`, §7.2); a participant or an agent
+  cannot name another.
+- **Filters pass down as an optimisation, never as the guarantee.** A `Filter` (scope,
+  owner, session) is handed to the backend to narrow work. After the result returns, the module
+  **re-checks every match through the source's own `visible` decision** and drops what the
+  caller may not read, exactly as the lexical hits are checked (`search.go:208-212`). A
+  backend that ignores or mis-implements the filter then costs recall, never a leak: the
+  leaked hit is dropped before it is read. The same step discards matches whose source no
+  longer exists (an index that lags a delete).
+- **The contract suite proves both halves.** `retrievertest` seeds two namespaces and a
+  filtered scope; it asserts that a search in one namespace returns nothing of the other, that
+  a `Filter` is honoured (a conforming backend must not return a non-matching row, so the
+  re-check is defence, not repair), that `Delete` by source leaves nothing searchable, that
+  an upsert of the same hash is idempotent, and that a result names only ids it was given.
+  An adapter that fails the filter test may still be used where the owner accepts the cost
+  of the re-check (it declares `Caps.Filter: false` and the module over-fetches `4k` and
+  filters itself, with the recall caveat in the reply's `mode`).
+- Erase and purge are unchanged in intent: they call `Delete` on the namespaces of the
+  partition and the consistency checker (`usecase/check.go`) gains a **count compare**
+  (`Count` against the source's chunk rows) as its residue check for an external index. An
+  erase that cannot reach the backend leaves the call a retryable `unavailable` with the
+  residue named, never silently complete.
+
+### 12.3 Encryption when the backend is external
+
+§6's answer, vectors encrypted and searched in the node, **holds only for the built-in
+retriever**: a pgvector index, an OpenSearch domain or Pinecone must see floats to compute
+distance, so for a plugged backend the vector **is clear to that backend** and the
+encryption stance becomes a choice the embedder of Arbor makes, stated by the system:
+
+- `Retriever.Caps().Encryption` is one of `node` (the node searches over decrypted vectors:
+  the built-in), `backend` (the backend holds clear vectors and its own at-rest encryption
+  and access control, the usual managed-service case) or `bring-your-own` (the backend takes
+  a key handle from the embedder's KMS, a vendor's client-side scheme). Arbor does not
+  claim for a plugged backend what only the node can prove.
+- When **content encryption is on** (the roadmap's P1 row) and the retriever's mode is not
+  `node`, the node **refuses to start** (or refuses the app's declaration, `conflict.search_
+  backend_clear`) unless the deployment names the exception (`embedding.allow_clear_backend:
+  true`, naming the backend, so the record of the decision is the setting). There is no
+  silent downgrade: text encrypted and its vector in a clear external index is the one state
+  §6 forbids, so it takes an explicit act, as `embedding.store_clear` did.
+- What goes to a plugged backend is minimal: **ids, vectors and filters**, plus text only
+  for a backend whose `Caps.TextIn` is true (a lexical or integrated-inference one), and the
+  setting's words say that the backend and the embedder (if hosted) each receive content.
+  Never the source's access metadata beyond the namespace and filter keys.
+- A **bring-your-own encryption** is also possible one layer up: the content-encryption
+  codec is itself a seam (the roadmap's "stateless decorator in the shape of `store/routed`");
+  whether it takes a pluggable `KeyProvider` (KMS, HSM, a customer-held key) is that
+  design's call, and this brief only requires that the chunk tables go through it (§6) so a
+  plugged key provider reaches vectors the same as text.
+
+### 12.4 The three-technologies rule
+
+`CLAUDE.md`: "Three technologies, no more: the coordination store, `EphemeralStore`,
+`ArtifactStore`." The reconciliation: **the rule governs what Arbor ships and depends on**,
+and it holds. Arbor's default retriever lives on the coordination store's tables (blobs and
+Go), so a node with the three technologies has hybrid search and **imports no vector
+database client**; `internal/boundaries` gains a test (like `TestDockerClientStaysApart`) that
+no package under `module/` or `store/` imports a vector backend's client, and an adapter
+sits outside them. A plugged backend is **the embedder's own dependency and the embedder's
+operational burden**: Arbor defines the seam and the proof (the suite), not the service. The
+fourth technology is therefore never required, and never banned from being supplied; the
+extension point is in the `domain` interface, the adapter in the embedder's binary.
+
+### 12.5 What stays unpluggable
+
+Chunking (a function of the source's structure, in `vecindex`; a backend with its own chunker
+takes `TextIn` and gets whole sources, accepting hits at its granularity, mapped back to
+sections by the module through the ref), the access decision, the fallback ladder (§7.4: a
+backend that errors is the "embedder unavailable" rung) and cost accounting are Arbor's.
+
+## 13. Build waves
 
 Sized S (a day or less), M (two or three days), L (about a week). Each leaves the tests
 green and the lexical behaviour unchanged. E1 and E2 can run in parallel.
 
 | Wave | What | Size | Tests it needs |
 |---|---|---|---|
-| **E1** | `domain.Embedder` types and `model.Embedder` (a provider's optional face), `chat.Provider.Embed` over `POST /embeddings` with batch, dimensions and usage; `Gateway.Embed` (resolve, admission, breaker, price, spans, the cost on the response); `scripted` embedder with faults | **M** | the embedder contract on scripted and chat (an `httptest` server of OpenAI's shape); gateway tests for fallback, breaker open, throttle, budget hold and pricing of an embedding call; the live Ollama test behind `tooltest` |
-| **E2** | `vecindex`: chunker (headings, size, overlap, heading prefix), float32 blob codec, exact cosine over a matrix with a filter, RRF with weights | **S** | property tests on RRF and the codec round trip; chunker golden files over the docs of the repo; a benchmark of the scan at the sizes of §5.2 |
-| **E3** | The artifacts module: chunk table and store (memory, SQLite, Postgres) with `storetest`; chunks replaced on write in the same transaction; the pending service under a lease; the vector cache; hybrid in `Search`, `mode` and the fallback ladder; the `hybrid-is-lexical` lint warning retired and its test changed with a note | **L** | the chunk contract on three stores with faults; the lease and retry tests on the injected clock; the access-equals-lexical test; hybrid beats lexical on the synonym fixture; model change re-embeds, never mixes; the integration run on Postgres, since a store changes (a dispatched integration run, `CLAUDE.md`) |
+| **E1** | `domain.Embedder` and its suite `embedtest`, the `arbor.WithEmbedder` option, `model.Embedder` (a provider's optional face), `chat.Provider.Embed` over `POST /embeddings` with batch, dimensions and usage; `Gateway.Embed` (resolve, admission, breaker, price, spans, the cost on the response); `scripted` embedder with faults | **M** | the embedder contract on scripted and chat (an `httptest` server of OpenAI's shape); gateway tests for fallback, breaker open, throttle, budget hold and pricing of an embedding call; the live Ollama test behind `tooltest` |
+| **E2** | `vecindex`: chunker, float32 blob codec, exact cosine over a matrix with a filter; `domain.Fuser`, `fusetest` and RRF as its default; `domain.Retriever`, `retrievertest` (isolation, filter, delete, idempotence), the in-memory retriever and `arbor.WithRetriever`/`WithFuser` | **M** | property tests on RRF and the codec round trip; chunker golden files over the docs of the repo; a benchmark of the scan at the sizes of §5.2 |
+| **E3** | The artifacts module over the `Retriever` seam (the built-in is the chunk table below; the module re-checks every match through `visible` whatever the backend): chunk table and store (memory, SQLite, Postgres) with `storetest`; chunks replaced on write in the same transaction; the pending service under a lease; the vector cache; hybrid in `Search`, `mode` and the fallback ladder; the `hybrid-is-lexical` lint warning retired and its test changed with a note | **L** | the chunk contract on three stores with faults; the lease and retry tests on the injected clock; the access-equals-lexical test; hybrid beats lexical on the synonym fixture; model change re-embeds, never mixes; the integration run on Postgres, since a store changes (a dispatched integration run, `CLAUDE.md`) |
 | **E4** | Cost and settings: `embedding.*` keys with tags and words, the usage table, the daily caps, `ToolCall.ReportCost` for a query, `search status` | **M** | the settings walk test (`TestTheConfigurationWalks`); cap pauses and resumes at the day's rollover on the clock; unpriced model counts tokens; usage row per app and partition |
 | **E5** | The surface: agent tool `mode`, HTTP route, `@arbor/client`, CLI `search status|reindex`, SDK typing (`search: 'hybrid'` no longer warns), the docs page and the permission recipe lines (`cli/init.go`, `docs/agent.md`), a handoff note for the console under `docs/console-handoff/` | **M** | CLI surface tests (`agent_surface_test.go`, `--json`, `--yes` on `reindex`); route table and client route test; the docs search finds the page |
 | **E6** | Memory: chunk table and store on the same pattern, `search_notes`, `uses.memory.search`, the working-memory index's pointer to it | **M** | as E3 on memory's three stores and `storetest`; the note filter's scopes equal the lexical's |
 | **E7** | The bundle's reference files: the docs table keyed by build hash, embedded at the first hybrid query or at publish, shared across sessions | **S** | one embed per build hash across sessions; a new build re-embeds only changed files (the content hash) |
-| **E8** | Content encryption joins: the chunk tables' vector columns on the codec's field list and honesty test (when that design is built, or in it) | **S**, inside that row | the codec's wrapped contract suites include the chunk stores; a test that a stored vector is not the plaintext blob |
+| **E8** | A reference adapter proving the seam outside the module (a pgvector retriever, in its own package, tests under `tooltest` where the extension exists), the boundaries test of §12.4, the `Caps.Encryption` start-up check of §12.3. Content encryption joins: the chunk tables' vector columns on the codec's field list and honesty test (when that design is built, or in it) | **S**, inside that row | the codec's wrapped contract suites include the chunk stores; a test that a stored vector is not the plaintext blob |
 | **E9** (only if measured) | An accelerator: pgvector HNSW behind the interface where the extension is present; or an in-memory HNSW | **L** | recall at k against the exact result, on a scope of the measured threshold; skipped by `tooltest` where the extension is absent, failing where CI names it |
 
 A thin vertical slice for a first live look: E1, E2 and E3 for a single kind on SQLite and
 the memory store, with Ollama, is about a week and answers whether hybrid pays on the owner's
 own artifacts before E4 to E7 are spent.
 
-## 13. Left out, by choice
+## 14. Left out, by choice
 
 - **Session history** and the ledger (§3.1), and embeddings of tool descriptions (the seam
   exists).
@@ -583,7 +722,7 @@ own artifacts before E4 to E7 are spent.
   the others, `providers.Register`, when needed).
 - **Persisting the lexical index.** §6: it is derived and in memory by design.
 
-## 14. Questions for the owner
+## 15. Questions for the owner
 
 1. **D2/D3:** exact search in Go with blobs, accelerator later, not pgvector first. It trades
    a scan per query for working on every store, in the tests, and under encryption. Agree?
@@ -598,7 +737,7 @@ own artifacts before E4 to E7 are spent.
 6. Which embedding model is the default for the dev path: a small Ollama model, and none
    shipped in `price/builtin.yaml` until one is chosen?
 
-## 15. Prior art read for this design
+## 16. Prior art read for this design
 
 pgvector's HNSW and IVFFlat indexes (build time, memory, recall, the filtered-query caveat
 and iterative scan), sqlite-vec, reciprocal rank fusion (Cormack, Clarke and Büttcher 2009;
