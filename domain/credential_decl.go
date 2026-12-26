@@ -80,6 +80,12 @@ type CredentialDecl struct {
 	// Env names the node's own variables the command receives, through the
 	// node's --env-refs list.
 	Env []string `json:"env,omitempty"`
+	// AWSIdentity opts the exec kind in to the node's own AWS identity: its
+	// command also receives the names CredentialAWSIdentityEnv lists, from
+	// the node's environment, if set. Off by default; the exec kind's alone.
+	// An app's settings and --env-refs never reach those names; this is the
+	// one door, and it opens for the command the operator chose.
+	AWSIdentity bool `json:"aws_identity,omitempty"`
 	// Timeout is the exec kind's deadline (default 10s, at most 60s).
 	Timeout *Duration `json:"timeout,omitempty"`
 	// MaxOutput is the most bytes the command may print (default 16 KiB, at
@@ -99,6 +105,29 @@ type CredentialDecl struct {
 	SigningAlgorithm string    `json:"signing_algorithm,omitempty"`
 	Duration         *Duration `json:"duration,omitempty"`
 	Region           string    `json:"region,omitempty"`
+}
+
+// CredentialAWSIdentityEnv is the fixed list of variables an exec source that
+// opts in with aws_identity receives from the node's environment (a name not
+// set is not passed, and no other AWS_ name ever is). It is a function, since
+// domain declares no exported package variable.
+func CredentialAWSIdentityEnv() []string {
+	return []string{
+		// the region the AWS SDK signs and finds endpoints for
+		"AWS_REGION", "AWS_DEFAULT_REGION", "AWS_STS_REGIONAL_ENDPOINTS",
+		// the task role on ECS and Fargate, and EKS Pod Identity (a full URI
+		// and an authorization token, or the file holding it)
+		"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+		"AWS_CONTAINER_AUTHORIZATION_TOKEN", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+		// EKS IRSA: a projected service account token exchanged for a role
+		"AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN", "AWS_ROLE_SESSION_NAME",
+		// static or session credentials
+		"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+		// a named profile and the files that define it
+		"AWS_PROFILE", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE",
+		// an instance's metadata service switched off
+		"AWS_EC2_METADATA_DISABLED",
+	}
 }
 
 var (
@@ -234,6 +263,9 @@ func (d CredentialDecl) Validate(field string) error {
 		if len(d.Command) > 0 || len(d.Env) > 0 || d.Timeout != nil || d.MaxOutput != 0 {
 			bad("command", "kind", "command, env, timeout and max_output belong to the exec kind")
 		}
+	}
+	if !exec && d.AWSIdentity {
+		bad("aws_identity", "kind", "aws_identity belongs to the exec kind")
 	}
 	if cc {
 		if d.Audience == "" {

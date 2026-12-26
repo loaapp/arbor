@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"reflect"
+	"slices"
 	"sync"
 	"syscall"
 
@@ -273,6 +274,21 @@ func (c *credentialSources) fetchOf(name string, d domain.CredentialDecl) (crede
 				}
 				return c.envLookup(n)
 			}}
+		if d.AWSIdentity {
+			// the one door to the reserved AWS_ family: a fixed list, read
+			// from the node's environment when the command runs, never at boot
+			ids := domain.CredentialAWSIdentityEnv()
+			cfg.Env = append(slices.Clone(d.Env), ids...)
+			cfg.LookupEnv = func(n string) (string, bool) {
+				if slices.Contains(ids, n) {
+					return c.envLookup(n)
+				}
+				if !c.envPolicy.Allows(n) {
+					return "", false
+				}
+				return c.envLookup(n)
+			}
+		}
 		if d.Timeout != nil {
 			cfg.Timeout = d.Timeout.D()
 		}
