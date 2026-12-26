@@ -6049,7 +6049,7 @@ a `.env` file is read first):
 | `--app <dir>` (repeatable), `--settings <file>` | | apps compiled and published at boot; a build error refuses the start |
 | `--tools <file>`, `--demo-tools` | | the tool registry's sources; `echo` and `wait` |
 | `--exchanges artifacts | off`, `--exchanges-otel metadata | content | off` | artifacts; metadata; none | the exchange record and its sinks |
-| `--otlp` | none | the OTLP endpoint for traces, logs and metrics |
+| `--otlp` | none | the OTLP endpoint for traces, logs and metrics. The node's `service.name` is `OTEL_SERVICE_NAME`, else `arbor`; an app's spans (those with `bundle.app`) are exported under the app's name as `service.name`, so a dashboard filtering on `service.name: arbor` no longer matches them (logs and metrics keep the node's service and carry `bundle.app` as an attribute) |
 | `--node-events stream | off`, `--node-events-max`, `--node-events-ttl` | stream; 500; 1 h | the node's activity window |
 | `--tunables fleet | static` | fleet | whether operators may change the live knobs |
 | `--lease-ttl` | 30 s | the claim's lease |

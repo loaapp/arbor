@@ -197,6 +197,9 @@ func TestEnvRefsEveryWriterRefusesAnUnlistedReference(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, r := range env.reads {
+		if r == "OTEL_SERVICE_NAME" {
+			continue // the node's own service name, read once at boot, never a reference
+		}
 		assert.Equal(t, "env/root", r, "no write read the process environment")
 	}
 }
