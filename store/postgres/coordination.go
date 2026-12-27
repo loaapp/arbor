@@ -1996,28 +1996,28 @@ func ownerOfKey(key string) domain.ContentOwner {
 }
 
 // sessionOwners reads the content owner of each of the sessions ids name
-// (domain.ContentOwnerOf: the session's content scope), one statement. The
+// (domain.ContentOwnerOf: the session's content scope), one probe of the key each. The
 // reads whose procedures return a table of their own columns, not a row of
 // the table that keeps content_scope, state the scope of the rows they read
 // from it: every row of a session has the session's.
 func sessionOwners(ctx context.Context, q querier, ids ...string) (map[string]domain.ContentOwner, error) {
 	out := make(map[string]domain.ContentOwner, len(ids))
-	if len(ids) == 0 {
-		return out, nil
-	}
-	rows, err := q.Query(ctx, `SELECT s.id, _content_scope(s) FROM session s WHERE s.id = ANY($1)`, ids)
-	if err != nil {
-		return nil, mapErr(ctx, err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, key string
-		if err := rows.Scan(&id, &key); err != nil {
+	for _, id := range ids {
+		if _, ok := out[id]; ok {
+			continue
+		}
+		// one probe of session's key a session (never an ANY over the table)
+		var key *string
+		if err := q.QueryRow(ctx, `SELECT _content_scope(s) FROM session s WHERE s.id = $1`, id).Scan(&key); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				out[id] = domain.ContentOwner{}
+				continue
+			}
 			return nil, mapErr(ctx, err)
 		}
-		out[id] = ownerOfKey(key)
+		out[id] = ownerOfKey(deref(key))
 	}
-	return out, mapErr(ctx, rows.Err())
+	return out, nil
 }
 
 // sessionOwner is sessionOwners for one session (the zero owner for none).
