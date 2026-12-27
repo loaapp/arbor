@@ -168,7 +168,9 @@ func (u PostMessage) Do(ctx context.Context, c domain.Caller, cmd PostMessageCmd
 		// pending records nothing more.
 		if role := inboxRole(c); domain.InboxOf(agent).Refuses(role) {
 			now := u.Clock.Now()
-			if _, _, err := u.Coord.InsertMessage(ctx, domain.InboxRefusalMessage(agent, role, now), now); err != nil {
+			refusal := domain.InboxRefusalMessage(agent, role, now)
+			refusal.Content = domain.ContentOwnerOf(session)
+			if _, _, err := u.Coord.InsertMessage(ctx, refusal, now); err != nil {
 				return PostMessageResult{}, err
 			}
 			// every refusal on the ledger, who and why, never the text:
@@ -180,7 +182,7 @@ func (u PostMessage) Do(ctx context.Context, c domain.Caller, cmd PostMessageCmd
 				refused.Participant = sp.Participant
 			}
 			raw, _ := json.Marshal(refused)
-			if err := u.Coord.AppendEvents(ctx, session.ID, []domain.LedgerEvent{{AgentID: agent.ID, Kind: domain.LedgerEventRefusedAtDoor, Payload: raw}}, now); err != nil {
+			if err := u.Coord.AppendEvents(ctx, session.ID, []domain.LedgerEvent{{Content: domain.ContentOwnerOf(session), AgentID: agent.ID, Kind: domain.LedgerEventRefusedAtDoor, Payload: raw}}, now); err != nil {
 				return PostMessageResult{}, err
 			}
 			return PostMessageResult{}, domain.InboxRefusal(control, role)
@@ -261,6 +263,7 @@ func (u PostMessage) Do(ctx context.Context, c domain.Caller, cmd PostMessageCmd
 	msg := domain.Message{
 		ID:           id,
 		SessionID:    session.ID,
+		Content:      domain.ContentOwnerOf(session),
 		ToAgent:      agent.ID,
 		Kind:         kind,
 		Payload:      payload,

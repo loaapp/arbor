@@ -163,6 +163,9 @@ func (s *CoordinationStore) CreateSession(ctx context.Context, ses domain.Sessio
 			return err
 		}
 	}
+	if err := domain.CheckBootsScope(ses, boots); err != nil {
+		return err
+	}
 	binds, err := toBindingsJSON(bindings)
 	if err != nil {
 		return err
@@ -194,10 +197,12 @@ func (s *CoordinationStore) EnsureRootInstance(ctx context.Context, inst domain.
 	}
 	var out domain.Agent
 	var created bool
+	agent := toAgentJSON(inst.Agent)
+	agent.ContentScope = scopeArg(inst.Content)
 	err = s.retry(ctx, "ensure root instance", func() error {
 		row := s.pool.QueryRow(ctx, `SELECT e.created, `+prefixed("(e.agent_row).", agentCols)+`
 			FROM ensure_root_instance($1::jsonb, $2, $3::jsonb, $4::jsonb, $5) e`,
-			mustJSON(toAgentJSON(inst.Agent)), inst.Definition, mustJSON(toMessageJSON(inst.Boot)), mustJSON(binds), now)
+			mustJSON(agent), inst.Definition, mustJSON(toMessageJSON(inst.Boot)), mustJSON(binds), now)
 		return mapErr(ctx, scanAgentInto(row, &out, &created))
 	})
 	if err != nil {
@@ -670,13 +675,13 @@ func commitCall(c domain.StepCommit, now time.Time) (string, []any, error) {
 		withdraw = []string{}
 	}
 	return `SELECT commit_step($1, $2, $3, $4, $5::text, $6::jsonb, $7::bigint[], $8::text[], $9::text, $10, $11::jsonb,
-		                    $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17, $18, $19)`,
+		                    $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17, $18, $19, $20, $21)`,
 		[]any{c.AgentID, c.Epoch, c.Step, c.Node,
 			jsonArg(c.Out.Recorded), notesJSON(c.Out.Notes), c.Out.Consumed, withdraw,
 			jsonArg(c.Out.State), status, jsonArg(c.Out.Projection),
 			mustJSON(sends), labels, mustJSON(meter),
 			mustJSON(spawnBinds), mustJSON(subscribe),
-			c.Out.Done, domain.MaxTreeDepth, now}, nil
+			c.Out.Done, domain.MaxTreeDepth, now, c.SessionID, scopeArg(c.Content)}, nil
 }
 
 // sendJSON is one send as commit_step reads it (domain.Send); an actor
@@ -734,8 +739,8 @@ func (s *CoordinationStore) ForkSession(ctx context.Context, cmd domain.ForkCmd,
 		at := cmd.AsOf.UTC()
 		asOf = &at
 	}
-	ses, err := scanSession(s.pool.QueryRow(ctx, `SELECT `+sessionCols+` FROM fork_session($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10::jsonb, $11::text, $12, $13::jsonb, $14::jsonb)`,
-		cmd.From, cmd.At, cmd.NewID, mustJSON(agents), mustJSON(binds), mustJSON(states), jsonArg(cmd.Params), cmd.By, now, def, string(cmd.Kind.OrLive()), asOf, mustJSON(orNoCaps(cmd.Caps)), stateHashesArg(cmd.StateHashes)))
+	ses, err := scanSession(s.pool.QueryRow(ctx, `SELECT `+sessionCols+` FROM fork_session($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10::jsonb, $11::text, $12, $13::jsonb, $14::jsonb, $15::text)`,
+		cmd.From, cmd.At, cmd.NewID, mustJSON(agents), mustJSON(binds), mustJSON(states), jsonArg(cmd.Params), cmd.By, now, def, string(cmd.Kind.OrLive()), asOf, mustJSON(orNoCaps(cmd.Caps)), stateHashesArg(cmd.StateHashes), scopeArg(cmd.Content)))
 	if err != nil {
 		if near, ok := forkPoints(err); ok {
 			return domain.Session{}, domain.ErrForkPosition(cmd.From, cmd.At, near.Before, near.After)
@@ -759,7 +764,13 @@ func forkPoints(err error) (near struct{ Before, After int64 }, ok bool) {
 func (s *CoordinationStore) JoinParticipant(ctx context.Context, sessionID string, p domain.Participant, max int) (domain.Participant, error) {
 	p.ID, p.LeftAt, p.Scopes = "", nil, domain.NormalizeScopes(p.Scopes)
 	p.JoinedAt = usec(p.JoinedAt)
-	return s.participantCall(ctx, "join participant", `SELECT join_participant($1, $2::jsonb, $3)`, sessionID, mustJSON(p), max)
+	scope := scopeArg(p.Content)
+	p.Content = domain.ContentOwner{}
+	arg := struct {
+		domain.Participant
+		ContentScope string `json:"content_scope,omitempty"`
+	}{p, scope}
+	return s.participantCall(ctx, "join participant", `SELECT join_participant($1, $2::jsonb, $3)`, sessionID, mustJSON(arg), max)
 }
 
 // LeaveParticipant implements domain.CoordinationStore through leave_participant.
@@ -833,7 +844,7 @@ func (s *CoordinationStore) MarkPartitionErasing(ctx context.Context, app, parti
 func (s *CoordinationStore) AppendEvents(ctx context.Context, sessionID string, events []domain.LedgerEvent, now time.Time) error {
 	rows := make([]map[string]any, 0, len(events))
 	for _, ev := range events {
-		rows = append(rows, map[string]any{"agent_id": ev.AgentID, "kind": ev.Kind, "payload": rawOrNull(ev.Payload)})
+		rows = append(rows, map[string]any{"agent_id": ev.AgentID, "kind": ev.Kind, "payload": rawOrNull(ev.Payload), "content_scope": scopeArg(ev.Content)})
 	}
 	return s.retry(ctx, "append events", func() error {
 		_, err := s.pool.Exec(ctx, `SELECT append_events($1, $2::jsonb, $3)`, sessionID, mustJSON(rows), now)
@@ -1033,6 +1044,9 @@ func toSessionJSON(s domain.Session) sessionJSON {
 }
 
 type agentJSON struct {
+	// ContentScope is the scope the caller states (RootInstance.Content),
+	// read by ensure_root_instance and never stored.
+	ContentScope   string                     `json:"content_scope,omitempty"`
 	ID             string                     `json:"id"`
 	SessionID      string                     `json:"session_id"`
 	ParentID       string                     `json:"parent_id"`
@@ -1087,6 +1101,9 @@ type messageJSON struct {
 	// read from the document by the procedure, not a column of message
 	// (jsonb_populate_record ignores it), so it is never stored.
 	IfLedgerHead *int64 `json:"if_ledger_head,omitempty"`
+	// ContentScope is the scope the caller states (Message.Content), read
+	// by the procedure and never stored.
+	ContentScope string `json:"content_scope,omitempty"`
 }
 
 func toMessageJSON(m domain.Message) messageJSON {
@@ -1094,7 +1111,17 @@ func toMessageJSON(m domain.Message) messageJSON {
 		MessageID: m.ID, SessionID: m.SessionID, ToAgent: m.ToAgent, FromAgent: m.FromAgent,
 		Kind: string(m.Kind), Payload: rawOrNull(m.Payload), DeliverAt: tsp(m.DeliverAt),
 		TraceContext: m.TraceContext, CreatedAt: tsp(m.CreatedAt), Speaker: m.Speaker, IfLedgerHead: m.IfLedgerHead,
+		ContentScope: scopeArg(m.Content),
 	}
+}
+
+// scopeArg is a write's stated content scope as the procedures compare it
+// (domain.ContentOwner.Scope), "" for none.
+func scopeArg(o domain.ContentOwner) string {
+	if o.IsZero() {
+		return ""
+	}
+	return string(o.Scope())
 }
 
 // speakerOf is a stored speaker (jsonb): nil for NULL.

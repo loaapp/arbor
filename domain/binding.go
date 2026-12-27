@@ -93,31 +93,31 @@ const (
 
 // Binding is one push from an outbox to a target.
 type Binding struct {
-	ID      string
-	Session string
-	Source  BindingSource
+	ID      string        `content:"clear"`
+	Session string        `content:"clear"`
+	Source  BindingSource `content:"clear"`
 	// Types are the emitted types to match; empty matches every type. A
 	// binding watches what its source emits, never what it received: an
 	// agent others listen to emits what it heard (TypeHeard).
-	Types  []string
-	Target BindingTarget
-	Made   BindingMaker
+	Types  []string      `content:"clear"`
+	Target BindingTarget `content:"clear"`
+	Made   BindingMaker  `content:"clear"`
 	// Position is the session ledger position the binding has delivered
 	// through: an actor target's highest delivered entry; a stream's
 	// highest entry appended to its stream.
-	Position int64
+	Position int64 `content:"clear"`
 	// Created is the ledger position the binding was made at: the last
 	// position the ledger had given when the store wrote it (a write's own
 	// rows come first, so a binding made in a write is past the end of the
 	// write before it). The store sets it; a fork keeps only a binding made
 	// at or before its point (ForkBindingCopied), and maps it as it maps
 	// Position. A fact of the row, never moved by a delivery.
-	Created int64
+	Created int64 `content:"clear"`
 	// StartNow, on creation, starts the binding at the current ledger
 	// position: it delivers nothing that already happened. Without it a
 	// binding made with Position 0 delivers the source's history at
 	// creation. A creation-time instruction, not a stored attribute.
-	StartNow bool
+	StartNow bool `content:"clear"`
 }
 
 // IsStream says the binding's target is a stream.

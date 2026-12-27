@@ -73,7 +73,12 @@ type ForkedPayload struct {
 // new id per origin agent (forks never collide with their origin or each
 // other) and per origin subscription.
 type ForkCmd struct {
-	From string // the origin session
+	// Content is the scope the origin's content is sealed under, taken
+	// from the origin session the caller holds; the fork keeps it. The
+	// store refuses one that is not the origin row's
+	// (conflict.content_scope); zero states none.
+	Content ContentOwner `json:"-"`
+	From    string       // the origin session
 	// At is where the copy stops, inclusive: the end of a write of the
 	// origin (LedgerEntry.ForkPoint), else the fork is refused
 	// (ErrForkPosition).

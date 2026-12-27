@@ -109,7 +109,7 @@ func (u SetInbox) Do(ctx context.Context, c domain.Caller, cmd SetInboxCmd) (Set
 		return SetInboxResult{}, domain.Internal("encode the inbox control", err)
 	}
 	now := u.Clock.Now()
-	msg := domain.Message{ID: u.IDs.NewID(), SessionID: session.ID, ToAgent: agent.ID, Kind: domain.KindInbox,
+	msg := domain.Message{ID: u.IDs.NewID(), SessionID: session.ID, Content: domain.ContentOwnerOf(session), ToAgent: agent.ID, Kind: domain.KindInbox,
 		Payload: payload, DeliverAt: now, TraceContext: domain.TraceContextFrom(ctx), CreatedAt: now}
 	seq, _, err := u.Coord.InsertMessage(ctx, msg, now)
 	if err != nil {

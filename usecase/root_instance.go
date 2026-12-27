@@ -261,7 +261,7 @@ func (u Roots) instance(ctx context.Context, session domain.Session, m domain.Ma
 	// the bundle's peer edges from this definition, as the open writes a
 	// singleton's (model.md §2.1)
 	agent.Granted = append(agent.Granted, m.PeerGrants(name)...)
-	inst := domain.RootInstance{Agent: agent, Definition: name, Boot: boot, Bindings: definitionBindings(placed, m, name, id, wiretap)}
+	inst := domain.RootInstance{Content: domain.ContentOwnerOf(session), Agent: agent, Definition: name, Boot: boot, Bindings: definitionBindings(placed, m, name, id, wiretap)}
 	return inst, nil
 }
 

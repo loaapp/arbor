@@ -202,7 +202,7 @@ func activityStrings(ab *activityB) int64 {
 const (
 	sizeLedgerEntry = 216 // domain.LedgerEntry: a row
 	sizeLedgerRow   = 432 // LedgerRow: the Ledger fold's row
-	sizeTurnStep    = 184 // domain.TurnStep: a step row's step
+	sizeTurnStep    = 232 // domain.TurnStep: a step row's step
 	sizeAct         = 1048
 	sizeActivityB   = 496 // the walk's activity, and its settled copy
 )

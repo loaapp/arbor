@@ -112,6 +112,12 @@ func ImportOf(params json.RawMessage) (ImportParams, bool) {
 // root's stream binding and a child's spawn binding, follow from the
 // agents' ids when absent).
 type ImportCmd struct {
+	// Content is the scope the import's content is sealed under (the
+	// archive's origin partition when it names one, else the importing
+	// session's own, ContentOwnerOf of the session the import writes);
+	// the store refuses one that is not the row it writes's
+	// (conflict.content_scope); zero states none.
+	Content ContentOwner `json:"-"`
 	// Archive is the session as its archive file holds it, read at its
 	// head (Archive.Head): the import starts there.
 	Archive    Archive

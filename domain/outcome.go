@@ -15,15 +15,15 @@ const KindOutcome = "outcome"
 
 // Outcome is the event's payload.
 type Outcome struct {
-	Status    string   `json:"status"`     // succeeded | failed | cancelled | closed
-	EndReason string   `json:"end_reason"` // resolved | transferred | closed_by_client | idle | max_lifetime | terminated | crashed
-	Summary   string   `json:"summary,omitempty"`
-	Artifacts []string `json:"artifacts,omitempty"`
+	Status    string   `json:"status" content:"clear"`     // succeeded | failed | cancelled | closed
+	EndReason string   `json:"end_reason" content:"clear"` // resolved | transferred | closed_by_client | idle | max_lifetime | terminated | crashed
+	Summary   string   `json:"summary,omitempty" content:"seal"`
+	Artifacts []string `json:"artifacts,omitempty" content:"seal"`
 	// Successor is the session that continues this one, named by the root
 	// that ends it (ctx.endSession({ successor }), docs/model.md §2.1 "The
 	// successor"): opened by the kernel once this one has closed, in the
 	// same partition. nil for none.
-	Successor *SuccessorSpec `json:"successor,omitempty"`
+	Successor *SuccessorSpec `json:"successor,omitempty" content:"head"`
 }
 
 // Clone is a copy that shares nothing with o: its artifacts and its

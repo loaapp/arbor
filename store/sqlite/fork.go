@@ -32,6 +32,9 @@ func (s *Store) ForkSession(ctx context.Context, cmd domain.ForkCmd, now time.Ti
 		if !ok {
 			return domain.NotFound("session", cmd.From)
 		}
+		if err := domain.CheckContentScope(origin, "", cmd.Content); err != nil {
+			return err
+		}
 		if origin.Status == domain.SessionArchived {
 			return domain.ErrSessionArchived(cmd.From)
 		}
@@ -321,6 +324,9 @@ func (s *Store) ImportSession(ctx context.Context, cmd domain.ImportCmd, now tim
 		}
 		plan, err := domain.PlanImport(cmd, now, func() int64 { next++; return next })
 		if err != nil {
+			return err
+		}
+		if err := domain.CheckContentScope(plan.Session, "", cmd.Content); err != nil {
 			return err
 		}
 		for _, a := range plan.Agents {

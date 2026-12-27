@@ -27,14 +27,18 @@ import (
 // (NormalizeScopes); nil for none, or for an identity not yet seen
 // signing in (an invitee).
 type Participant struct {
-	ID       string     `json:"id"`
-	Role     string     `json:"role"`
-	Subject  string     `json:"subject"`
-	Audience Audience   `json:"audience"`
-	Scopes   []string   `json:"scopes,omitempty"`
-	Name     string     `json:"name,omitempty"`
-	JoinedAt time.Time  `json:"joined_at"`
-	LeftAt   *time.Time `json:"left_at,omitempty"`
+	ID       string     `json:"id" content:"clear"`
+	Role     string     `json:"role" content:"clear"`
+	Subject  string     `json:"subject" content:"clear"`
+	Audience Audience   `json:"audience" content:"clear"`
+	Scopes   []string   `json:"scopes,omitempty" content:"clear"`
+	Name     string     `json:"name,omitempty" content:"seal"`
+	JoinedAt time.Time  `json:"joined_at" content:"clear"`
+	LeftAt   *time.Time `json:"left_at,omitempty" content:"clear"`
+	// Content is the scope the caller took from the session being joined
+	// (zero states none); never stored: the store refuses one that is not
+	// the session row's (conflict.content_scope).
+	Content ContentOwner `json:"-" content:"clear"`
 }
 
 // NormalizeScopes is the form a participant row keeps its scopes in:

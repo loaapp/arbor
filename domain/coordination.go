@@ -97,6 +97,10 @@ type Claim struct {
 // binding of another root over its definition or the forest needs nothing
 // new: it matches the instance's entries by its definition.
 type RootInstance struct {
+	// Content is the scope the caller took from the session the instance
+	// opens in (zero states none); the store refuses one that is not the
+	// session row's (conflict.content_scope).
+	Content    ContentOwner `json:"-"`
 	Agent      Agent
 	Definition string
 	Boot       Message

@@ -130,46 +130,46 @@ type Grant struct {
 // for life (model.md §6 "Builds, releases, revisions"): a release and a
 // settings snapshot.
 type Session struct {
-	ID string
+	ID string `content:"clear"`
 	// Placement is the key that places the session and every row of it
 	// (docs/2026-11-07-design-placement.md): the placer's answer at creation, carried
 	// by the id as its prefix (SessionID), which a fork keeps, a successor
 	// takes from its predecessor and an import is given anew. The stores
 	// derive it from the id (PlacementOf) and fill it on every read; a
 	// write never sets it. "" is the default placement.
-	Placement  string
-	ExternalID string // the caller's own key, unique per app (§7.1); "" = none
-	EntryAgent string // the entry root's id: whose reply is the answer and whose outcome is the session's (§7.5a)
+	Placement  string `content:"clear"`
+	ExternalID string `content:"detect"` // the caller's own key, unique per app (§7.1); "" = none
+	EntryAgent string `content:"clear"`  // the entry root's id: whose reply is the answer and whose outcome is the session's (§7.5a)
 	// Definition is the pinned definition (definition.go): the app, its
 	// release, revision and partition, the build's digest, the tree and the
 	// params, produced by the catalog at creation and never changed (a fork
 	// keeps it and adds its mark to the params). Its fields are the
 	// session's: s.App, s.Revision, s.Params.
 	Definition
-	Status SessionStatus
+	Status SessionStatus `content:"clear"`
 	// Kind is live or replay (SessionKind), set at creation or fork and
 	// never changed; a store reads it back as live when it was written "".
-	Kind   SessionKind
-	Grants []Grant
-	Labels map[string]string
+	Kind   SessionKind       `content:"clear"`
+	Grants []Grant           `content:"clear"`
+	Labels map[string]string `content:"detect"`
 	// Meter is every agent's sums, added at every commit; Caps are the
 	// session's caps (scope session): the budget policy's
 	// (BudgetConfig.Caps) and the settings', pinned at creation, changed
 	// by SetCaps (docs/2026-10-04-design-kernel.md §7).
-	Meter     Meter
-	Caps      []Cap
-	CreatedAt time.Time
-	ClosedAt  *time.Time
+	Meter     Meter      `content:"clear"`
+	Caps      []Cap      `content:"clear"`
+	CreatedAt time.Time  `content:"clear"`
+	ClosedAt  *time.Time `content:"clear"`
 	// ForkedFrom is set on a fork (model.md §20): the origin session and
 	// the ledger position the copy stopped at. nil for every other session.
-	ForkedFrom *ForkOrigin
+	ForkedFrom *ForkOrigin `content:"clear"`
 	// Participants is everyone who has joined, present or left, in id
 	// order (model.md §4 "Participants"); ParticipantsOf is the present.
-	Participants []Participant
+	Participants []Participant `content:"head"`
 	// Archive is an archived session's record (status archived): where its
 	// archive file is, its size, the head it was read at and when. nil for
 	// every other session.
-	Archive *SessionArchive
+	Archive *SessionArchive `content:"clear"`
 	// Outcome is how the session ended: a fact of the session, computed at
 	// its close from the entry actor's last step (the outcome event a hook
 	// staged in it, else the one the close derives from the end reason,
@@ -179,7 +179,7 @@ type Session struct {
 	// session not closed, and for one whose close wrote none (no actor).
 	// A fork born closed carries its copied outcome row's, an import its
 	// archive's; an archived session keeps it.
-	Outcome *Outcome
+	Outcome *Outcome `content:"head"`
 	// Successor and Predecessor link a session that ended naming its
 	// successor to the session that continues it (docs/model.md §2.1 "The
 	// successor"): the successor's id on the ended session, the ended
@@ -187,14 +187,14 @@ type Session struct {
 	// creates the successor (Sessions.CreateSession with Predecessor set,
 	// SuccessorLinkRefusal), never changed after, and never copied by a
 	// fork. "" for none.
-	Successor   string
-	Predecessor string
+	Successor   string `content:"clear"`
+	Predecessor string `content:"clear"`
 	// ClockOffset is how far the session's clock has been advanced past
 	// the node's (Sessions.AdvanceClock, docs/model.md §2.11 "The
 	// session's clock"): the sum of its clock_advanced facts, whole
 	// milliseconds, 0 for a session never advanced. A fork, an import and
 	// a successor start at 0.
-	ClockOffset time.Duration
+	ClockOffset time.Duration `content:"clear"`
 	// OriginApp and OriginPartition are the partition an import's rows come
 	// from: the app and partition of the first session whose ledger the
 	// import copies (an import of an import carries the first origin
@@ -206,8 +206,8 @@ type Session struct {
 	// "" for every session not made by an import, and for an import of an
 	// archive that names no partition (an outside transcript). The archive
 	// carries them, so a whole-archive import keeps them.
-	OriginApp       string
-	OriginPartition string
+	OriginApp       string `content:"clear"`
+	OriginPartition string `content:"clear"`
 }
 
 // SessionFilter selects sessions for FindSessions: every set field must
