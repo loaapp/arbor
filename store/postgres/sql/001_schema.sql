@@ -251,11 +251,7 @@ CREATE TABLE IF NOT EXISTS message (
     -- processed_pos as withdrawn, not processed
     withdrawn       boolean     NOT NULL DEFAULT false,
     -- the session's placement (domain.PlacementOf), derived from its id
-    placement text COLLATE "C" NOT NULL GENERATED ALWAYS AS (CASE WHEN session_id ~ '^[a-z0-9][a-z0-9_-]{0,63}\.' THEN split_part(session_id, '.', 1) ELSE '' END) STORED,
-    -- the content scope the row's sealed values are under (domain.ContentScope's key of its
-    -- session, written by the content_scope trigger from the session row: never the caller's
-    -- word); '' for a row of a node that seals nothing
-    content_scope text COLLATE "C" NOT NULL DEFAULT ''
+    placement text COLLATE "C" NOT NULL GENERATED ALWAYS AS (CASE WHEN session_id ~ '^[a-z0-9][a-z0-9_-]{0,63}\.' THEN split_part(session_id, '.', 1) ELSE '' END) STORED
 );
 
 CREATE INDEX IF NOT EXISTS message_inbox_idx ON message (to_agent, deliver_at) WHERE processed_at IS NULL;

@@ -258,14 +258,19 @@ package postgres_test
 // the snapshot's session read #12ff4e to #21475d (no statistics, red held
 // and fresh; the survey's watched cell, watchedCell). No other cell
 // changed, and no cell that was green turned red.
+//
+// Content encryption's wave C3 (held_n in heldSQL, whose text the session
+// listings' statements carry) keyed three of them anew, no change of verdict:
+// the waiting and needing-a-human listings #5a4302 and #2acfb2 to #e17db3 and
+// #ced967, and the idle-chip count #9a7eb8 to #2c3e02.
 var youngPlanRed = map[string]string{
 	"analyzed young | (the store's statement) | SELECT agent_id, depth FROM v_session_forest WHERE session_id = $1 #d3df9f":                                                "red: held, fresh, analyzed grown; " + redGo,
 	"analyzed young | (the store's statement) | SELECT agent_id, due_count FROM v_due_work #58c5d0":                                                                        "red: held, fresh; " + redGo,
 	"analyzed young | (the store's statement) | SELECT id, app, release_version, status, grants, labels, params, created_at, closed_at, me #482572":                        "red: held, fresh; " + redGo,
-	"analyzed young | (the store's statement) | SELECT id, app, release_version, status, grants, labels, params, created_at, closed_at, me #5a4302":                        "red: held, fresh; " + redGo,
+	"analyzed young | (the store's statement) | SELECT id, app, release_version, status, grants, labels, params, created_at, closed_at, me #e17db3":                        "red: held, fresh; " + redGo,
 	"analyzed young | (the store's statement) | SELECT id, app, release_version, status, grants, labels, params, created_at, closed_at, me #fad5e5":                        "red: held, fresh; " + redGo,
-	"analyzed young | (the store's statement) | SELECT id, app, release_version, status, grants, labels, params, created_at, closed_at, me #2acfb2":                        "red: held, fresh; " + redGo,
-	"analyzed young | (the store's statement) | SELECT idx, chip, outcome, needs, count(*)::bigint, min(created_at) FROM (SELECT floor(ext #9a7eb8":                        "red: held, fresh; " + redGo,
+	"analyzed young | (the store's statement) | SELECT id, app, release_version, status, grants, labels, params, created_at, closed_at, me #ced967":                        "red: held, fresh; " + redGo,
+	"analyzed young | (the store's statement) | SELECT idx, chip, outcome, needs, count(*)::bigint, min(created_at) FROM (SELECT floor(ext #2c3e02":                        "red: held, fresh; " + redGo,
 	"analyzed young | (the store's statement) | SELECT min(s.created_at) FROM session s WHERE s.app = $1 AND s.kind = $2 #c118d6":                                          "red: held, fresh; " + redGo,
 	"analyzed young | (the store's statement) | SELECT min(s.created_at) FROM session s WHERE s.app = $1 AND s.status <> 'archived' AND s. #9836a0":                        "red: held, fresh; " + redGo,
 	"analyzed young | (the store's statement) | SELECT s.partition, count(*)::int, (count(*) FILTER (WHERE s.status = 'running'))::int, gr #8239e5":                        "red: held, fresh; " + redGo,

@@ -132,7 +132,7 @@ const (
 		"name, state_release, instance_key, ledger_head, projection, closed_pos, final_epoch, principal_kind, principal_participant, " +
 		"spawned_session_step, last_session_step, initial_projection, content_scope"
 	messageCols = "seq, message_id, session_id, to_agent, from_agent, kind, payload, deliver_at, " +
-		"trace_context, created_at, processed_at, processed_epoch, processed_pos, via, speaker, withdrawn, content_scope"
+		"trace_context, created_at, processed_at, processed_epoch, processed_pos, via, speaker, withdrawn"
 	stepCols    = "agent_id, epoch, step, entries, processed, final, committed_at, meter, pos, notes, session_step, projection, session_id, content_scope"
 	bindingCols = "id, session_id, source_kind, source_actor, source_definition, descendants, source_roles, types, " +
 		"target_actor, target_stream, made, position, created_pos"
@@ -325,6 +325,9 @@ func (s *CoordinationStore) MessageByID(ctx context.Context, sessionID, id strin
 		}
 		found = len(ms) > 0
 		if found {
+			if ms, err = messagesWithContent(ctx, s.pool, ms); err != nil {
+				return err
+			}
 			out = ms[0]
 		}
 		return nil
@@ -472,7 +475,7 @@ func queryDue(ctx context.Context, q querier, agentID string, now time.Time) ([]
 	if err != nil {
 		return nil, mapErr(ctx, err)
 	}
-	return out, nil
+	return messagesWithContent(ctx, q, out)
 }
 
 func queryResume(ctx context.Context, q querier, agentID string, epoch int64) ([]domain.TurnStep, error) {
@@ -1460,12 +1463,10 @@ func scanMessage(r scanner) (domain.Message, error) {
 	var payload []byte
 	var processed *time.Time
 	var via, speaker []byte
-	var scope string
 	if err := r.Scan(&m.Seq, &m.ID, &m.SessionID, &m.ToAgent, &from, &kind, &payload, &m.DeliverAt,
-		&m.TraceContext, &m.CreatedAt, &processed, &m.ProcessedEpoch, &m.ProcessedPos, &via, &speaker, &m.Withdrawn, &scope); err != nil {
+		&m.TraceContext, &m.CreatedAt, &processed, &m.ProcessedEpoch, &m.ProcessedPos, &via, &speaker, &m.Withdrawn); err != nil {
 		return domain.Message{}, err
 	}
-	m.Content = ownerOfKey(scope)
 	var err error
 	if m.Speaker, err = speakerOf(speaker); err != nil {
 		return domain.Message{}, err
@@ -1854,6 +1855,9 @@ func (s *CoordinationStore) SessionSnapshot(ctx context.Context, q domain.Snapsh
 		if err != nil {
 			return nil, mapErr(ctx, err)
 		}
+		if wakes, err = messagesWithContent(ctx, tx, wakes); err != nil {
+			return nil, err
+		}
 		for _, m := range wakes {
 			snap := byID[m.SessionID]
 			snap.Wakes = append(snap.Wakes, m)
@@ -1992,32 +1996,59 @@ func ownerOfKey(key string) domain.ContentOwner {
 }
 
 // sessionOwners reads the content owner of each of the sessions ids name
-// (domain.ContentOwnerOf: the session's content scope), one statement. The
+// (domain.ContentOwnerOf: the session's content scope), one probe of the key each. The
 // reads whose procedures return a table of their own columns, not a row of
 // the table that keeps content_scope, state the scope of the rows they read
 // from it: every row of a session has the session's.
 func sessionOwners(ctx context.Context, q querier, ids ...string) (map[string]domain.ContentOwner, error) {
 	out := make(map[string]domain.ContentOwner, len(ids))
-	if len(ids) == 0 {
-		return out, nil
-	}
-	rows, err := q.Query(ctx, `SELECT s.id, _content_scope(s) FROM session s WHERE s.id = ANY($1)`, ids)
-	if err != nil {
-		return nil, mapErr(ctx, err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, key string
-		if err := rows.Scan(&id, &key); err != nil {
+	for _, id := range ids {
+		if _, ok := out[id]; ok {
+			continue
+		}
+		// one probe of session's key a session (never an ANY over the table)
+		var key *string
+		if err := q.QueryRow(ctx, `SELECT _content_scope(s) FROM session s WHERE s.id = $1`, id).Scan(&key); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				out[id] = domain.ContentOwner{}
+				continue
+			}
 			return nil, mapErr(ctx, err)
 		}
-		out[id] = ownerOfKey(key)
+		out[id] = ownerOfKey(deref(key))
 	}
-	return out, mapErr(ctx, rows.Err())
+	return out, nil
 }
 
 // sessionOwner is sessionOwners for one session (the zero owner for none).
 func sessionOwner(ctx context.Context, q querier, id string) (domain.ContentOwner, error) {
 	m, err := sessionOwners(ctx, q, id)
 	return m[id], err
+}
+
+// messagesWithContent states the content owner of each message: the message
+// table keeps no scope of its own (a message is read in its session, whose
+// scope it has, and a column of it widened rows enough to tip the plans of
+// the commit's withdrawals), so each session's is looked up once, in one
+// statement.
+func messagesWithContent(ctx context.Context, q querier, ms []domain.Message) ([]domain.Message, error) {
+	if len(ms) == 0 {
+		return ms, nil
+	}
+	seen := map[string]bool{}
+	var ids []string
+	for _, m := range ms {
+		if !seen[m.SessionID] {
+			seen[m.SessionID] = true
+			ids = append(ids, m.SessionID)
+		}
+	}
+	owners, err := sessionOwners(ctx, q, ids...)
+	if err != nil {
+		return nil, err
+	}
+	for i := range ms {
+		ms[i].Content = owners[ms[i].SessionID]
+	}
+	return ms, nil
 }
