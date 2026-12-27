@@ -302,6 +302,8 @@ grows one. Opening the pull request is an API call, not a git operation: the fir
 it from the app through `arbor:http` with the same connection, and a `ws_` tool for it is
 left for later.
 
+**As built (slice 5, 2026-12-26).** The recipe kind is `github_app` (`domain.RecipeGitHubApp`: `app_id`, `installation_id`, `private_key` a secret reference, optional `api_url`; an environment record put with `arbor admin recipe set`). The minter is `credentials/githubapp`, which implements `domain.GitTokens` over the connection recipes; it differs from the text above in three ways. (1) It is a package of its own beside `credentials/`, not inside the connections module, and it reuses `credentials.Source` (the cache the credential sources share: refreshed at two thirds of a token's life, single flight, the cached token served until its own expiry and never after) with one source for each (recipe, app, partition, repository, permission): the connections module's holders and token records are for people's authorizations and this has none. (2) The assertion is signed with golang-jwt (RS256), the node's own tokens' library, not go-jose, so `joseImporters` is unchanged. (3) The repository names the connection in a key of its own, `coding.repo.<alias>.connection`, beside `auth` and not with it, since `auth` is tagged secret and every writer of it demands a reference. A request is narrowed to `repositories: [<name>]` and `permissions: {contents: read}` for a clone and fetch (a remote workspace's setup, the placing of a local clone) and `{contents: write}` for a push and a save; a local engine, which takes one credential for both, gets write where the repository's push is `branch`. The `expires_at` a host is told is the token's own (a stored secret keeps its fixed 55 minutes). The holder is the app or the partition, never a participant. Not built: opening the pull request as the App, the trailer naming the participant.
+
 ## 7. A host's life, and what it costs
 
 - **Idle stop.** A workspace with no operation and no running process for a set time is
@@ -411,7 +413,7 @@ behind it can live in another repository without a fork.
 | 2. Credential from the caller | Workspace | S | built (PR 186) |
 | 3. Remote workspace in the coding module: states, the client, the open in two steps, the fleet refusal lifted | Arbor | L | not built |
 | 4. Provisioner interface and the Docker backend; the setup and status calls | Arbor | M | not built |
-| 5. GitHub App tokens in the connections module; `repo.auth` by connection; the credential on each relayed call | Arbor | M | not built |
+| 5. GitHub App tokens in the connections module; `repo.auth` by connection; the credential on each relayed call | Arbor | M | built 2026-12-26 (issue 29): see below |
 | 6. Idle stop, save cadence, loss and rebuild, host time on the meter | Arbor | M | not built |
 | 7. Registered-hosts backend | Arbor | M | not built |
 | 8. A managed-runtime backend (§4.1), after its open questions are answered | Arbor | M | not built |

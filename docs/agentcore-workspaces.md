@@ -218,6 +218,32 @@ arbor admin secret set app/laptop/gh_scratch --from-file ~/.secrets/workspace_sc
 
 The CLI reads the file, drops one trailing newline and prints the record without its value. The app names it only as `secret:gh_scratch`; the token is never in a setting, a log or a message.
 
+#### Instead of a stored token: a GitHub App
+
+A stored token is one credential over every repository it was given, lives for weeks or months and goes whole to each session's host. A GitHub App avoids that: the node signs in as the App and mints, for each operation, an installation token **narrowed to the workspace's one repository** and to what the operation needs (`contents: read` to clone and fetch, `contents: write` to push and save), of about an hour's life. A host that is taken over can write to its own repository until its token ends, and to nothing else. The App's private key never leaves the node: it is read from the secret plane at each mint, used for the signature and dropped.
+
+1. **Create the App** (GitHub, Settings, Developer settings, GitHub Apps; or the organization's). Repository permissions: **Contents: Read and write**, and nothing else. **Leave Workflows off** (see below). No webhook is needed. Generate a private key (a `.pem` file) and note the App's id.
+2. **Install it** on the organization, on the selected repositories only. Note the installation's id (the number at the end of the installation's settings URL, `…/installations/<id>`). A repository the installation does not cover is refused when a token is asked for it.
+3. **Store the key as a secret**, by reference (never in a setting):
+   ```
+   arbor admin secret set env/ghapp_key --from-file ~/.secrets/my-app.private-key.pem "${A[@]}"
+   ```
+4. **Put the recipe** (an environment record, `arbor admin recipe`; no person authorizes it and no flow runs):
+   ```
+   arbor admin recipe set ghapp --kind github_app --app-id <app id> --installation-id <installation id> \
+     --private-key secret:ghapp_key "${A[@]}"
+   ```
+   A GitHub Enterprise Server names its own API with `--api-url https://<host>/api/v3`. The node's requests go through its address guard (`--http-allow`).
+5. **Name it in the repository's settings**, in place of `auth` (not with it):
+   ```
+   arbor settings set coding.repo.app.url=https://github.com/<owner>/<repository>.git coding.repo.app.push=branch \
+     coding.repo.app.connection=ghapp coding.workspace.provisioner=agentcore "${A[@]}"
+   ```
+
+Tokens are cached for each installation, repository and permission set, refreshed once two thirds of their life is gone (one request at a time), and the `expires_at` a host is told is the token's own, never later. If GitHub is unreachable the operation is refused as retryable; a refused key, an installation that does not cover the repository or a suspended App is refused with a reason that names the recipe's field to check. Rate limits are the App's installation's (5,000 requests an hour at least); a mint is one request for each token, not for each call.
+
+**Keep a save from running CI.** A save is pushed, unreviewed, to an ordinary branch, `arbor/save/<session>/<name>` (see "Where saves go"). A repository whose CI runs on every push would run an agent's unreviewed code from it, with the repository's CI secrets. Exclude the save refs from the push triggers (GitHub Actions: `on: push: branches-ignore: ['arbor/save/**']`, and the same for the pull request's `branches` if you open them from it), and **leave the App's Workflows permission off**: a credential without it cannot create or change a file under `.github/workflows`, so an agent cannot edit the exclusion away (the node also never saves a protected path such as `.github/workflows`).
+
 ### 8. The app and the environment's settings
 
 ```
@@ -305,6 +331,8 @@ A host here keeps no disk, so the node saves the workspace before it ends the ho
 - **A rebuild restores from the save ref.** A host built again begins its tree from the save ref where the remote has it, else from the branch, else from the repository's ref, and the agent is told once which: for a save, "its tree is the save <ref> as it was saved at <commit> (<time>); a save is not reviewed work and is not the branch".
 - **A name that is already taken.** A new workspace whose save ref (or branch) already exists on the remote is refused rather than opened over it; open it under another name.
 - **When you are done**, delete the save ref in the repository along with any branch you do not need. The node does not delete either.
+
+A save ref is an ordinary branch and is pushed without approval: exclude `arbor/save/**` from your CI's push triggers, and leave the Workflows permission off the credential (see "Instead of a stored token: a GitHub App" above).
 
 ## What is not built yet
 

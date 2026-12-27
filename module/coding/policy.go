@@ -64,7 +64,7 @@ func PolicyOf(w Workspace) Policy {
 // credential, the paths, the checks, the sandbox, the environment, the
 // network, the shell's limits and the approval rules.
 func (p Policy) Engine() engine.Policy {
-	return engine.Policy{Push: p.Repo.Push, Auth: p.Repo.Auth, DenyRead: p.DenyRead, Check: p.Check, Sandbox: p.Sandbox, Env: p.Env,
+	return engine.Policy{Push: p.Repo.Push, Auth: p.Repo.AuthRef(), DenyRead: p.DenyRead, Check: p.Check, Sandbox: p.Sandbox, Env: p.Env,
 		Allow: p.Allow, Shell: p.Shell, Approve: p.Approve}
 }
 

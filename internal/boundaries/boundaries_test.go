@@ -57,6 +57,11 @@ var allowed = map[string][]string{
 	// the AWS kind (aws_web_identity): domain and the cache it plugs into, and the
 	// AWS SDK; TestSTSClientStaysApart holds the STS client to it
 	"credentials/awsfed": {"domain", "credentials"},
+	// the GitHub App kind (docs/2026-12-15-design-remote-workspaces.md §6): domain and the cache it
+	// plugs into; its assertion is signed with golang-jwt (the node's own tokens'), not JOSE; its
+	// in-process GitHub imports nothing of ours
+	"credentials/githubapp":               {"domain", "credentials"},
+	"credentials/githubapp/githubapptest": {},
 	// use cases span the kernel, the catalog (session creation reads it; the
 	// operator's catalog routes) and the directory (the identity routes);
 	// the views read the nodes' metric samples in telemetry's format; the

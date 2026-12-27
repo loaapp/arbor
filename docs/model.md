@@ -3557,7 +3557,7 @@ environment's records of how a provider authorizes a connection, beside the prov
 (`oauth2`: `authorize_url`, `token_url`, `revoke_url?`, `client_id`, `client_secret` by
 reference only, `scopes` it offers, `pkce` (absent: true), `token_auth` `basic` (the default)
 or `post`, `authorize_params`; `mcp`: the server's `url` and the `client` its registration
-found), `shipped`, `note`, `updated_at`, `updated_by`. A node loads the shipped templates
+found; `github_app`: `app_id`, `installation_id`, `private_key` by reference only and an optional `api_url`, an App the node signs in as to mint installation tokens for `coding.repo.<alias>.connection`, no flow), `shipped`, `note`, `updated_at`, `updated_by`. A node loads the shipped templates
 (`github`, `google`, `microsoft`, `atlassian`, `atlassian-mcp`) at boot where the name has no
 recipe; an `oauth2` template is `complete: false` until an admin gives it the client
 registered at the provider. `admin:read` reads (`GET /v1/admin/recipes`, `/recipes/{name}`),

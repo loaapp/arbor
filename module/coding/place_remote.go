@@ -130,7 +130,7 @@ func (p remotePlace) Operate(ctx context.Context, w Workspace, call engine.Call,
 		}
 	}
 	if cred != nil {
-		req.Credential = remote.NewCredential(w.Remote, cred.token, p.m.d.Clock.Now().Add(credentialLife))
+		req.Credential = remote.NewCredential(w.Remote, cred.token, p.m.credentialEnd(cred.expires))
 	}
 	// the one place a byte leaves for a host: a changing call is on record as sent here, and only here
 	end := func(error) {}
@@ -376,14 +376,14 @@ func (m *Module) closeDaemons() {
 // repository carries none (the daemon then asks for one).
 func (m *Module) pushCredential(ctx context.Context, w Workspace) (*GitCredential, error) {
 	p := PolicyOf(w)
-	if strings.TrimSpace(p.Repo.Auth) == "" {
+	if !p.Repo.HasAuth() {
 		return nil, nil
 	}
-	c, err := m.credential(ctx, w, p)
+	c, err := m.credential(ctx, w, p, domain.GitWrite)
 	if err != nil {
 		return nil, err
 	}
-	return &GitCredential{token: c.Secret}, nil
+	return &GitCredential{token: c.Secret, expires: c.Expires}, nil
 }
 
 // endHost ends w's host. The row's host is swapped first (on a version read

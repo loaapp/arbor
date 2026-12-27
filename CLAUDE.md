@@ -325,6 +325,12 @@ credentials/          the credential sources (docs/2026-12-20-design-credential-
                       aws_web_identity (credentials/awsfed: sts:GetWebIdentityToken on the node's own AWS identity,
                       the only importer of service/sts, TestSTSClientStaysApart). A token is never logged, stored or
                       put in an error; the root wires it (credential_sources.go)
+credentials/githubapp/ the github_app connection recipe's minter (docs/2026-12-15-design-remote-workspaces.md §6): installation
+                      tokens narrowed to one repository and to contents read or write, the App's assertion signed RS256 with
+                      golang-jwt and its private key read from the secret plane at each mint and kept nowhere; one
+                      credentials.Source for each (recipe, app, partition, repository, permission); the coding module asks it
+                      through domain.GitTokens (Deps.GitTokens; coding.repo.<alias>.connection) and tells a host the token's own
+                      expiry; githubapp/githubapptest is GitHub's token endpoint in process. Imports domain and credentials
 store/memory/         in-memory implementations of every kernel abstraction
 store/postgres/       CoordinationStore implementation (stored procs, LISTEN/NOTIFY)
 store/postgres/plans/ the Postgres store's plan tests that need none of its test-only exports: tests only (build tag

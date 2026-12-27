@@ -163,7 +163,7 @@ func (m *Module) saveHost(ctx context.Context, w Workspace, reason string) (*hos
 	if p.Repo.PushOf() != PushBranch {
 		return not("this workspace may not push its own branch (its repository's push is none), so its work is not saved")
 	}
-	if strings.TrimSpace(p.Repo.Auth) == "" {
+	if !p.Repo.HasAuth() {
 		return not("the workspace's repository has no credential the node can give its host, so nothing can save or push its work")
 	}
 	// what keeps the node from asking is a save that failed, not one that
@@ -184,14 +184,14 @@ func (m *Module) saveHost(ctx context.Context, w Workspace, reason string) (*hos
 	if err != nil {
 		return nil, saveRefusal(err)
 	}
-	c, err := m.credential(ctx, w, p)
+	c, err := m.credential(ctx, w, p, domain.GitWrite)
 	if err != nil {
 		return nil, saveRefusal(err)
 	}
 	step, cancel := context.WithTimeout(ctx, saveTimeout)
 	defer cancel()
 	res, err := ctl.Save(step, control.SaveRequest{Reason: saveReason(reason),
-		Credential: &control.Credential{Remote: w.Remote, Token: c.Secret, Operations: []string{control.OpPush}, ExpiresAt: m.d.Clock.Now().Add(credentialLife)}})
+		Credential: &control.Credential{Remote: w.Remote, Token: c.Secret, Operations: []string{control.OpPush}, ExpiresAt: m.credentialEnd(c.Expires)}})
 	if err != nil {
 		// a daemon that holds no workspace is a machine made again, wherever it is met
 		_ = m.emptiedHost(ctx, w, err, false)

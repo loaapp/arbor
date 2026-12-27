@@ -55,11 +55,12 @@ reference, shown as written. Prints the route's body as JSON, with or without --
 		RunE: func(cmd *cobra.Command, args []string) error { return print(cmd, "GET", path(args[0])) },
 	}
 	var kind, authorizeURL, tokenURL, revokeURL, clientID, clientSecret, tokenAuth, serverURL, note string
+	var appID, installationID, privateKey, apiURL string
 	var scopes, params []string
 	var pkce bool
 	put := &cobra.Command{
-		Use: "set <name> [--kind oauth2|mcp] [--authorize-url <url>] [--token-url <url>] [--revoke-url <url>] [--client-id <id>] " +
-			"[--client-secret <reference>] [--scope <scope>]... [--pkce=false] [--token-auth basic|post] [--param 'name=value'] [--url <mcp server>] [--note <text>]",
+		Use: "set <name> [--kind oauth2|mcp|github_app] [--authorize-url <url>] [--token-url <url>] [--revoke-url <url>] [--client-id <id>] " +
+			"[--client-secret <reference>] [--scope <scope>]... [--pkce=false] [--token-auth basic|post] [--param 'name=value'] [--url <mcp server>]\n\t\t\t[--app-id <id>] [--installation-id <id>] [--private-key <reference>] [--api-url <url>] [--note <text>]",
 		Short: "Create a recipe, or change the fields given (a shipped template is completed with --client-id and --client-secret)",
 		Long: "Create a recipe, or change the fields given and keep the rest. A shipped oauth2 template needs the client\n" +
 			"you registered at the provider: its id and its secret, by reference (secret:<name> to a record of the\n" +
@@ -68,9 +69,18 @@ reference, shown as written. Prints the route's body as JSON, with or without --
 			"--scope replaces the list of scopes the provider offers. Prints the route's body as JSON, with or without --json.\n\n" +
 			"  arbor admin secret set env/github_client --from-env GITHUB_CLIENT_SECRET\n" +
 			"  arbor admin recipe set github --client-id Iv1.abc --client-secret secret:github_client\n" +
-			"  arbor admin recipe set jira-mcp --kind mcp --url https://mcp.example/v1/mcp",
+			"  arbor admin recipe set jira-mcp --kind mcp --url https://mcp.example/v1/mcp\n\n" +
+			"A github_app recipe is a GitHub App the node signs in as to mint installation tokens narrowed to one\n" +
+			"repository (coding.repo.<alias>.connection names it): no person authorizes it. The private key is a\n" +
+			"reference to a secret holding its PEM, and never leaves the node.\n\n" +
+			"  arbor admin secret set env/ghapp_key --from-file app.private-key.pem\n" +
+			"  arbor admin recipe set ghapp --kind github_app --app-id 12345 --installation-id 678 --private-key secret:ghapp_key",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("private-key") && privateKey != "" && !domain.IsSecretRef(privateKey) {
+				return domain.Invalid("--private-key is a reference, never the key itself",
+					domain.FieldDetail("private_key", "reference", "put the key with `arbor admin secret set env/<name>` and pass secret:<name>"))
+			}
 			if cmd.Flags().Changed("client-secret") && clientSecret != "" && !domain.IsSecretRef(clientSecret) {
 				return domain.Invalid("--client-secret is a reference, never the secret itself",
 					domain.FieldDetail("client_secret", "reference", "put the secret with `arbor admin secret set env/<name>` and pass secret:<name>"))
@@ -104,6 +114,10 @@ reference, shown as written. Prints the route's body as JSON, with or without --
 			set("client-secret", "client_secret", clientSecret)
 			set("token-auth", "token_auth", tokenAuth)
 			set("url", "url", serverURL)
+			set("app-id", "app_id", appID)
+			set("installation-id", "installation_id", installationID)
+			set("private-key", "private_key", privateKey)
+			set("api-url", "api_url", apiURL)
 			set("note", "note", note)
 			if cmd.Flags().Changed("scope") {
 				body["scopes"] = scopes
@@ -137,7 +151,7 @@ reference, shown as written. Prints the route's body as JSON, with or without --
 			return printJSON(out)
 		},
 	}
-	put.Flags().StringVar(&kind, "kind", "", "oauth2 (a client registered at the provider) or mcp (a remote MCP server's URL)")
+	put.Flags().StringVar(&kind, "kind", "", "oauth2 (a client registered at the provider), mcp (a remote MCP server's URL) or github_app (a GitHub App minting installation tokens)")
 	put.Flags().StringVar(&authorizeURL, "authorize-url", "", "oauth2: where a person authorizes")
 	put.Flags().StringVar(&tokenURL, "token-url", "", "oauth2: where a code is exchanged and a token refreshed")
 	put.Flags().StringVar(&revokeURL, "revoke-url", "", "oauth2: where a token is revoked (RFC 7009); empty: a revoke deletes the record only")
@@ -148,6 +162,10 @@ reference, shown as written. Prints the route's body as JSON, with or without --
 	put.Flags().StringVar(&tokenAuth, "token-auth", "", "how the client authenticates at the token endpoint: basic or post")
 	put.Flags().StringArrayVar(&params, "param", nil, "a further authorize parameter, name=value (repeatable; name= removes it)")
 	put.Flags().StringVar(&serverURL, "url", "", "mcp: the MCP server's URL")
+	put.Flags().StringVar(&appID, "app-id", "", "github_app: the GitHub App's id (or client id)")
+	put.Flags().StringVar(&installationID, "installation-id", "", "github_app: the installation the tokens are minted for")
+	put.Flags().StringVar(&privateKey, "private-key", "", "github_app: the App's private key (PEM), by reference (secret:<name>, ${NAME}); a literal is refused")
+	put.Flags().StringVar(&apiURL, "api-url", "", "github_app: the REST API (default https://api.github.com; GitHub Enterprise Server's own)")
 	put.Flags().StringVar(&note, "note", "", "a note for admins")
 	var rmJSON bool
 	rm := &cobra.Command{

@@ -148,8 +148,35 @@ type Repo struct {
 	URL  string `json:"url,omitempty" arbor:"host"`
 	Ref  string `json:"ref,omitempty" arbor:""`
 	Auth string `json:"auth,omitempty" arbor:"secret"`
+	// Connection names a connection recipe of the github_app kind
+	// (arbor admin recipe set <name> --kind github_app …) in place of Auth:
+	// each git call that needs a credential gets an installation token
+	// narrowed to this repository and to the operation (contents read to
+	// clone and fetch, contents write to push and save), minted on the node
+	// with the App's private key, which never leaves it. Not with Auth.
+	Connection string `json:"connection,omitempty" arbor:""`
 	// Push is branch (the session's branch only, the default) or none.
 	Push string `json:"push,omitempty" arbor:""`
+}
+
+// HasAuth is whether the alias carries a credential: a secret reference or a
+// connection.
+func (r Repo) HasAuth() bool {
+	return strings.TrimSpace(r.Auth) != "" || strings.TrimSpace(r.Connection) != ""
+}
+
+// ConnectionAuthPrefix is how the engine is told the repository's credential
+// is a connection: Policy.Engine hands it "connection:<name>" as its auth
+// reference, which the module's resolver answers with a minted token.
+const ConnectionAuthPrefix = "connection:"
+
+// AuthRef is the alias's credential as the engine's reference: the secret
+// reference, or "connection:<name>".
+func (r Repo) AuthRef() string {
+	if c := strings.TrimSpace(r.Connection); c != "" {
+		return ConnectionAuthPrefix + c
+	}
+	return strings.TrimSpace(r.Auth)
 }
 
 // PushOf is the alias's push rule: branch unless it says none.
@@ -250,9 +277,19 @@ func (c *Config) SettingsDetails() []domain.Detail {
 		if r.Push != "" && r.Push != PushBranch && r.Push != PushNone {
 			out = append(out, domain.FieldDetail(f+".push", "enum", "push is branch or none"))
 		}
-		if c.Sandbox == SandboxNone && strings.TrimSpace(r.Auth) != "" {
-			out = append(out, domain.FieldDetail(f+".auth", "unconfined", UnconfinedReason))
-			credentialed = append(credentialed, "coding.repo."+alias+".auth")
+		if strings.TrimSpace(r.Auth) != "" && strings.TrimSpace(r.Connection) != "" {
+			out = append(out, domain.FieldDetail(f+".connection", "conflict", "a repository has an auth or a connection, not both"))
+		}
+		if cn := strings.TrimSpace(r.Connection); cn != "" && !domain.ValidRecipeName(cn) {
+			out = append(out, domain.FieldDetail(f+".connection", "format.name", "a connection is a github_app recipe's name"))
+		}
+		if c.Sandbox == SandboxNone && r.HasAuth() {
+			key := "auth"
+			if strings.TrimSpace(r.Connection) != "" {
+				key = "connection"
+			}
+			out = append(out, domain.FieldDetail(f+"."+key, "unconfined", UnconfinedReason))
+			credentialed = append(credentialed, "coding.repo."+alias+"."+key)
 		}
 	}
 	if len(credentialed) > 0 {
@@ -398,6 +435,7 @@ func configDocs() map[string]module.Doc {
 		"coding.repo.*.url":                {Description: "the repository's URL (https://, ssh, or a path on the node), at most 512 characters", Example: "https://github.com/acme/app.git"},
 		"coding.repo.*.ref":                {Description: "the ref a workspace opens at; absent: the remote's default branch", Example: "main"},
 		"coding.repo.*.auth":               {Description: "the credential the node's git uses to fetch and push, always a reference (a literal is refused, so nothing secret is stored): \"secret:<ref>\" to a token (\"user:token\", or a bare token) or a deploy key; resolved at the git call, never in the clone, the sandbox or a recorded call; absent: none", Example: "secret:github-token"},
+		"coding.repo.*.connection":         {Description: "the name of a connection recipe of the github_app kind (arbor admin recipe set <name> --kind github_app --app-id … --installation-id … --private-key secret:<name>), in place of auth: each git call that needs a credential gets a GitHub App installation token minted on the node, narrowed to this one repository and to the operation (contents read to clone and fetch, contents write to push and save), cached and refreshed before it ends, and a remote workspace's host is told the token's own expiry; the App's private key never leaves the node. Not with auth. Leave the App's Workflows permission off", Example: "github-app"},
 		"coding.repo.*.push":               {Enum: []string{PushBranch, PushNone}, Default: PushBranch, Description: "what ws_push may do: branch pushes the workspace's own branch (a person approves each push); none refuses every push"},
 		"coding.workspace":                 {Description: "the dev node's exception"},
 		"coding.workspace.provisioner":     {Enum: []string{BackendLocal, "docker", "agentcore"}, Default: BackendLocal, Description: "where this environment's workspaces live: local, the node's own engines and disk (the default); docker, a container of the Docker on the machine the node runs on, made from the Workspace image the node's --coding-docker-image names, one workspace to a container and its disk a volume kept while the workspace is kept; agentcore, a session of an Amazon Bedrock AgentCore runtime the operator made (the node's --coding-agentcore-runtime), which keeps no disk: the workspace is saved before its host ends and built again from its branch. The environment's choice alone: a session, an actor and the bundle cannot set it, and a node that was not given the backend refuses the open (unavailable.workspace_remote), never opens it local. A workspace on a host refuses a policy it cannot honour: coding.paths.deny_read, coding.check, a coding.sandbox other than auto and coding.browser on (conflict.coding_remote_policy); coding.env is carried to each shell command, and the host's image must take it (shell.caller_env). Read when a workspace opens, which keeps it for its life"},

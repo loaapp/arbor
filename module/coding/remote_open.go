@@ -243,13 +243,13 @@ func (m *Module) setupSpec(ctx context.Context, w Workspace) (control.SetupSpec,
 	if p.Shell != nil && p.Shell.MaxTimeout > 0 {
 		spec.Limits = &control.Limits{Shell: &control.ShellLimits{MaxTimeout: time.Duration(p.Shell.MaxTimeout).String()}}
 	}
-	if strings.TrimSpace(p.Repo.Auth) != "" {
-		c, err := m.credential(ctx, w, p)
+	if p.Repo.HasAuth() {
+		c, err := m.credential(ctx, w, p, domain.GitRead)
 		if err != nil {
 			return control.SetupSpec{}, err
 		}
 		spec.Credential = &control.Credential{Remote: w.Remote, Token: c.Secret, Operations: []string{control.OpFetch},
-			ExpiresAt: m.d.Clock.Now().Add(credentialLife)}
+			ExpiresAt: m.credentialEnd(c.Expires)}
 	}
 	return spec, nil
 }
