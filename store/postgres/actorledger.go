@@ -24,11 +24,22 @@ func actorLedgerQuery(sessionID, agentID string, from int64, limit int, backward
 // ActorLedger implements domain.CoordinationStore.
 func (s *CoordinationStore) ActorLedger(ctx context.Context, sessionID, agentID string, from int64, limit int, backward bool) ([]domain.ActorEntry, error) {
 	q, args := actorLedgerQuery(sessionID, agentID, from, limit, backward)
+	owner, err := sessionOwner(ctx, s.pool, sessionID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, mapErr(ctx, err)
 	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (domain.ActorEntry, error) { return scanActorEntry(r, agentID) })
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (domain.ActorEntry, error) {
+		e, err := scanActorEntry(r, agentID)
+		e.Content = owner
+		if e.Recorded != nil {
+			e.Recorded.SessionID, e.Recorded.Content = sessionID, owner
+		}
+		return e, err
+	})
 	if err != nil {
 		return nil, mapErr(ctx, err)
 	}

@@ -16,7 +16,7 @@ import (
 
 // OwedLifecycleCalls implements domain.Sessions through owed_lifecycle_calls.
 func (s *CoordinationStore) OwedLifecycleCalls(ctx context.Context, sessionID string, limit int) ([]domain.LifecycleCall, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, session_id, app, partition, revision, module_name, call_name, from_session, at_pos, actors, as_of, successor, export::text, attempted_at
+	rows, err := s.pool.Query(ctx, `SELECT id, session_id, app, partition, revision, module_name, call_name, from_session, at_pos, actors, as_of, successor, export::text, attempted_at, content_scope
 		FROM owed_lifecycle_calls($1, $2)`, sessionID, limit)
 	if err != nil {
 		return nil, mapErr(ctx, err)
@@ -25,10 +25,12 @@ func (s *CoordinationStore) OwedLifecycleCalls(ctx context.Context, sessionID st
 		var c domain.LifecycleCall
 		var actors, successor []byte
 		var export *string
+		var scope string
 		var asOf, attempted *time.Time
-		if err := r.Scan(&c.ID, &c.Session, &c.App, &c.Partition, &c.Revision, &c.Module, &c.Call, &c.From, &c.At, &actors, &asOf, &successor, &export, &attempted); err != nil {
+		if err := r.Scan(&c.ID, &c.Session, &c.App, &c.Partition, &c.Revision, &c.Module, &c.Call, &c.From, &c.At, &actors, &asOf, &successor, &export, &attempted, &scope); err != nil {
 			return c, err
 		}
+		c.Content = ownerOfKey(scope)
 		if attempted != nil {
 			at := attempted.UTC()
 			c.AttemptedAt = &at
