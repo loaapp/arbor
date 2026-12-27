@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -147,16 +148,33 @@ func (s *ArtifactStore) Put(ctx context.Context, sessionID, mime string, data []
 	if err := domain.ValidateArtifactPut(sessionID, mime, data); err != nil {
 		return domain.Artifact{}, err
 	}
+	return s.put1(ctx, domain.Artifact{Ref: domain.ArtifactRef(data), SessionID: sessionID, Mime: mime, Bytes: int64(len(data)), CreatedBy: createdBy, CreatedAt: now}, data)
+}
+
+// PutNamed is domain.ArtifactStore.PutNamed.
+func (s *ArtifactStore) PutNamed(ctx context.Context, a domain.Artifact, data []byte) (domain.Artifact, error) {
+	if err := domain.ValidateArtifactNamed(a, data); err != nil {
+		return domain.Artifact{}, err
+	}
+	if a.Bytes == 0 {
+		a.Bytes = int64(len(data))
+	}
+	if err := safe(a.Ref); err != nil {
+		return domain.Artifact{}, err
+	}
+	return s.put1(ctx, a, data)
+}
+
+func (s *ArtifactStore) put1(ctx context.Context, a domain.Artifact, data []byte) (domain.Artifact, error) {
+	sessionID, ref, mime := a.SessionID, a.Ref, a.Mime
 	if err := safe(sessionID); err != nil {
 		return domain.Artifact{}, err
 	}
-	ref := domain.ArtifactRef(data)
 	if a, err := s.readMeta(ctx, sessionID, ref); err == nil {
 		return a, nil
 	} else if !domain.HasCode(err, "not_found") {
 		return domain.Artifact{}, err
 	}
-	a := domain.Artifact{Ref: ref, SessionID: sessionID, Mime: mime, Bytes: int64(len(data)), CreatedBy: createdBy, CreatedAt: now}
 	dataKey, _ := s.keys(sessionID, ref)
 	if err := s.put(ctx, dataKey, mime, data); err != nil {
 		return domain.Artifact{}, err
@@ -165,6 +183,59 @@ func (s *ArtifactStore) Put(ctx context.Context, sessionID, mime string, data []
 		return domain.Artifact{}, err
 	}
 	return a, nil
+}
+
+// GetRange is domain.ArtifactStore.GetRange: a ranged GET of the object
+// (HTTP Range), whose Content-Range says the whole length.
+func (s *ArtifactStore) GetRange(ctx context.Context, sessionID, ref string, off, n int64) (domain.ArtifactRange, error) {
+	if err := domain.ValidateArtifactRange(off, n); err != nil {
+		return domain.ArtifactRange{}, err
+	}
+	if err := errors.Join(safe(sessionID), safe(ref)); err != nil {
+		return domain.ArtifactRange{}, domain.NotFound("artifact", sessionID+"/"+ref)
+	}
+	a, err := s.readMeta(ctx, sessionID, ref)
+	if err != nil {
+		return domain.ArtifactRange{}, err
+	}
+	dataKey, _ := s.keys(sessionID, ref)
+	if n == 0 {
+		h, err := s.client.HeadObject(ctx, &awss3.HeadObjectInput{Bucket: &s.bucket, Key: &dataKey})
+		if err != nil {
+			return domain.ArtifactRange{}, domain.Unavailable("read artifact", err)
+		}
+		return domain.ArtifactRange{Artifact: a, Total: aws.ToInt64(h.ContentLength)}, nil
+	}
+	out, err := s.client.GetObject(ctx, &awss3.GetObjectInput{
+		Bucket: &s.bucket, Key: &dataKey,
+		Range: aws.String("bytes=" + strconv.FormatInt(off, 10) + "-" + strconv.FormatInt(off+n-1, 10)),
+	})
+	if err != nil {
+		var ae smithy.APIError
+		if errors.As(err, &ae) && ae.ErrorCode() == "InvalidRange" {
+			// at or past the end: the whole length is the record's
+			h, herr := s.client.HeadObject(ctx, &awss3.HeadObjectInput{Bucket: &s.bucket, Key: &dataKey})
+			if herr != nil {
+				return domain.ArtifactRange{}, domain.Unavailable("read artifact", herr)
+			}
+			return domain.ArtifactRange{Artifact: a, Total: aws.ToInt64(h.ContentLength)}, nil
+		}
+		return domain.ArtifactRange{}, domain.Unavailable("read artifact", err)
+	}
+	defer out.Body.Close()
+	b, err := io.ReadAll(out.Body)
+	if err != nil {
+		return domain.ArtifactRange{}, domain.Unavailable("read artifact", err)
+	}
+	total := off + int64(len(b))
+	if cr := aws.ToString(out.ContentRange); cr != "" {
+		if i := strings.LastIndex(cr, "/"); i >= 0 {
+			if t, perr := strconv.ParseInt(cr[i+1:], 10, 64); perr == nil {
+				total = t
+			}
+		}
+	}
+	return domain.ArtifactRange{Artifact: a, Data: b, Total: total}, nil
 }
 
 func (s *ArtifactStore) Get(ctx context.Context, sessionID, ref string) (domain.Artifact, []byte, error) {

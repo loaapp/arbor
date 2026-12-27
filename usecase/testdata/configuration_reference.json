@@ -3441,6 +3441,45 @@
               "home": "environment"
             }
           ]
+        },
+        {
+          "key": "uploads",
+          "title": "Uploads",
+          "sentence": "Whose key seals an uploaded file on a node that seals its content: the partition's, like the session's other content, or the uploader's own.",
+          "fields": [
+            {
+              "path": "uploads",
+              "type": "object",
+              "required": false,
+              "description": "how the app keeps what its participants upload (a node that seals its content: content encryption)",
+              "example": "",
+              "default": "",
+              "secret": false,
+              "scopes": [
+                "app"
+              ],
+              "live": false,
+              "home": "any"
+            },
+            {
+              "path": "uploads.seal_under",
+              "type": "enum",
+              "required": false,
+              "description": "whose key seals an uploaded file: partition (the default) seals it under the partition's key like the session's other content, so the session's agents and forks read it and a participant's erase deletes it; participant seals it under the uploader's own key, so erasing the participant destroys the key and the file is gone wherever it was copied, backups included (a read then answers file removed). Text derived from the file stays sealed under the partition's key; a node that seals nothing ignores the key",
+              "example": "participant",
+              "default": "partition",
+              "secret": false,
+              "scopes": [
+                "app"
+              ],
+              "live": false,
+              "home": "any",
+              "enum": [
+                "partition",
+                "participant"
+              ]
+            }
+          ]
         }
       ]
     },

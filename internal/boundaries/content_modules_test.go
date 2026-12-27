@@ -206,8 +206,10 @@ var moduleContentClasses = map[string]map[string]string{
 	},
 	"artifactstore": {
 		"Put":            "in",
+		"PutNamed":       "in",
 		"SetDescription": "in",
 		"Get":            "out",
+		"GetRange":       "out",
 		"List":           "out",  // the listing carries the description, which is content (A.6)
 		"Stat":           "out",  // carries the description, which is content (A.6)
 		"Copy":           "both", // server-side copy of a blob; counted as content so a sealed store can re-key

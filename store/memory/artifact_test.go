@@ -41,3 +41,7 @@ func TestArtifactStore_FailNextCopy(t *testing.T) {
 	assert.True(t, domain.HasCode(err, "not_found"))
 	assert.NoError(t, s.Copy(context.Background(), "o", "f", a.Ref), "one shot")
 }
+
+func TestArtifactStore_NamedBytesAsStated(t *testing.T) {
+	artifacttest.ExtraPutNamed(t, memory.NewArtifactStore())
+}

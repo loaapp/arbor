@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"time"
 )
 
@@ -58,6 +59,92 @@ type ArtifactStore interface {
 	Copy(ctx context.Context, fromSessionID, toSessionID, ref string) error
 	// DeleteSession removes every artifact of a session and returns how many.
 	DeleteSession(ctx context.Context, sessionID string) (int, error)
+	// PutNamed stores data as the artifact a describes, under the ref a
+	// names: the caller computed the ref, which the store cannot (the
+	// sealing decorator stores a blob's sealed bytes under its plaintext's
+	// ref, and a.Bytes is the plaintext's length). The record is a's
+	// (home, ref, mime, bytes, description, creator, time); a.Bytes of 0
+	// is len(data). Idempotent as Put is: a ref the home holds returns the
+	// existing artifact unchanged, and the data is not compared. The
+	// record is written last. Put is PutNamed with ArtifactRef(data).
+	PutNamed(ctx context.Context, a Artifact, data []byte) (Artifact, error)
+	// GetRange reads n bytes of an artifact's bytes from off (a ranged
+	// read, so a converter or the chunked cipher need not buffer a
+	// 15 MiB file): fewer where the artifact ends first, none at or past
+	// its end (no error). A negative off or n is req.invalid.params, a
+	// missing artifact not_found.artifact. Total is the artifact's whole
+	// length in the store.
+	GetRange(ctx context.Context, sessionID, ref string, off, n int64) (ArtifactRange, error)
+}
+
+// ArtifactRange is a ranged read: the record, the bytes of the range and
+// the whole artifact's length.
+type ArtifactRange struct {
+	Artifact Artifact
+	Data     []byte
+	Total    int64
+}
+
+// ArtifactSealer is an ArtifactStore that seals what it holds, and so can
+// be told the scope to seal one blob under: an upload under its uploader's
+// participant key (the app's uploads.seal_under setting, D6 of
+// docs/2026-12-26-design-content-encryption.md). A store that is not one
+// seals nothing and has no scope to state.
+type ArtifactSealer interface {
+	ArtifactStore
+	// PutUnder is Put sealed under scope, which must be the home's own or
+	// a participant scope of the home's app; otherwise it is refused
+	// (internal.content_scope).
+	PutUnder(ctx context.Context, scope ScopeKey, sessionID, mime string, data []byte, createdBy string, now time.Time) (Artifact, error)
+}
+
+// ValidateArtifactNamed is the semantic validation of a PutNamed, shared by
+// every implementation.
+func ValidateArtifactNamed(a Artifact, data []byte) error {
+	var details []Detail
+	if err := ValidateArtifactPut(a.SessionID, a.Mime, data); err != nil {
+		if de := As(err); de != nil {
+			details = append(details, de.Details...)
+		}
+	}
+	if !strings.HasPrefix(a.Ref, "art_") || len(a.Ref) == 4 {
+		details = append(details, FieldDetail("ref", "format", "a ref is art_ and a digest"))
+	}
+	if a.Bytes < 0 {
+		details = append(details, FieldDetail("bytes", "range", "a length is not negative"))
+	}
+	if len(details) > 0 {
+		return Invalid("invalid artifact", details...)
+	}
+	return nil
+}
+
+// ValidateArtifactRange is the semantic validation of a GetRange's bounds.
+func ValidateArtifactRange(off, n int64) error {
+	var details []Detail
+	if off < 0 {
+		details = append(details, FieldDetail("off", "range", "an offset is not negative"))
+	}
+	if n < 0 {
+		details = append(details, FieldDetail("n", "range", "a length is not negative"))
+	}
+	if len(details) > 0 {
+		return Invalid("invalid artifact range", details...)
+	}
+	return nil
+}
+
+// SliceRange is the bytes of data from off, at most n: what a store whose
+// object is in hand answers a GetRange with (none at or past the end).
+func SliceRange(data []byte, off, n int64) []byte {
+	if off >= int64(len(data)) {
+		return nil
+	}
+	end := off + n
+	if end > int64(len(data)) || end < off {
+		end = int64(len(data))
+	}
+	return append([]byte(nil), data[off:end]...)
 }
 
 // ValidateArtifactCopy is the semantic validation of a Copy's homes, shared

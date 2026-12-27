@@ -50,3 +50,9 @@ func TestArtifactStore_RejectsTraversal(t *testing.T) {
 	_, _, err = s.Get(t.Context(), "s1", "../../etc/passwd")
 	require.True(t, domain.HasCode(err, "not_found.artifact"))
 }
+
+func TestArtifactStore_NamedBytesAsStated(t *testing.T) {
+	s, err := localfs.NewArtifactStore(t.TempDir(), memory.NewIDGen("tmp"))
+	require.NoError(t, err)
+	artifacttest.ExtraPutNamed(t, s)
+}

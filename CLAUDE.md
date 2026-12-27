@@ -317,6 +317,28 @@ content/kernel/       the content codec over the kernel's store (docs/2026-12-26
                       (TestEveryRowFieldIsClassed, TestEveryStoreMethodIsClassedForContent, with content_modules_test.go for the
                       modules' stores). domain/coordtest.Stating wraps a store so a suite's writes state their scope, as the
                       callers do, under the sealing codec
+content/artifact/     the content codec over the blob store (docs/2026-12-26-design-content-encryption.md §11, wave C5):
+                      Seal(inner, cipher, scopes) is a domain.ArtifactStore (and a domain.ArtifactSealer) that seals every blob
+                      with the chunked AEAD (SealStream: 1 MiB segments, class artifact.blob and the ref as associated data)
+                      and stores it through PutNamed under the plaintext's ref (record Bytes = the plaintext's length; mime and
+                      creator clear; the description sealed in place, class artifact.description/<ref>, under the home's
+                      scope). A read opens it; GetRange (on the ArtifactStore since C5: a ranged read, ArtifactRange{Artifact,
+                      Data, Total}) reads and decrypts only the segments a range spans. A blob that is not a sealed stream is
+                      internal.content_unsealed, never returned as it is (fail closed); a home in none of the placements below is
+                      internal.content_home. HomeScopes(sessions) places a home on a scope: a session id on
+                      domain.ContentScope of its row (read at each call, never cached), artifacts~<app>~p~<partition> on the
+                      partition, artifacts~<app>~app, quality~<app>~prefixes and coding~<app>~outputs on the app, and
+                      catalog~<app>~packages (code) on none: stored as it is (TestEveryModuleHomeHasAPlacement pins the
+                      module functions to the parser). Copy inside one scope is the store's own copy (the sealed bytes, no
+                      bytes through the node); across scopes it reads, opens, seals under the destination's scope and writes;
+                      sealed to clear or the reverse is refused (conflict.content_scope). An upload may be sealed under its
+                      uploader's participant scope (PutUnder, which usecase.Blobs.Put calls when the app's uploads.seal_under,
+                      domain.UploadSettings, is participant): the stream names its scope, a read tries the home's scope then the
+                      creator's participant scope in the home's app, and a participant whose key was destroyed answers
+                      not_found.cipher_key (the attachment read's "file removed"). Until C6 names a ref by a keyed digest the
+                      ref is the SHA-256 of the plaintext, so one plaintext in one home has one seal (the same bytes under
+                      another key are conflict.content_scope). The root wraps the node's store beside the kernel's (app.go).
+                      Imports domain only
 tokens/               the token source, the node's own credential at the outside issuer (docs/2026-11-11-design-identity.md §9):
                       tokens.Source, the domain.TokenSource (a token by audience, app and scope: an ES256 client
                       assertion signed through go-jose with the fleet's active key, read at each assertion; a
@@ -370,7 +392,7 @@ store/redis/          EphemeralStore implementation (targets MemoryDB in prod: c
                       a write of several commands is one Lua call, never a MULTI/EXEC transaction
                       (`TestNoTransactionalPipelineInTheStore`: a refused MULTI leaves go-redis's connection with
                       replies unread); the node reaches it through redis_spec.go (a host:port, or a redis:// or rediss:// URL with a user, a CA file and a ${NAME} password reference, never a literal password: docs/model.md "The node's connection to Redis")
-store/localfs/        ArtifactStore on a local directory (S3 stand-in)
+store/localfs/        ArtifactStore on a local directory (S3 stand-in); PutNamed and GetRange (a ranged read) beside Put and Get
 archive/              the archive file of a closed session (docs/2026-10-04-design-archive.md §2): gzip JSON Lines with a versioned
                       header, a streaming writer and reader over domain's rows; imports domain only
 httpapi/              REST + SSE; exports the edge's envelope and stream (WriteError, StatusOf, WriteJSON, DecodeJSON,

@@ -58,23 +58,40 @@ func (s *ArtifactStore) paths(sessionID, ref string) (data, meta string) {
 	return filepath.Join(d, ref), filepath.Join(d, ref+".json")
 }
 
-func (s *ArtifactStore) Put(_ context.Context, sessionID, mime string, data []byte, createdBy string, now time.Time) (domain.Artifact, error) {
+func (s *ArtifactStore) Put(ctx context.Context, sessionID, mime string, data []byte, createdBy string, now time.Time) (domain.Artifact, error) {
 	if err := domain.ValidateArtifactPut(sessionID, mime, data); err != nil {
 		return domain.Artifact{}, err
 	}
+	return s.put(ctx, domain.Artifact{Ref: domain.ArtifactRef(data), SessionID: sessionID, Mime: mime, Bytes: int64(len(data)), CreatedBy: createdBy, CreatedAt: now}, data)
+}
+
+// PutNamed is domain.ArtifactStore.PutNamed.
+func (s *ArtifactStore) PutNamed(ctx context.Context, a domain.Artifact, data []byte) (domain.Artifact, error) {
+	if err := domain.ValidateArtifactNamed(a, data); err != nil {
+		return domain.Artifact{}, err
+	}
+	if a.Bytes == 0 {
+		a.Bytes = int64(len(data))
+	}
+	if err := errors.Join(safe(a.SessionID), safe(a.Ref)); err != nil {
+		return domain.Artifact{}, domain.Invalid("invalid identifier", domain.FieldDetail("ref", "format", a.SessionID+"/"+a.Ref))
+	}
+	return s.put(ctx, a, data)
+}
+
+func (s *ArtifactStore) put(_ context.Context, a domain.Artifact, data []byte) (domain.Artifact, error) {
+	sessionID, ref := a.SessionID, a.Ref
 	if err := safe(sessionID); err != nil {
 		return domain.Artifact{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ref := domain.ArtifactRef(data)
 	if a, err := s.readMeta(sessionID, ref); err == nil {
 		return a, nil
 	}
 	if err := os.MkdirAll(s.dir(sessionID), 0o755); err != nil {
 		return domain.Artifact{}, domain.Unavailable("create session dir", err)
 	}
-	a := domain.Artifact{Ref: ref, SessionID: sessionID, Mime: mime, Bytes: int64(len(data)), CreatedBy: createdBy, CreatedAt: now}
 	dataPath, _ := s.paths(sessionID, ref)
 	if err := s.writeAtomic(dataPath, data); err != nil {
 		return domain.Artifact{}, err
@@ -83,6 +100,46 @@ func (s *ArtifactStore) Put(_ context.Context, sessionID, mime string, data []by
 		return domain.Artifact{}, err
 	}
 	return a, nil
+}
+
+// GetRange is domain.ArtifactStore.GetRange: the file is read at the
+// range, never whole.
+func (s *ArtifactStore) GetRange(_ context.Context, sessionID, ref string, off, n int64) (domain.ArtifactRange, error) {
+	if err := domain.ValidateArtifactRange(off, n); err != nil {
+		return domain.ArtifactRange{}, err
+	}
+	if err := errors.Join(safe(sessionID), safe(ref)); err != nil {
+		return domain.ArtifactRange{}, domain.NotFound("artifact", sessionID+"/"+ref)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, err := s.readMeta(sessionID, ref)
+	if err != nil {
+		return domain.ArtifactRange{}, err
+	}
+	dataPath, _ := s.paths(sessionID, ref)
+	f, err := os.Open(dataPath)
+	if err != nil {
+		return domain.ArtifactRange{}, domain.Unavailable("read artifact", err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return domain.ArtifactRange{}, domain.Unavailable("read artifact", err)
+	}
+	out := domain.ArtifactRange{Artifact: a, Total: st.Size()}
+	if off >= st.Size() || n == 0 {
+		return out, nil
+	}
+	if left := st.Size() - off; n > left {
+		n = left
+	}
+	buf := make([]byte, n)
+	if _, err := f.ReadAt(buf, off); err != nil {
+		return domain.ArtifactRange{}, domain.Unavailable("read artifact", err)
+	}
+	out.Data = buf
+	return out, nil
 }
 
 func (s *ArtifactStore) Get(_ context.Context, sessionID, ref string) (domain.Artifact, []byte, error) {

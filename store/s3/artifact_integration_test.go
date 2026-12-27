@@ -164,3 +164,7 @@ func TestArtifactStore_RejectsTraversalAndDoneContext(t *testing.T) {
 	_, err = s.Put(ctx, "s1", "text/plain", []byte("x"), "x", artifacttest.T0())
 	require.True(t, domain.HasCode(err, domain.CodeUnavailable), "%v", err)
 }
+
+func TestArtifactStore_NamedBytesAsStated(t *testing.T) {
+	artifacttest.ExtraPutNamed(t, newStore(t, ""))
+}
