@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/content/cipher"
@@ -40,7 +41,7 @@ func TestWrappedMemoryStoreKeepsTheContract(t *testing.T) {
 
 func TestSealedMemoryStoreKeepsTheContract(t *testing.T) {
 	coordtest.RunSkipping(t, func(t *testing.T) domain.CoordinationStore {
-		return coordtest.Stating(kernel.Seal(memory.NewCoordinationStore(), realCipher()))
+		return coordtest.Stating(kernel.UnsafeAllowFork(kernel.Seal(memory.NewCoordinationStore(), realCipher())))
 	}, sealedSkips())
 }
 
@@ -52,7 +53,7 @@ func TestSealedSQLiteStoreKeepsTheContract(t *testing.T) {
 		st, err := sqlite.Open(filepath.Join(t.TempDir(), "arbor.db"))
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = st.Close() })
-		return coordtest.Stating(kernel.Seal(st, realCipher()))
+		return coordtest.Stating(kernel.UnsafeAllowFork(kernel.Seal(st, realCipher())))
 	}, skip)
 }
 
@@ -99,5 +100,22 @@ func sealedSkips() map[string]string {
 		"Sessions/ImportTwiceIsTwoSessions":                             c4,
 		"Sessions/PrefixOfAForksArchiveIsCut":                           c4,
 		"Steps/ATerminateToAClosingOrClosedChildEndsItsLiveDescendants": c4,
+	}
+}
+
+// The skip list is only what the guard makes impossible: a scenario that
+// forks or imports. A name that is neither is a scenario hidden by mistake,
+// and the suite already fails on a name it does not have.
+func TestTheSealedSkipsNameOnlyForkAndImportScenarios(t *testing.T) {
+	// two scenarios use a fork or an import without saying so in their name
+	others := map[string]string{
+		"Steps/ATerminateToAClosingOrClosedChildEndsItsLiveDescendants": "imports its forest first",
+		"Ledger/ActorLedgerFork": "reads a fork",
+	}
+	for name := range sealedSkips() {
+		if _, ok := others[name]; ok {
+			continue
+		}
+		assert.Regexp(t, `/(Fork|Import|PrefixOfAFork)`, name, "a skip that is neither a fork nor an import")
 	}
 }

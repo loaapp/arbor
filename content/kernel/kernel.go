@@ -32,6 +32,10 @@ type Store struct {
 	domain.CoordinationStore
 	k      codec
 	sealed bool
+	// forkSealed lets a sealing store fork and import: set only by the
+	// package's own tests (export_test.go), until wave C4 renames the ids
+	// inside sealed values and the refusal goes
+	forkSealed bool
 }
 
 var _ domain.CoordinationStore = (*Store)(nil)
@@ -113,6 +117,19 @@ func (s *Store) ForkSession(ctx context.Context, cmd domain.ForkCmd, now time.Ti
 	if !s.sealed {
 		return s.CoordinationStore.ForkSession(ctx, cmd, now)
 	}
+	if !s.forkSealed {
+		return domain.Session{}, forkRefused("a fork")
+	}
+	return s.fork(ctx, cmd, now)
+}
+
+func forkRefused(what string) error {
+	return domain.New(domain.CodeContentFork, what+" of sealed content arrives in wave C4: the ids inside sealed values are not renamed yet, so this node refuses it").WithRetryable(false)
+}
+
+// fork is the sealing fork C4 turns on; the tests run it (export_test.go)
+// with the scenarios C4 completes skipped (sealedSkips).
+func (s *Store) fork(ctx context.Context, cmd domain.ForkCmd, now time.Time) (domain.Session, error) {
 	if err := s.sealForkCmd(ctx, &cmd); err != nil {
 		return domain.Session{}, err
 	}

@@ -18,6 +18,14 @@ func (s *Store) ImportSession(ctx context.Context, cmd domain.ImportCmd, now tim
 	if !s.sealed {
 		return s.CoordinationStore.ImportSession(ctx, cmd, now)
 	}
+	if !s.forkSealed {
+		return domain.Session{}, forkRefused("an import")
+	}
+	return s.importIn(ctx, cmd, now)
+}
+
+// importIn is the sealing import C4 turns on (see fork).
+func (s *Store) importIn(ctx context.Context, cmd domain.ImportCmd, now time.Time) (domain.Session, error) {
 	scope, err := scopeOf(cmd.Content, "an import")
 	if err != nil {
 		return domain.Session{}, err

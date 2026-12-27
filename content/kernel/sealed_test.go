@@ -179,8 +179,7 @@ func TestAWriteThatStatesNoScopeIsRefused(t *testing.T) {
 	refused("events", r.store.AppendEvents(ctx, r.ses.ID, []domain.LedgerEvent{{AgentID: r.root.ID, Kind: "guardrail_warn", Payload: json.RawMessage(`{"text":"x"}`)}}, t0))
 	_, err = r.store.JoinParticipant(ctx, r.ses.ID, domain.Participant{Role: "staff", Subject: "s", Audience: "employee", Name: "n", JoinedAt: t0}, 0)
 	refused("a participant", err)
-	_, err = r.store.ImportSession(ctx, domain.ImportCmd{NewID: "care.imp", Archive: domain.Archive{Session: r.ses}}, t0)
-	refused("an import", err)
+	// an import is refused first by the C4 guard, whatever it states
 	// the refused writes left nothing: the step the claim holds is still uncommitted
 	steps, err := r.store.LoadSteps(ctx, r.root.ID, c.Agent.Epoch)
 	require.NoError(t, err)
@@ -246,4 +245,65 @@ func TestRekeyLeavesASealedValueAlone(t *testing.T) {
 			assert.Equal(t, doc, string(got))
 		}
 	}
+}
+
+// A writer of the database may put plaintext where sealed content belongs,
+// under any kind it likes: a kind that happens to be control elsewhere (a
+// clear column names it) is not a licence. Only the values a store
+// procedure writes itself are read unsealed (§3.1).
+func TestAPlaintextBodyUnderAControlKindIsRefused(t *testing.T) {
+	ctx := context.Background()
+	for _, kind := range []string{"reply", "heard", "outcome", "child_event", "guardrail_warn", "undeliverable", "terminate"} {
+		t.Run(kind, func(t *testing.T) {
+			r := newRig(t)
+			_, _, err := r.inner.InsertMessage(ctx, domain.Message{ID: "plant-" + kind, SessionID: r.ses.ID, ToAgent: r.root.ID,
+				Kind: domain.MessageKind(kind), Payload: json.RawMessage(`{"text":"PLANT-body"}`), DeliverAt: t0, CreatedAt: t0, Content: owner}, t0)
+			require.NoError(t, err)
+			_, _, err = r.inner.InsertMessage(ctx, domain.Message{ID: "plant2-" + kind, SessionID: r.ses.ID, ToAgent: r.root.ID,
+				Kind: domain.MessageKind(kind), Payload: json.RawMessage(`"PLANT-body"`), DeliverAt: t0, CreatedAt: t0, Content: owner}, t0)
+			require.NoError(t, err)
+			m, ok, err := r.store.MessageByID(ctx, r.ses.ID, "plant-"+kind)
+			require.Error(t, err, "%+v %v", m, ok)
+			assert.True(t, domain.HasCode(err, domain.CodeContentUnsealed), "%v", err)
+		})
+	}
+}
+
+// What a procedure writes in clear stays readable: a terminate's reason, a
+// child's close, a null body.
+func TestWhatAProcedureWritesInClearIsStillRead(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	for id, m := range map[string]domain.Message{
+		"term":  {Kind: domain.KindTerminate, Payload: json.RawMessage(`{"reason":"done"}`)},
+		"child": {Kind: domain.KindChildEvent, Payload: json.RawMessage(`{"child":"c","event":"closed","status":"closed"}`)},
+		"null":  {Kind: "reply", Payload: json.RawMessage(`null`)},
+	} {
+		m.ID, m.SessionID, m.ToAgent, m.DeliverAt, m.CreatedAt, m.Content = id, r.ses.ID, r.root.ID, t0, t0, owner
+		_, _, err := r.inner.InsertMessage(ctx, m, t0)
+		require.NoError(t, err)
+		got, ok, err := r.store.MessageByID(ctx, r.ses.ID, id)
+		require.NoError(t, err, id)
+		require.True(t, ok)
+		assert.JSONEq(t, string(m.Payload), string(got.Payload), id)
+	}
+}
+
+// Until C4 renames the ids inside sealed values, a sealing node refuses a
+// fork and an import rather than make a copy that is wrong.
+func TestASealingNodeRefusesAForkAndAnImportUntilC4(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	_, err := r.store.ForkSession(ctx, domain.ForkCmd{From: r.ses.ID, NewID: "care.s2"}, t0)
+	require.Error(t, err)
+	assert.True(t, domain.HasCode(err, domain.CodeContentFork), "%v", err)
+	assert.False(t, domain.IsRetryable(err))
+	_, err = r.store.ImportSession(ctx, domain.ImportCmd{Content: owner}, t0)
+	require.Error(t, err)
+	assert.True(t, domain.HasCode(err, domain.CodeContentFork), "%v", err)
+
+	// the plain wrap forks as it always did
+	plain := kernel.Wrap(memory.NewCoordinationStore())
+	_, err = plain.ForkSession(ctx, domain.ForkCmd{From: "nope", NewID: "x"}, t0)
+	assert.False(t, domain.HasCode(err, domain.CodeContentFork), "%v", err)
 }

@@ -129,6 +129,13 @@ func (k codec) openUndeliverable(ctx context.Context, scope domain.ScopeKey, raw
 	if json.Unmarshal(raw, &obj) != nil {
 		return raw, nil
 	}
+	for n := range obj {
+		switch n {
+		case "reason", "to", "id", "kind", "payload":
+		default:
+			return nil, domain.New(domain.CodeContentUnsealed, "a bounce carries a member the store does not write: "+n)
+		}
+	}
 	inner, ok := obj["payload"]
 	if !ok || len(inner) == 0 {
 		return raw, nil

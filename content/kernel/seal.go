@@ -214,7 +214,7 @@ func (k codec) sealHead(ctx context.Context, scope domain.ScopeKey, class string
 // overlay says the clear head wins over the sealed copy where they differ
 // (a head a store rewrote, a fork's ids). A plain object (nothing sealed
 // beside its head) is returned as it stands when plainOK says it may be.
-func (k codec) openHead(ctx context.Context, scope domain.ScopeKey, class string, raw json.RawMessage, head []string, overlay, plainOK bool) (json.RawMessage, error) {
+func (k codec) openHead(ctx context.Context, scope domain.ScopeKey, class string, raw json.RawMessage, head []string, overlay, plainOK bool, admit ...string) (json.RawMessage, error) {
 	t := bytes.TrimSpace(raw)
 	if len(t) == 0 || string(t) == "null" {
 		// no body: a send with none is stored as null, and has nothing to seal
@@ -237,7 +237,7 @@ func (k codec) openHead(ctx context.Context, scope domain.ScopeKey, class string
 	if !ok {
 		// nothing sealed beside the head: a value the store itself wrote
 		// whole in control members (a terminate's reason, a child's close)
-		if plainOK || onlyHead(obj, head) {
+		if plainOK || onlyHead(obj, append(append([]string{}, head...), admit...)) {
 			return raw, nil
 		}
 		return nil, domain.New(domain.CodeContentUnsealed, "a "+class+" value is stored in clear where only a sealed one is admitted")
@@ -368,17 +368,34 @@ func (k codec) openPayload(ctx context.Context, scope domain.ScopeKey, rec domai
 		return raw, nil
 	}
 	rule := domain.PayloadPolicy(rec, kind)
-	plainOK := !rule.Sealed()
+	// what may stand unsealed is exactly what a store procedure writes in
+	// clear: a control kind whole (the rule is Clear), and the head's own
+	// members of the kinds the store makes (a terminate's reason, a child's
+	// close). A value anyone with the database could write is not admitted
+	// by a kind named in a clear column (§3.1).
+	head, plainOK := rule.Head, rule.Clear
 	if rec == domain.RecordMessage {
-		// a message a binding delivered carries its outbox row's payload
-		// as stored; one the store made (a bounce, a terminate) is plain
-		plainOK = plainOK || !domain.PayloadPolicy(domain.RecordOutbox, kind).Sealed() || !domain.PayloadPolicy(domain.RecordEvent, kind).Sealed() || kind == string(domain.KindUndeliverable)
+		// a message a binding delivered carries the payload of the outbox
+		// row or the ledger event it matched, as that row stored it: its
+		// form is that row's, and a kind clear there (a control event the
+		// store writes) is clear here
+		for _, src := range []domain.PayloadRecord{domain.RecordOutbox, domain.RecordEvent} {
+			r := domain.PayloadPolicy(src, kind)
+			head = append(append([]string{}, head...), r.Head...)
+			plainOK = plainOK || r.Clear
+		}
 	}
-	out, err := k.openHead(ctx, scope, classBody, raw, rule.Head, rec != domain.RecordMessage, plainOK)
+	rule.Head = head
+	var admit []string
+	if isParticipantEvent(kind) {
+		// the participant's name, sealed where the row held it and copied
+		admit = []string{"name"}
+	}
+	out, err := k.openHead(ctx, scope, classBody, raw, rule.Head, rec != domain.RecordMessage, plainOK, admit...)
 	if err != nil && domain.HasCode(err, domain.CodeContentUnsealed) {
 		err = domain.New(domain.CodeContentUnsealed, fmt.Sprintf("a %s %s payload is stored in clear where only a sealed one is admitted", rec, kind))
 	}
-	if err == nil && rec != domain.RecordMessage && isParticipantEvent(kind) {
+	if err == nil && isParticipantEvent(kind) {
 		out, err = k.openEventName(ctx, scope, out)
 	}
 	return out, err
@@ -401,7 +418,7 @@ func (k codec) openEventName(ctx context.Context, scope domain.ScopeKey, raw jso
 	}
 	var text string
 	if json.Unmarshal(name, &text) != nil || !domain.IsSealed(text) {
-		return raw, nil
+		return nil, domain.New(domain.CodeContentUnsealed, "a participant event carries a name stored in clear")
 	}
 	b, err := k.c.Open(ctx, scope, className, text)
 	if err != nil {

@@ -31,7 +31,7 @@ func TestSealedPostgresStoreKeepsTheContract(t *testing.T) {
 		s, err := postgres.NewCoordinationStore(context.Background(), pool)
 		require.NoError(t, err)
 		clock := ciphertest.NewClock(time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC))
-		return coordtest.Stating(kernel.Seal(s, cipher.New(ciphertest.NewFake(clock), clock)))
+		return coordtest.Stating(kernel.UnsafeAllowFork(kernel.Seal(s, cipher.New(ciphertest.NewFake(clock), clock))))
 	}, sealedSkips())
 }
 
