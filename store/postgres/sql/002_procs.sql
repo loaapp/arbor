@@ -675,7 +675,7 @@ END;
 $$;
 
 -- _stamp_content_scope is the content_scope of every row that carries content
--- (message, agent, turn_step, ledger_event, outbox_event, lifecycle_call): the
+-- (agent, turn_step, ledger_event, outbox_event, lifecycle_call: not message, which keeps none, its read states its session's): the
 -- session row's scope (_content_scope), written by the store as the row is
 -- written and never taken from the caller, whose stated scope
 -- _check_content_scope only compares. A row of a session that has no row
@@ -693,8 +693,6 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE TRIGGER message_content_scope BEFORE INSERT ON message
-    FOR EACH ROW EXECUTE FUNCTION _stamp_content_scope();
 CREATE OR REPLACE TRIGGER agent_content_scope BEFORE INSERT ON agent
     FOR EACH ROW EXECUTE FUNCTION _stamp_content_scope();
 CREATE OR REPLACE TRIGGER turn_step_content_scope BEFORE INSERT ON turn_step
