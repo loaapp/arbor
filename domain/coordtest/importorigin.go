@@ -56,7 +56,7 @@ func testImportRecordsItsOrigin(t *testing.T, s SessionsStore) {
 		}
 	}
 	// a prefix, as a replay of a case is made, records it too
-	prefix, err := arc.Prefix(arc.Head)
+	prefix, err := arc.Prefix(ctxOf(), domain.PlainDigester{}, arc.Head)
 	require.NoError(t, err)
 	cmd := importCmd(prefix)
 	cmd.Kind = domain.SessionReplay

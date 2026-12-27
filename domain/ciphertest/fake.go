@@ -58,6 +58,8 @@ type Fake struct {
 	mu      sync.Mutex
 	keys    map[domain.ScopeKey]map[int][]byte
 	latest  map[domain.ScopeKey]int
+	dkeys   map[domain.ScopeKey]map[int][]byte
+	dlatest map[domain.ScopeKey]int
 	calls   map[string]int
 	down    bool
 	failing map[string]int
@@ -68,6 +70,7 @@ var _ domain.KeySource = (*Fake)(nil)
 // NewFake is a Fake on clock.
 func NewFake(clock domain.Clock) *Fake {
 	return &Fake{Clock: clock, keys: map[domain.ScopeKey]map[int][]byte{}, latest: map[domain.ScopeKey]int{},
+		dkeys: map[domain.ScopeKey]map[int][]byte{}, dlatest: map[domain.ScopeKey]int{},
 		calls: map[string]int{}, failing: map[string]int{}}
 }
 
@@ -75,8 +78,8 @@ func NewFake(clock domain.Clock) *Fake {
 // service is down) until it is set false.
 func (f *Fake) SetDown(down bool) { f.mu.Lock(); f.down = down; f.mu.Unlock() }
 
-// FailNext makes the next n calls of op ("DataKey", "Subkey", "Rotate",
-// "Destroy") answer unavailable.cipher_key.
+// FailNext makes the next n calls of op ("DataKey", "Subkey", "DigestKey",
+// "ReplaceDigestKey", "Rotate", "Destroy") answer unavailable.cipher_key.
 func (f *Fake) FailNext(op string, n int) { f.mu.Lock(); f.failing[op] = n; f.mu.Unlock() }
 
 // Calls is the number of calls the key service has had.
@@ -98,7 +101,14 @@ func (f *Fake) Scopes() []domain.ScopeKey {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []domain.ScopeKey
+	seen := map[domain.ScopeKey]bool{}
 	for s := range f.keys {
+		seen[s] = true
+	}
+	for s := range f.dkeys {
+		seen[s] = true
+	}
+	for s := range seen {
 		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
@@ -192,6 +202,62 @@ func (f *Fake) Subkey(ctx context.Context, scope domain.ScopeKey, version int, p
 	return domain.DeriveKey(k, nil, domain.SubkeyInfo(scope, purpose))
 }
 
+func (f *Fake) makeDigest(scope domain.ScopeKey, generation int) ([]byte, error) {
+	e := f.Entropy
+	if e == nil {
+		e = rand.Reader
+	}
+	k := make([]byte, 32)
+	if _, err := io.ReadFull(e, k); err != nil {
+		return nil, domain.Internal("the fake key source has no entropy", err)
+	}
+	if f.dkeys[scope] == nil {
+		f.dkeys[scope] = map[int][]byte{}
+	}
+	f.dkeys[scope][generation] = k
+	if generation > f.dlatest[scope] {
+		f.dlatest[scope] = generation
+	}
+	return k, nil
+}
+
+// DigestKey implements domain.KeySource.
+func (f *Fake) DigestKey(ctx context.Context, scope domain.ScopeKey, generation int) (domain.DigestKey, error) {
+	if err := f.enter(ctx, "DigestKey", scope); err != nil {
+		return domain.DigestKey{}, err
+	}
+	defer f.mu.Unlock()
+	if generation == 0 {
+		if f.dlatest[scope] == 0 {
+			if _, err := f.makeDigest(scope, 1); err != nil {
+				return domain.DigestKey{}, err
+			}
+		}
+		generation = f.dlatest[scope]
+	}
+	k, ok := f.dkeys[scope][generation]
+	if !ok {
+		return domain.DigestKey{}, domain.New(domain.CodeCipherKey, "key "+domain.DigestKeyIDOf(scope, generation)+" is destroyed, or was never made").WithRetryable(false)
+	}
+	return domain.DigestKey{ID: domain.DigestKeyIDOf(scope, generation), Generation: generation, Key: append([]byte(nil), k...), Expires: f.Clock.Now().Add(f.ttl())}, nil
+}
+
+// ReplaceDigestKey implements domain.KeySource.
+func (f *Fake) ReplaceDigestKey(ctx context.Context, scope domain.ScopeKey) (int, error) {
+	if err := f.enter(ctx, "ReplaceDigestKey", scope); err != nil {
+		return 0, err
+	}
+	defer f.mu.Unlock()
+	if f.dlatest[scope] == 0 {
+		if _, err := f.makeDigest(scope, 1); err != nil {
+			return 0, err
+		}
+	}
+	g := f.dlatest[scope] + 1
+	_, err := f.makeDigest(scope, g)
+	return g, err
+}
+
 // Rotate implements domain.KeySource.
 func (f *Fake) Rotate(ctx context.Context, scope domain.ScopeKey) (int, error) {
 	if err := f.enter(ctx, "Rotate", scope); err != nil {
@@ -219,6 +285,12 @@ func (f *Fake) Destroy(ctx context.Context, scope domain.ScopeKey) error {
 		if scope.Covers(s) {
 			delete(f.keys, s)
 			delete(f.latest, s)
+		}
+	}
+	for s := range f.dkeys {
+		if scope.Covers(s) {
+			delete(f.dkeys, s)
+			delete(f.dlatest, s)
 		}
 	}
 	return nil

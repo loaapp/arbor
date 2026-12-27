@@ -1,6 +1,7 @@
 package check
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -30,10 +31,34 @@ type Actor struct {
 	Definition string
 	Parent     string
 	State      json.RawMessage
+	// StateDigest is the digest of State (Side.WithDigests): what a state
+	// check compares with the baseline's, never a hash a check computes
+	// itself, since a digest is keyed on a sealing node.
+	StateDigest string
 	// Past says the actor took a step past the window it is read for
 	// (WindowSide): the state it holds now is not the one the window
 	// ended with, and a state check of it is na.
 	Past bool
+}
+
+// WithDigests is the side with each actor's StateDigest filled by h (the
+// session's own scope: a baseline and its replay share one, a fork keeping
+// its origin's). A state check against a baseline needs both sides read
+// through it; a side that was not is na for that check.
+func (s Side) WithDigests(ctx context.Context, h domain.StateHasher) (Side, error) {
+	out := s
+	out.Actors = append([]Actor(nil), s.Actors...)
+	for i, a := range out.Actors {
+		if len(a.State) == 0 {
+			continue
+		}
+		d, err := h.Hash(ctx, a.State)
+		if err != nil {
+			return Side{}, err
+		}
+		out.Actors[i].StateDigest = d
+	}
+	return out, nil
 }
 
 // SideOf reads a session for its checks from a snapshot read with its
@@ -323,7 +348,10 @@ func state(c Check, a Actor, last judged, baseline *Side) Verdict {
 		if !ok {
 			return Verdict{Status: NA, Reason: fmt.Sprintf("the baseline has no actor at %s", a.Place)}
 		}
-		th, bh := domain.StateHash(a.State), domain.StateHash(b.State)
+		if (len(a.State) > 0 && a.StateDigest == "") || (len(b.State) > 0 && b.StateDigest == "") {
+			return Verdict{Status: NA, Reason: "the states were not digested to compare them (Side.WithDigests)"}
+		}
+		th, bh := a.StateDigest, b.StateDigest
 		v.Seen = "state hash " + short(th)
 		if th == bh {
 			v.Status, v.Reason = Pass, "the state's hash is the baseline's "+short(bh)
@@ -575,7 +603,7 @@ func expectedOf(c Check, replay Side, baseline *Side) string {
 		l = "state hash " + c.Hash
 		if a, ok := replay.actor(c.Actor); ok && baseline != nil {
 			if b, ok := baseline.actor(a.Place); ok {
-				l = "the baseline's state hash " + short(domain.StateHash(b.State))
+				l = "the baseline's state hash " + short(b.StateDigest)
 			}
 		}
 	case c.Slot == SlotState:

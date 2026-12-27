@@ -42,6 +42,10 @@ const (
 	// mode than the one that made it (sealed, plain): the database is
 	// deleted, never converted. A sibling of conflict.schema_outdated.
 	CodeContentMode = "conflict.content_mode"
+	// CodeContentRef refuses a blob put under a ref that is not the keyed
+	// digest of its plaintext under its home's scope: a sealing store
+	// names what it holds, a caller's computation is never trusted.
+	CodeContentRef = "conflict.content_ref"
 )
 
 // The two modes of a node's content, as the content-mode record keeps them.
@@ -63,17 +67,28 @@ func ContentModeMismatch(database, has, node string) *Error {
 		WithRetryable(false)
 }
 
-// DigestKeyVersion is the version of a scope's key a keyed digest is
-// derived from. A digest must not change when the scope's key rotates (it
-// names a blob, a ref, a state hash), so every digest uses the first
-// version's digest subkey, whatever version seals.
-const DigestKeyVersion = 1
+// Key purposes a subkey of a data key is derived for. A digest is not one:
+// its key is a lineage of its own (DigestKey).
+const PurposeStream = "stream"
 
-// Key purposes a subkey is derived for.
-const (
-	PurposeDigest = "digest"
-	PurposeStream = "stream"
-)
+// DigestKey is a scope's digest key at a generation: 32 random bytes, a
+// lineage apart from the data key's versions (decision D15). A keyed digest
+// names a blob, a ref and a state hash, so it must not move when the data
+// key rotates: the digest key is replaced only by a full re-hash (the
+// recrypt command), which makes the next generation, and is destroyed with
+// its scope.
+type DigestKey struct {
+	ID         string // "<scope>#d<n>"
+	Generation int
+	Key        []byte
+	// Expires is how long the holder may keep it before asking again.
+	Expires time.Time
+}
+
+// DigestKeyIDOf is the id of a scope's digest key at a generation.
+func DigestKeyIDOf(scope ScopeKey, generation int) string {
+	return string(scope) + "#d" + strconv.Itoa(generation)
+}
 
 // DataKey is a scope's key at a version: 32 bytes of AES-256 key.
 type DataKey struct {
@@ -103,15 +118,27 @@ type KeySource interface {
 	// not_found.cipher_key.
 	Subkey(ctx context.Context, scope ScopeKey, version int, purpose string) ([]byte, error)
 	// Rotate makes the scope's next version, the new current; the older
-	// versions still open what they sealed.
+	// versions still open what they sealed. It never moves the digest key.
 	Rotate(ctx context.Context, scope ScopeKey) (version int, err error)
+	// DigestKey returns the scope's digest key at a generation (0 = the
+	// current one), made on first use as generation 1: random, never
+	// derived from the data key, never moved by Rotate. A destroyed or
+	// never-made generation is not_found.cipher_key.
+	DigestKey(ctx context.Context, scope ScopeKey, generation int) (DigestKey, error)
+	// ReplaceDigestKey makes the scope's next digest generation, the new
+	// current; the older stay readable so a full re-hash can compute both.
+	// Only that re-hash (the recrypt command) calls it.
+	ReplaceDigestKey(ctx context.Context, scope ScopeKey) (generation int, err error)
 	// Destroy removes the scope's keys and those below it: erase is key
 	// destruction.
 	Destroyer
 }
 
-// Digester names a plaintext by a digest: a keyed one on a sealed node,
-// SHA-256 on a plain one. Equal plaintext in one scope has equal digests.
+// Digester names a plaintext by a digest: a keyed one (HMAC-SHA-256 under
+// the scope's digest key) on a sealed node, SHA-256 on a plain one. Equal
+// plaintext in one scope has equal digests; nothing is equal across scopes
+// on a sealed node. Every ArtifactStore ref and state hash is a Digester's
+// answer, never a hash a caller computes.
 type Digester interface {
 	Digest(ctx context.Context, scope ScopeKey, data []byte) (string, error)
 }

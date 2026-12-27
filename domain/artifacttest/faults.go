@@ -18,8 +18,16 @@ type FaultFactory func(t *testing.T) (domain.ArtifactStore, func(failing bool))
 // RunFaults executes the failure-mode scenarios against stores built by f.
 func RunFaults(t *testing.T, f FaultFactory) {
 	t.Helper()
+	RunFaultsKeyed(t, f, PlainRef)
+}
+
+// RunFaultsKeyed is RunFaults for a store that names blobs by refOf.
+func RunFaultsKeyed(t *testing.T, f FaultFactory, refOf RefFunc) {
+	t.Helper()
 	for name, fn := range map[string]func(*testing.T, domain.ArtifactStore, func(bool)){
-		"FailedPutLeavesNothing":  testFailedPut,
+		"FailedPutLeavesNothing": func(t *testing.T, s domain.ArtifactStore, failing func(bool)) {
+			testFailedPut(t, s, failing, refOf)
+		},
 		"FailedCopyLeavesNothing": testFailedCopy,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -35,7 +43,7 @@ func RunFaults(t *testing.T, f FaultFactory) {
 // internal), and leaves nothing behind: no artifact under its ref, nothing
 // in the session's listing. What was stored before the failure is intact
 // after it, and the same Put succeeds once the store is back.
-func testFailedPut(t *testing.T, s domain.ArtifactStore, failing func(bool)) {
+func testFailedPut(t *testing.T, s domain.ArtifactStore, failing func(bool), refOf RefFunc) {
 	kept, err := s.Put(ctx, "s1", "text/plain", []byte("before"), "agent-1", t0)
 	require.NoError(t, err)
 
@@ -50,7 +58,7 @@ func testFailedPut(t *testing.T, s domain.ArtifactStore, failing func(bool)) {
 	assert.True(t, domain.HasCode(err, domain.CodeUnavailable), "%v", err)
 	failing(false)
 
-	_, err = s.Stat(ctx, "s1", domain.ArtifactRef(lost))
+	_, err = s.Stat(ctx, "s1", refOf("s1", lost))
 	assert.True(t, domain.HasCode(err, "not_found.artifact"), "the failed Put left no artifact: %v", err)
 	list, err := s.List(ctx, "s1")
 	require.NoError(t, err)
@@ -65,7 +73,7 @@ func testFailedPut(t *testing.T, s domain.ArtifactStore, failing func(bool)) {
 
 	again, err := s.Put(ctx, "s1", domain.ExchangeMIME, lost, "arbor.llm", t0.Add(2*time.Second))
 	require.NoError(t, err, "the same write succeeds once the store is back")
-	assert.Equal(t, domain.ArtifactRef(lost), again.Ref)
+	assert.Equal(t, refOf("s1", lost), again.Ref)
 }
 
 // A Copy that fails is unavailable and retryable in every store, and leaves

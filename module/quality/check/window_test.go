@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/module/quality/check"
 )
 
@@ -26,7 +27,7 @@ func windowSession() domain.SessionSnapshot {
 		st := &domain.TurnStep{AgentID: agent, Epoch: 1, Step: n, Pos: pos, Entries: raw(items), Processed: processed, Final: final,
 			Meter: domain.Meter{domain.CounterCostMicros: cost}, CommittedAt: t0}
 		if state != "" {
-			st.Notes = []domain.Note{domain.StateNote(raw(state))}
+			st.Notes = []domain.Note{statetest.Note(raw(state), "")}
 		}
 		return domain.LedgerEntry{Pos: pos, Entry: domain.EntryStep, FromAgent: agent, Step: st}
 	}

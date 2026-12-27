@@ -16,6 +16,7 @@ import (
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/domain/coordtest"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/store/localfs"
 	"github.com/loaapp/arbor/store/memory"
 	"github.com/loaapp/arbor/usecase"
@@ -52,7 +53,7 @@ func TestMeasureForkOfALongSession(t *testing.T) {
 				_, err = blobs.Put(ctx, "s1", domain.StateMIME, domain.StateDocument(state), domain.StateDocCreatedBy, T0)
 				require.NoError(t, err)
 				require.NoError(t, coordtest.CommitStamped(ctx, coord, c.Due, domain.StepCommit{AgentID: "root", Epoch: c.Agent.Epoch, Step: 1,
-					Out: domain.Step{Recorded: json.RawMessage(`[]`), State: state, Notes: []domain.Note{domain.StateNote(state)}, Consumed: []int64{c.Due[0].Seq}, Status: domain.AgentRunning, Done: true}}, T0))
+					Out: domain.Step{Recorded: json.RawMessage(`[]`), State: state, Notes: []domain.Note{statetest.Note(state, "")}, Consumed: []int64{c.Due[0].Seq}, Status: domain.AgentRunning, Done: true}}, T0))
 				require.NoError(t, coord.ReleaseLease(ctx, "root", c.Agent.Epoch))
 			}
 			l, err := coord.LedgerSince(ctx, "s1", 0, 0)

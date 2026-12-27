@@ -281,7 +281,7 @@ secrets/              the secret plane, a third plane beside the catalog and the
                       secrets.Env, the one environment read. Imports domain only; its stores also secrets
 content/cipher/       the built-in content cipher (docs/2026-12-26-design-content-encryption.md): domain.ContentCipher over a
                       domain.KeySource: AES-256-GCM with a random nonce per value (sealed text enc1.<alg>.<keyid>.<data>,
-                      domain.ParseSealed), the keyed HMAC-SHA-256 digest under the scope's digest subkey, STREAM-style chunked
+                      domain.ParseSealed), the keyed HMAC-SHA-256 digest under the scope's digest key (C6, D15: a key of its own, random, never derived from the data key, never moved by Rotate, replaced only by KeySource.ReplaceDigestKey, destroyed with the scope; lineage `<scope>#d<n>`, `domain.DigestKey`), STREAM-style chunked
                       AEAD for blobs (1 MiB segments). Imports domain only; key derivation is domain.DeriveKey alone
                       (TestContentCryptoStaysApart). Its suite is domain/ciphertest (Fake, an in-memory KMS-like KeySource);
                       arbor.WithContentKeySource / WithContentCipher plug another (the kernel's content seals through them since C3)
@@ -330,7 +330,7 @@ content/kernel/       the content codec over the kernel's store (docs/2026-12-26
 content/artifact/     the content codec over the blob store (docs/2026-12-26-design-content-encryption.md §11, wave C5):
                       Seal(inner, cipher, scopes) is a domain.ArtifactStore (and a domain.ArtifactSealer) that seals every blob
                       with the chunked AEAD (SealStream: 1 MiB segments, class artifact.blob and the ref as associated data)
-                      and stores it through PutNamed under the plaintext's ref (record Bytes = the plaintext's length; mime and
+                      and stores it through PutNamed under the plaintext's keyed ref (art_ + the Digester's digest under the home's scope, RefOf; record Bytes = the plaintext's length; mime and
                       creator clear; the description sealed in place, class artifact.description/<ref>, under the home's
                       scope). A read opens it; GetRange (on the ArtifactStore since C5: a ranged read, ArtifactRange{Artifact,
                       Data, Total}) reads and decrypts only the segments a range spans. A blob that is not a sealed stream is
@@ -340,14 +340,17 @@ content/artifact/     the content codec over the blob store (docs/2026-12-26-des
                       partition, artifacts~<app>~app, quality~<app>~prefixes and coding~<app>~outputs on the app, and
                       catalog~<app>~packages (code) on none: stored as it is (TestEveryModuleHomeHasAPlacement pins the
                       module functions to the parser). ArtifactSealer.PutIn and CopyIn put into a session home whose row is not written yet under the scope the caller states (the fork's and the import's own blobs are written before their rows, C4; the row, when it exists, decides, and a scope that is not its own is conflict.content_scope). Copy inside one scope is the store's own copy (the sealed bytes, no
-                      bytes through the node); across scopes it reads, opens, seals under the destination's scope and writes;
-                      sealed to clear or the reverse is refused (conflict.content_scope). An upload may be sealed under its
+                      bytes through the node); across scopes it is refused (conflict.content_scope: a ref is keyed per scope, so
+                      the copy keeps no ref; a caller reads and Puts in the destination, as a fork does); sealed to clear or the
+                      reverse likewise. An upload may be sealed under its
                       uploader's participant scope (PutUnder, which usecase.Blobs.Put calls when the app's uploads.seal_under,
                       domain.UploadSettings, is participant): the stream names its scope, a read tries the home's scope then the
                       creator's participant scope in the home's app, and a participant whose key was destroyed answers
-                      not_found.cipher_key (the attachment read's "file removed"). Until C6 names a ref by a keyed digest the
-                      ref is the SHA-256 of the plaintext, so one plaintext in one home has one seal (the same bytes under
-                      another key are conflict.content_scope). The root wraps the node's store beside the kernel's (app.go).
+                      not_found.cipher_key (the attachment read's "file removed"). A ref is a keyed digest (C6, D2), so one plaintext in
+                      one scope has one seal and two scopes hold different refs for one document (nothing is comparable across
+                      scopes; two uploaders of the same bytes each get their own ref); PutNamed on a sealing store verifies the
+                      caller's ref against RefOf (conflict.content_ref). A state document's ref is the same digest
+                      (domain.StateHasher over the session's scope: the arbor.state note is {digest, before?}). The root wraps the node's store beside the kernel's (app.go).
                       Imports domain only
 tokens/               the token source, the node's own credential at the outside issuer (docs/2026-11-11-design-identity.md §9):
                       tokens.Source, the domain.TokenSource (a token by audience, app and scope: an ES256 client

@@ -40,7 +40,10 @@ func TestAForkWritesItsBlobsBeforeItsRowOnASealingStore(t *testing.T) {
 	origin := domain.Session{ID: "rpg.s1", App: "rpg", Partition: "vale"}
 	sessions := rows{origin.ID: origin}
 	inner := memory.NewArtifactStore()
-	arts := artifact.Seal(inner, cipher.New(ciphertest.NewFake(clock), clock), artifact.HomeScopes(sessions))
+	ciph := cipher.New(ciphertest.NewFake(clock), clock)
+	arts := artifact.Seal(inner, ciph, artifact.HomeScopes(sessions))
+	scope := domain.ContentOwnerOf(origin).Scope()
+	hasher := domain.StateHasher{Digester: ciph, Scope: scope}
 
 	doc := domain.StateDocument([]byte(`{"owner":"rpg.root"}`))
 	put, err := arts.Put(ctx, origin.ID, domain.StateMIME, doc, domain.StateDocCreatedBy, now)
@@ -49,10 +52,12 @@ func TestAForkWritesItsBlobsBeforeItsRowOnASealingStore(t *testing.T) {
 	require.NoError(t, err)
 
 	re := domain.StateDocument([]byte(`{"owner":"rpg.f1root"}`))
-	newHash := domain.StateHash([]byte(`{"owner":"rpg.f1root"}`))
+	newHash, err := hasher.Hash(ctx, []byte(`{"owner":"rpg.f1root"}`))
+	require.NoError(t, err)
+	oldHash, err := hasher.Hash(ctx, []byte(`{"owner":"rpg.root"}`))
+	require.NoError(t, err)
 	refs := []usecase.ForkRef{{Ref: put.Ref, Required: true, What: "a state"}, {Ref: shared.Ref, Required: true, What: "an upload"}}
-	rekeyed := usecase.ForkRekeyed{domain.StateHash([]byte(`{"owner":"rpg.root"}`)): {Doc: re, NewHash: newHash}}
-	scope := domain.ContentOwnerOf(origin).Scope()
+	rekeyed := usecase.ForkRekeyed{oldHash: {Doc: re, NewHash: newHash}}
 
 	// without the scope stated the new home has none to resolve
 	_, err = usecase.WriteForkBlobs(ctx, arts, origin.ID, "rpg.f1", refs, rekeyed, clock)

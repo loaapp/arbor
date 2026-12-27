@@ -777,6 +777,10 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	// given (a test configuration until C9). The environment keeps the mode
 	// it was made in (checkContentMode), and a node of the other refuses it.
 	contentSealed := deps.ContentCipher != nil || deps.ContentKeySource != nil
+	// the digester names every ref and state hash: keyed under the
+	// partition's digest key on a sealing node (the cipher itself), the
+	// plain SHA-256 on a node that seals nothing
+	var digester domain.Digester = domain.PlainDigester{}
 	database := cfg.storeAddresses()[domain.StoreCoordination]
 	if err := checkContentMode(ctx, secretPlane, contentSealed, database, logger); err != nil {
 		_ = stores.Close(ctx)
@@ -784,6 +788,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	}
 	if contentSealed {
 		sealing := deps.sealingCipher(clock)
+		digester = sealing
 		stores.Coord = contentkernel.Seal(stores.Coord, sealing)
 		// the blobs, sealed under the scope their home is placed on (a
 		// session's home by the session's row, which the sealed kernel
@@ -875,7 +880,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		a.PurgeSession.Traces = erase
 	}
 	a.ArchiveSession = usecase.ArchiveSession{Coord: stores.Coord, Artifacts: stores.Artifacts, Codec: archive.Codec{}, Ephemeral: stores.Ephemeral, Lifecycle: lifecycle, Drain: lifecycle, Clock: clock}
-	a.ArchiveFile = usecase.ArchiveFile{Coord: stores.Coord, Artifacts: stores.Artifacts, Codec: archive.Codec{}, Lifecycle: lifecycle, Clock: clock}
+	a.ArchiveFile = usecase.ArchiveFile{Coord: stores.Coord, Artifacts: stores.Artifacts, Codec: archive.Codec{}, Lifecycle: lifecycle, Digester: digester, Clock: clock}
 	if qualityArch != nil {
 		qualityArch.bind(a.ArchiveFile)
 	}
@@ -915,8 +920,8 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	a.GetHTTPExchange = usecase.GetHTTPExchange{Artifacts: stores.Artifacts}
 	a.MintDevToken = usecase.MintDevToken{Dev: cfg.Dev, Tokens: issuer}
 	a.ForkSession = usecase.ForkSession{Coord: stores.Coord, Clock: clock, IDs: ids, Dev: cfg.Dev, Lifecycle: lifecycle, Pins: a.CreateSession, ModelAPIs: modelAPIs, Faults: kernelFaults,
-		States: usecase.StateDocs{Artifacts: stores.Artifacts}}
-	a.ImportSession = usecase.ImportSession{Coord: stores.Coord, Codec: archive.Codec{}, Artifacts: stores.Artifacts, Code: catalog.CodeOf(stores.Catalog), Pins: a.CreateSession,
+		States: usecase.StateDocs{Artifacts: stores.Artifacts}, Digester: digester}
+	a.ImportSession = usecase.ImportSession{Coord: stores.Coord, Codec: archive.Codec{}, Artifacts: stores.Artifacts, Digester: digester, Code: catalog.CodeOf(stores.Catalog), Pins: a.CreateSession,
 		Clock: clock, IDs: ids, Placer: placer, Dev: cfg.Dev, Lifecycle: lifecycle, ModelAPIs: modelAPIs, Faults: kernelFaults}
 	a.ListPartitions = usecase.ListPartitions{Coord: stores.Coord, Catalog: stores.Catalog}
 	// a partition erased whole: its sessions through the purge path, then
@@ -1203,7 +1208,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		Services: services, Timers: deps.RuntimeTimers, ReflectTimers: deps.ReflectTimers, CheckPrior: deps.CheckPrior, UnregisteredInTurn: deps.UnregisteredInTurn,
 		// a step's state document, kept by its hash in the session's home
 		// (docs/model.md §2.12 "State by its hash")
-		States: stores.Artifacts,
+		States: stores.Artifacts, Digester: digester,
 		// the store probe and the open circuits ride on the reflection
 		// (views/attention, console_views.go)
 		Probes: storeProbes(stores, opened, addresses, clock), Circuits: deps.circuits.list,
@@ -1280,7 +1285,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		Exchange: func(ctx context.Context, c domain.Caller, ref string) (domain.Exchange, error) {
 			return a.GetExchange.Do(ctx, c, usecase.GetExchangeQuery{Ref: ref})
 		},
-		States: usecase.StateDocs{Artifacts: stores.Artifacts}.Read,
+		States: usecase.StateDocs{Artifacts: stores.Artifacts}.Read, Digester: digester,
 	}
 	if mem != nil {
 		a.SessionViews.Notes = actorNotes(mem)

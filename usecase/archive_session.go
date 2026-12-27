@@ -204,7 +204,7 @@ func archiveOf(ctx context.Context, l domain.Ledger, lifecycle SessionLifecycle,
 			return domain.Archive{}, err
 		}
 		if ok {
-			a.States = append(a.States, domain.StateDoc{SHA256: h, Document: doc})
+			a.States = append(a.States, domain.StateDoc{Digest: h, Document: doc})
 		}
 	}
 	return a, nil
@@ -409,7 +409,10 @@ type ArchiveFile struct {
 	Artifacts domain.ArtifactStore
 	Codec     domain.ArchiveCodec
 	Lifecycle SessionLifecycle // nil: no module is asked for its export
-	Clock     domain.Clock
+	// Digester names the states a cut archive compares; nil is
+	// domain.PlainDigester.
+	Digester domain.Digester
+	Clock    domain.Clock
 }
 
 // Do reads (or writes) the file of sessionID up to head (0: its head), for
@@ -444,7 +447,7 @@ func (u ArchiveFile) Do(ctx context.Context, c domain.Caller, sessionID string, 
 		if err != nil {
 			return domain.SessionArchive{}, nil, readArchiveError(s.ID, err)
 		}
-		return u.cut(a, head)
+		return u.cut(ctx, a, head)
 	}
 	snap, err := domain.SessionSnapshotOf(ctx, u.Coord, domain.SnapshotQuery{SessionIDs: []string{sessionID}, Ledger: true, Outside: true, Bindings: true})
 	if err != nil {
@@ -457,12 +460,12 @@ func (u ArchiveFile) Do(ctx context.Context, c domain.Caller, sessionID string, 
 	if err != nil {
 		return domain.SessionArchive{}, nil, err
 	}
-	return u.cut(a, head)
+	return u.cut(ctx, a, head)
 }
 
 // cut is a's file up to head, with its record.
-func (u ArchiveFile) cut(a domain.Archive, head int64) (domain.SessionArchive, []byte, error) {
-	a, err := a.Prefix(head)
+func (u ArchiveFile) cut(ctx context.Context, a domain.Archive, head int64) (domain.SessionArchive, []byte, error) {
+	a, err := a.Prefix(ctx, digesterOf(u.Digester), head)
 	if err != nil {
 		return domain.SessionArchive{}, nil, err
 	}

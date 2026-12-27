@@ -54,17 +54,32 @@ func (p placed) ScopeOf(_ context.Context, home string) (domain.ScopeKey, bool, 
 }
 
 type rig struct {
-	fake  *ciphertest.Fake
-	c     *cipher.Cipher
-	inner domain.ArtifactStore
-	store *artifact.Store
+	fake   *ciphertest.Fake
+	c      *cipher.Cipher
+	inner  domain.ArtifactStore
+	store  *artifact.Store
+	placed placed
+}
+
+// refOf is the ref the sealed store names data in home by: "art_" and the
+// keyed digest under the home's scope.
+func (r *rig) refOf(home string, data []byte) string {
+	sc, _, err := r.placed.ScopeOf(ctx, home)
+	if err != nil {
+		panic(err)
+	}
+	d, err := r.c.Digest(ctx, sc, data)
+	if err != nil {
+		panic(err)
+	}
+	return "art_" + d
 }
 
 func newRig(inner domain.ArtifactStore, other map[string]domain.ScopeKey) *rig {
 	clock := ciphertest.NewClock(t0)
 	fake := ciphertest.NewFake(clock)
 	c := cipher.New(fake, clock)
-	return &rig{fake: fake, c: c, inner: inner, store: artifact.Seal(inner, c, placed{other})}
+	return &rig{fake: fake, c: c, inner: inner, store: artifact.Seal(inner, c, placed{other}), placed: placed{other}}
 }
 
 func localStore(t *testing.T) (*localfs.ArtifactStore, string) {
@@ -78,29 +93,39 @@ func localStore(t *testing.T) (*localfs.ArtifactStore, string) {
 // The contract every ArtifactStore passes, through the sealing decorator,
 // over the memory store and the local directory.
 func TestTheSealedStorePassesTheContractOnMemory(t *testing.T) {
-	artifacttest.Run(t, func(*testing.T) domain.ArtifactStore { return newRig(memory.NewArtifactStore(), nil).store })
+	r := newRig(memory.NewArtifactStore(), nil)
+	artifacttest.RunKeyed(t, func(*testing.T) domain.ArtifactStore {
+		r = newRig(memory.NewArtifactStore(), nil)
+		return r.store
+	}, func(h string, d []byte) string { return r.refOf(h, d) })
 }
 
 func TestTheSealedStorePassesTheContractOnLocalFS(t *testing.T) {
-	artifacttest.Run(t, func(t *testing.T) domain.ArtifactStore {
+	var r *rig
+	artifacttest.RunKeyed(t, func(t *testing.T) domain.ArtifactStore {
 		s, _ := localStore(t)
-		return newRig(s, nil).store
-	})
+		r = newRig(s, nil)
+		return r.store
+	}, func(h string, d []byte) string { return r.refOf(h, d) })
 }
 
 func TestTheSealedStorePassesTheFaultsOnMemory(t *testing.T) {
-	artifacttest.RunFaults(t, func(*testing.T) (domain.ArtifactStore, func(bool)) {
+	var r *rig
+	artifacttest.RunFaultsKeyed(t, func(*testing.T) (domain.ArtifactStore, func(bool)) {
 		inner := memory.NewArtifactStore()
-		return newRig(inner, nil).store, inner.Unavailable
-	})
+		r = newRig(inner, nil)
+		return r.store, inner.Unavailable
+	}, func(h string, d []byte) string { return r.refOf(h, d) })
 }
 
 func TestTheSealedStorePassesTheFaultsOnLocalFS(t *testing.T) {
-	artifacttest.RunFaults(t, func(t *testing.T) (domain.ArtifactStore, func(bool)) {
+	var r *rig
+	artifacttest.RunFaultsKeyed(t, func(t *testing.T) (domain.ArtifactStore, func(bool)) {
 		root := filepath.Join(t.TempDir(), "artifacts")
 		s, err := localfs.NewArtifactStore(root, memory.NewIDGen("tmp"))
 		require.NoError(t, err)
-		return newRig(s, nil).store, func(failing bool) {
+		r = newRig(s, nil)
+		return r.store, func(failing bool) {
 			if failing {
 				require.NoError(t, os.Rename(root, root+".away"))
 				require.NoError(t, os.WriteFile(root, []byte("not a directory"), 0o644))
@@ -109,7 +134,7 @@ func TestTheSealedStorePassesTheFaultsOnLocalFS(t *testing.T) {
 			require.NoError(t, os.Remove(root))
 			require.NoError(t, os.Rename(root+".away", root))
 		}
-	})
+	}, func(h string, d []byte) string { return r.refOf(h, d) })
 }
 
 func randBytes(t *testing.T, n int) []byte {
@@ -282,8 +307,13 @@ func TestADestroyedKeyMakesAReadFail(t *testing.T) {
 	assert.True(t, domain.HasCode(err, domain.CodeCipherKey), "%v", err)
 	_, err = r.store.Stat(ctx, "s1", a.Ref)
 	assert.True(t, domain.HasCode(err, domain.CodeCipherKey), "its description is sealed under the same key: %v", err)
-	_, err = r.store.Put(ctx, "s1", "text/plain", []byte("a document"), "agent", t0)
-	assert.Error(t, err, "the bytes are stored but cannot be told to be the same without the key")
+	// the digest key went with the scope: the same bytes put again have a
+	// new ref under the scope's fresh keys, and the old ref stays unreadable
+	again, err := r.store.Put(ctx, "s1", "text/plain", []byte("a document"), "agent", t0)
+	require.NoError(t, err)
+	assert.NotEqual(t, a.Ref, again.Ref, "the destroyed digest key cannot be told to name the same bytes")
+	_, _, err = r.store.Get(ctx, "s1", a.Ref)
+	assert.Error(t, err, "the old blob does not open under the fresh key")
 }
 
 // A key service that is down is a retryable refusal, not a corrupt blob.
@@ -380,30 +410,22 @@ func TestCopyRules(t *testing.T) {
 	assert.Equal(t, "its description", got.Description)
 	assert.Equal(t, "fork", got.SessionID)
 
-	// another scope: opened and sealed again
-	cnt.gets.Store(0)
-	require.NoError(t, r.store.Copy(ctx, "s1", "elsewhere", a.Ref))
+	// another scope: refused. A blob's ref is the keyed digest under its
+	// own scope, so the destination could not hold it under the same ref;
+	// the caller reads it and puts it there, and gets the destination's ref
+	err = r.store.Copy(ctx, "s1", "elsewhere", a.Ref)
+	assert.True(t, domain.HasCode(err, "conflict.content_scope"), "%v", err)
 	assert.EqualValues(t, 1, cnt.copies.Load(), "no further in-store copy")
-	_, rawElse, err := cnt.ArtifactStore.Get(ctx, "elsewhere", a.Ref)
+	_, err = cnt.ArtifactStore.Stat(ctx, "elsewhere", a.Ref)
+	assert.True(t, domain.HasCode(err, "not_found"), "and nothing is left there: %v", err)
+	moved, err := r.store.Put(ctx, "elsewhere", "text/plain", data, "agent", t0)
 	require.NoError(t, err)
-	assert.NotEqual(t, rawFrom, rawElse)
-	assert.NotEqual(t, len(rawFrom), 0)
-	got, b, err = r.store.Get(ctx, "elsewhere", a.Ref)
-	require.NoError(t, err)
-	assert.Equal(t, data, b)
-	assert.Equal(t, "its description", got.Description)
-	st, err := cnt.ArtifactStore.Stat(ctx, "elsewhere", a.Ref)
-	require.NoError(t, err)
-	assert.True(t, domain.IsSealed(st.Description), "the description is sealed again under the destination's scope")
-
+	assert.NotEqual(t, a.Ref, moved.Ref, "the same bytes in another scope are another ref")
 	require.NoError(t, r.c.Destroy(ctx, vale))
-	_, b, err = r.store.Get(ctx, "elsewhere", a.Ref)
-	require.NoError(t, err, "the copy outlives its source's key")
+	_, b, err = r.store.Get(ctx, "elsewhere", moved.Ref)
+	require.NoError(t, err, "the other scope's blob outlives the first scope's key")
 	assert.Equal(t, data, b)
 	_, _, err = r.store.Get(ctx, "s1", a.Ref)
-	assert.True(t, domain.HasCode(err, domain.CodeCipherKey), "%v", err)
-	// a copy of what cannot be opened is refused, and leaves nothing
-	err = r.store.Copy(ctx, "s1", "elsewhere", a.Ref)
 	assert.True(t, domain.HasCode(err, domain.CodeCipherKey), "%v", err)
 
 	err = r.store.Copy(ctx, "s1", "elsewhere", "art_nope")
@@ -530,9 +552,15 @@ func TestAnUploadSealedUnderTheParticipantsKey(t *testing.T) {
 	_, err = r.store.PutUnder(ctx, ana, "catalog~rpg~packages", "image/png", []byte("z"), "okta|ana", t0)
 	assert.True(t, domain.HasCode(err, domain.CodeContentScope), "%v", err)
 
-	// the same bytes already stored under another key are not silently shared
-	_, err = r.store.PutUnder(ctx, bob, "s1", "text/plain", []byte("the partition's own document"), "okta|bob", t0)
-	assert.True(t, domain.HasCode(err, "conflict.content_scope"), "%v", err)
+	// the same bytes under another key are another ref, not a conflict and
+	// not shared: nothing is comparable across scopes
+	other, err := r.store.PutUnder(ctx, bob, "s1", "text/plain", []byte("the partition's own document"), "okta|bob", t0)
+	require.NoError(t, err)
+	assert.NotEqual(t, shared.Ref, other.Ref, "bob's upload of the partition's bytes is his own ref")
+	_, b, err = r.store.Get(ctx, "s1", other.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, "the partition's own document", string(b))
+	assert.Len(t, mustList(t, r.store, "s1"), 3, "two refs for one plaintext: one per scope")
 	again, err := r.store.PutUnder(ctx, ana, "s1", "image/png", file, "okta|ana", t0.Add(time.Hour))
 	require.NoError(t, err)
 	assert.Equal(t, up.Ref, again.Ref)
@@ -571,6 +599,13 @@ func TestAnUploadIsThePartitionsByDefault(t *testing.T) {
 
 // A blob is sealed again at each put: the same plaintext twice in two homes
 // shares no ciphertext (random nonces), though it shares a ref.
+func mustList(t *testing.T, s domain.ArtifactStore, home string) []domain.Artifact {
+	t.Helper()
+	l, err := s.List(ctx, home)
+	require.NoError(t, err)
+	return l
+}
+
 func TestTheSamePlaintextSealsDifferently(t *testing.T) {
 	inner := memory.NewArtifactStore()
 	r := newRig(inner, nil)
@@ -579,7 +614,79 @@ func TestTheSamePlaintextSealsDifferently(t *testing.T) {
 	b, err := r.store.Put(ctx, "s2", "text/plain", []byte("same bytes"), "x", t0)
 	require.NoError(t, err)
 	assert.Equal(t, a.Ref, b.Ref)
+	assert.NotEqual(t, domain.ArtifactRef([]byte("same bytes")), a.Ref, "a ref is not the plain hash of the plaintext")
 	_, ra, _ := inner.Get(ctx, "s1", a.Ref)
 	_, rb, _ := inner.Get(ctx, "s2", b.Ref)
 	assert.NotEqual(t, ra, rb)
+}
+
+// Two scopes hold one document under different refs, and nothing of one is
+// readable or visible in the other; within a scope the same bytes are one
+// blob, put again, stored once.
+func TestRefsAreKeyedPerScope(t *testing.T) {
+	inner := memory.NewArtifactStore()
+	r := newRig(inner, map[string]domain.ScopeKey{"moor1": moor, "vale2": vale})
+	doc := []byte("one document, two tenants")
+	a, err := r.store.Put(ctx, "s1", "text/plain", doc, "u", t0)
+	require.NoError(t, err)
+	b, err := r.store.Put(ctx, "moor1", "text/plain", doc, "u", t0)
+	require.NoError(t, err)
+	assert.NotEqual(t, a.Ref, b.Ref, "two scopes, two refs")
+	for _, ref := range []string{a.Ref, b.Ref} {
+		assert.NotEqual(t, domain.ArtifactRef(doc), ref, "neither is the plain hash a holder of the file could compute")
+	}
+	// a tenant cannot ask the other's home for its ref
+	_, _, err = r.store.Get(ctx, "moor1", a.Ref)
+	assert.True(t, domain.HasCode(err, "not_found"), "%v", err)
+
+	// dedupe inside a scope, across homes of the scope too: one ref, one
+	// object per home, the first record kept
+	again, err := r.store.Put(ctx, "s1", "text/plain", doc, "other", t0.Add(time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, a, again)
+	assert.Len(t, mustList(t, r.store, "s1"), 1)
+	sib, err := r.store.Put(ctx, "vale2", "text/plain", doc, "u", t0)
+	require.NoError(t, err)
+	assert.Equal(t, a.Ref, sib.Ref, "a home of the same scope names it alike")
+
+	// the digest key's erase renames what a scope holds: a new key, a new ref
+	require.NoError(t, r.c.Destroy(ctx, moor))
+	_, _, err = r.store.Get(ctx, "moor1", b.Ref)
+	assert.True(t, domain.HasCode(err, domain.CodeCipherKey), "%v", err)
+}
+
+// PutNamed on a sealing store takes the ref of the plaintext under the
+// home's scope and no other: a ref a caller computed (the plain hash, the
+// other scope's, a made-up one) is refused, and what it would have named
+// is not stored.
+func TestPutNamedVerifiesTheRef(t *testing.T) {
+	inner := memory.NewArtifactStore()
+	r := newRig(inner, map[string]domain.ScopeKey{"moor1": moor})
+	data := []byte("the bytes a caller names")
+	rec := func(ref, home string) domain.Artifact {
+		return domain.Artifact{Ref: ref, SessionID: home, Mime: "text/plain", Bytes: int64(len(data)), CreatedBy: "u", CreatedAt: t0}
+	}
+	for name, ref := range map[string]string{
+		"the plain hash":        domain.ArtifactRef(data),
+		"another scope's ref":   r.refOf("moor1", data),
+		"a made-up ref":         "art_zero",
+		"another document's":    r.refOf("s1", []byte("something else")),
+		"the right digest, cut": r.refOf("s1", data)[:20],
+	} {
+		_, err := r.store.PutNamed(ctx, rec(ref, "s1"), data)
+		assert.True(t, domain.HasCode(err, "conflict.content_ref"), "%s: %v", name, err)
+		_, err = inner.Stat(ctx, "s1", ref)
+		assert.True(t, domain.HasCode(err, "not_found"), "%s left an object: %v", name, err)
+	}
+	good := r.refOf("s1", data)
+	got, err := r.store.PutNamed(ctx, rec(good, "s1"), data)
+	require.NoError(t, err)
+	assert.Equal(t, good, got.Ref)
+	_, b, err := r.store.Get(ctx, "s1", good)
+	require.NoError(t, err)
+	assert.Equal(t, data, b)
+	// and Put is the same name
+	p, err := r.store.Put(ctx, "s1", "text/plain", data, "u", t0.Add(time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, good, p.Ref)
 }

@@ -53,7 +53,7 @@ func buildActivityFixture(t *testing.T, s SessionsStore, sessionID string) activ
 			Kind: domain.KindBoot, Payload: raw(`{"task":"x"}`), DeliverAt: T0(), CreatedAt: T0()}))
 	}
 	fx.foreign = domain.Note{Type: foreignNoteType, Body: raw(`{"told":"` + fx.children[0].ID + `"}`)}
-	fx.state = domain.Note{Type: stateNoteType, Body: raw(`{"sha256":"0123abcd"}`)}
+	fx.state = domain.Note{Type: stateNoteType, Body: raw(`{"digest":"0123abcd"}`)}
 	require.NoError(t, CommitStamped(ctx, s, c.Due, domain.StepCommit{AgentID: f.one.ID, Epoch: c.Agent.Epoch, Step: 1, Node: nodeA,
 		Out: domain.Step{Recorded: raw(`[]`), Consumed: seqs(c.Due), State: raw(`{}`), Status: domain.AgentRunning, Done: true, Send: sends,
 			Notes: []domain.Note{fx.foreign, fx.state}}}, T0()))

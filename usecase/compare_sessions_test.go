@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/store/memory"
 	"github.com/loaapp/arbor/usecase"
 )
@@ -69,7 +70,7 @@ func (s *compareSession) turn(root, text, recorded, reply, state string) {
 		Send: []domain.Send{{To: domain.ToOutside, Type: "reply", Body: json.RawMessage(`{"text":"` + reply + `"}`)}}}
 	if state != "" {
 		out.State = json.RawMessage(state)
-		out.Notes = []domain.Note{domain.StateNote(out.State)}
+		out.Notes = []domain.Note{statetest.Note(out.State, "")}
 	}
 	out.Notes = append(out.Notes, s.notes...)
 	require.NoError(s.t, coordtest.CommitStamped(ctx, s.coord, c.Due, domain.StepCommit{AgentID: agent, Epoch: c.Agent.Epoch, Step: 1, Node: "n", Out: out}, T0))

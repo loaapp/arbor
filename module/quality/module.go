@@ -181,14 +181,15 @@ func (m *Module) Store() Store { return m.d.Store }
 // session's deletion takes it.
 func Home(app string) string { return "quality~" + url.PathEscape(app) + "~prefixes" }
 
-// Digest is a prefix file's name: the SHA-256 of its bytes, hex.
+// Digest is a prefix file's name on a node whose blob store does not seal:
+// the SHA-256 of its bytes, hex. A sealing store names it by a keyed digest
+// instead, and the module records the name the store gave (CaptureCase).
 func Digest(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-// blobRef is the blob store's ref of a prefix (domain.ArtifactRef of the
-// same bytes).
+// blobRef is the blob store's ref of a prefix named by digest.
 func blobRef(digest string) string { return "art_" + digest }
 
 // ---- the module's faces ---------------------------------------------------------------------

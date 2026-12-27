@@ -85,3 +85,17 @@ func (f *faultySource) Destroy(ctx context.Context, s domain.ScopeKey) error {
 	}
 	return f.KeySource.Destroy(ctx, s)
 }
+
+func (f *faultySource) DigestKey(ctx context.Context, s domain.ScopeKey, g int) (domain.DigestKey, error) {
+	if err := f.enter(); err != nil {
+		return domain.DigestKey{}, err
+	}
+	return f.KeySource.DigestKey(ctx, s, g)
+}
+
+func (f *faultySource) ReplaceDigestKey(ctx context.Context, s domain.ScopeKey) (int, error) {
+	if err := f.enter(); err != nil {
+		return 0, err
+	}
+	return f.KeySource.ReplaceDigestKey(ctx, s)
+}
