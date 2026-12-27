@@ -60,7 +60,9 @@ func agentsJoin(now string) string {
 
 const (
 	// heldSQL is an agent's projection holding a call (domain.Shown(a).Held).
-	heldSQL = `CASE WHEN jsonb_typeof(a.projection -> 'held') = 'array' THEN jsonb_array_length(a.projection -> 'held') ELSE 0 END > 0`
+	// (a sealed projection keeps the count clear, held_n, beside its sealed whole)
+	heldSQL = `CASE WHEN jsonb_typeof(a.projection -> 'held') = 'array' THEN jsonb_array_length(a.projection -> 'held')
+		WHEN jsonb_typeof(a.projection -> 'held_n') = 'number' THEN (a.projection ->> 'held_n')::int ELSE 0 END > 0`
 	// chipSQL is the chip, as domain.SessionChip(domain.SessionStateOf(...)):
 	// a closed or archived session is its status, a closing one idle; else a
 	// parked root, a turn open, a held call, else idle (over agentsJoin's g).
