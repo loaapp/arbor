@@ -373,6 +373,9 @@ func (s *CoordinationStore) CreateSession(ctx context.Context, ses domain.Sessio
 			return err
 		}
 	}
+	if err := domain.CheckBootsScope(ses, boots); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.unlock()
 	if _, ok := s.sessions[ses.ID]; ok {
@@ -442,6 +445,7 @@ func (s *CoordinationStore) CreateSession(ctx context.Context, ses domain.Sessio
 		s.putAgent(&ac)
 	}
 	for _, m := range boots {
+		m.Content = domain.ContentOwner{} // never stored
 		s.insertMessage(m, m.DeliverAt)
 		s.notifyWork(domain.WorkNotice{AgentID: m.ToAgent, SessionID: m.SessionID})
 	}
@@ -528,6 +532,9 @@ func (s *CoordinationStore) EnsureRootInstance(ctx context.Context, inst domain.
 	if !ok {
 		return domain.Agent{}, false, domain.NotFound("session", a.SessionID)
 	}
+	if err := domain.CheckContentScope(*ses, "", inst.Content); err != nil {
+		return domain.Agent{}, false, err
+	}
 	if ses.Status == domain.SessionArchived {
 		return domain.Agent{}, false, domain.ErrSessionArchived(ses.ID)
 	}
@@ -610,6 +617,10 @@ func (s *CoordinationStore) JoinParticipant(ctx context.Context, sessionID strin
 	if !ok {
 		return domain.Participant{}, domain.NotFound("session", sessionID)
 	}
+	if err := domain.CheckContentScope(*ses, "", p.Content); err != nil {
+		return domain.Participant{}, err
+	}
+	p.Content = domain.ContentOwner{} // never stored
 	if ses.Status == domain.SessionArchived {
 		return domain.Participant{}, domain.ErrSessionArchived(sessionID)
 	}
@@ -1132,6 +1143,9 @@ func (s *CoordinationStore) ForkSession(ctx context.Context, cmd domain.ForkCmd,
 	if !ok {
 		return domain.Session{}, domain.NotFound("session", cmd.From)
 	}
+	if err := domain.CheckContentScope(*origin, "", cmd.Content); err != nil {
+		return domain.Session{}, err
+	}
 	if origin.Status == domain.SessionArchived {
 		return domain.Session{}, domain.ErrSessionArchived(cmd.From)
 	}
@@ -1299,6 +1313,9 @@ func (s *CoordinationStore) ImportSession(ctx context.Context, cmd domain.Import
 	if err != nil {
 		return domain.Session{}, err
 	}
+	if err := domain.CheckContentScope(plan.Session, "", cmd.Content); err != nil {
+		return domain.Session{}, err
+	}
 	for _, a := range plan.Agents {
 		if _, ok := s.agents[a.ID]; ok {
 			return domain.Session{}, domain.New(domain.CodeDuplicate, fmt.Sprintf("agent %q already exists", a.ID))
@@ -1441,6 +1458,8 @@ func (s *CoordinationStore) AppendEvents(ctx context.Context, sessionID string, 
 	defer s.unlock()
 	if ses, ok := s.sessions[sessionID]; !ok {
 		return domain.NotFound("session", sessionID)
+	} else if err := domain.CheckEventsScope(*ses, events); err != nil {
+		return err
 	} else if ses.Status == domain.SessionArchived {
 		return domain.ErrSessionArchived(sessionID)
 	}
@@ -1514,6 +1533,12 @@ func (s *CoordinationStore) InsertMessage(ctx context.Context, m domain.Message,
 	}
 	s.mu.Lock()
 	defer s.unlock()
+	if ses := s.sessions[m.SessionID]; ses != nil {
+		if err := domain.CheckContentScope(*ses, "", m.Content); err != nil {
+			return 0, false, err
+		}
+	}
+	m.Content = domain.ContentOwner{} // never stored
 	to, ok := s.agents[m.ToAgent]
 	if !ok {
 		if ses := s.sessions[m.SessionID]; ses != nil && ses.Status == domain.SessionArchived {
@@ -1884,6 +1909,11 @@ func (s *CoordinationStore) CommitStep(ctx context.Context, c domain.StepCommit,
 	a, ok := s.agents[c.AgentID]
 	if !ok {
 		return domain.NotFound("agent", c.AgentID)
+	}
+	if ses, ok := s.sessions[a.SessionID]; ok {
+		if err := domain.CheckContentScope(*ses, c.SessionID, c.Content); err != nil {
+			return err
+		}
 	}
 	if a.Status == domain.AgentClosed {
 		return domain.Conflict(domain.CodeAgentClosed, fmt.Sprintf("agent %q is closed", a.ID)).WithRetryable(false)

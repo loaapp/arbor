@@ -491,6 +491,10 @@ type turnRun struct {
 	root  context.Context
 	ctx   context.Context
 	agent domain.Agent // State follows the turn's commits; the rest is the claim-time row
+	// content is the app and partition the turn's session's content is
+	// sealed under (domain.ContentOwnerOf of the row the turn loaded),
+	// stated on its commits with the agent's session id.
+	content domain.ContentOwner
 	// stateOf and stateSHA cache the hash of agent.State (stateBefore):
 	// stateOf the bytes it was taken of. Under xmu.
 	stateOf  json.RawMessage
@@ -857,6 +861,9 @@ func (n *Node) runTurn(ctx context.Context, r *resident, c domain.Claim, via tur
 	// on its span and its steps', its log lines, its metrics, and the
 	// baggage the layers below stamp from.
 	t.release, t.revision = ses.Definition.Release, ses.Definition.Revision
+	// the scope the session's content is sealed under, stated on every
+	// commit of the turn (D4): the store refuses one that is not the row's
+	t.content = domain.ContentOwnerOf(ses)
 	t.ingress = ses.Labels[ingressLabel]
 	// so is its kind: the stats leave a replay's metrics out by it
 	t.kind = string(ses.Kind.OrLive())
@@ -1724,6 +1731,7 @@ func (t *turnRun) commit(ctx context.Context, c domain.StepCommit) error {
 	// the commit's own span, under the step's; the delivery after it stays
 	// under the step (its ctx is not this one)
 	_, span := t.n.d.Tracer.Start(ctx, "arbor.kernel.commit", trace.WithAttributes(t.facets(c.Step).Attributes()...))
+	c.SessionID, c.Content = t.agent.SessionID, t.content
 	err = t.n.d.Coord.CommitStep(ctx, c, began)
 	if err != nil {
 		span.RecordError(err)

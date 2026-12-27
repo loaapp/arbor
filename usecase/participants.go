@@ -70,6 +70,7 @@ func (u JoinParticipant) Join(ctx context.Context, c domain.Caller, cmd JoinPart
 	if p.Subject == c.Identity.Subject {
 		p.Scopes = domain.NormalizeScopes(c.Identity.Scopes)
 	}
+	p.Content = domain.ContentOwnerOf(seats.Session)
 	joined, err := u.Coord.JoinParticipant(ctx, seats.Session.ID, p, max)
 	return JoinResult{Participant: joined}, err
 }

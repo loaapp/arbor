@@ -289,6 +289,7 @@ func (u ForkSession) Do(ctx context.Context, c domain.Caller, cmd ForkSessionCmd
 	if err := u.ownForkBlobs(ctx, origin.ID, fc, scan, rekeyed); err != nil {
 		return ForkSessionResult{}, err
 	}
+	fc.Content = domain.ContentOwnerOf(origin)
 	disarm := armKernel(u.Faults, fc.NewID, cmd.Intercepts)
 	ses, err := u.Coord.ForkSession(ctx, fc, u.Clock.Now())
 	if err != nil {

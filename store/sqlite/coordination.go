@@ -36,6 +36,9 @@ func (s *Store) CreateSession(ctx context.Context, ses domain.Session, roots []d
 			return err
 		}
 	}
+	if err := domain.CheckBootsScope(ses, boots); err != nil {
+		return err
+	}
 	return s.run(ctx, "CreateSession", func(t *tx) error {
 		if _, ok, err := t.getSession(ses.ID); err != nil {
 			return err
@@ -248,6 +251,9 @@ func (s *Store) EnsureRootInstance(ctx context.Context, inst domain.RootInstance
 		if !ok {
 			return domain.NotFound("session", a.SessionID)
 		}
+		if err := domain.CheckContentScope(ses, "", inst.Content); err != nil {
+			return err
+		}
 		if ses.Status == domain.SessionArchived {
 			return domain.ErrSessionArchived(ses.ID)
 		}
@@ -344,6 +350,10 @@ func (s *Store) JoinParticipant(ctx context.Context, sessionID string, p domain.
 		if !ok {
 			return domain.NotFound("session", sessionID)
 		}
+		if err := domain.CheckContentScope(ses, "", p.Content); err != nil {
+			return err
+		}
+		p.Content = domain.ContentOwner{} // never stored
 		if ses.Status == domain.SessionArchived {
 			return domain.ErrSessionArchived(ses.ID)
 		}
@@ -681,6 +691,8 @@ func (s *Store) AppendEvents(ctx context.Context, sessionID string, events []dom
 			return err
 		} else if !ok {
 			return domain.NotFound("session", sessionID)
+		} else if err := domain.CheckEventsScope(ses, events); err != nil {
+			return err
 		} else if ses.Status == domain.SessionArchived {
 			return domain.ErrSessionArchived(sessionID)
 		}
@@ -745,6 +757,15 @@ func (s *Store) InsertMessage(ctx context.Context, m domain.Message, now time.Ti
 	var stored bool
 	var seq int64
 	err := s.run(ctx, "InsertMessage", func(t *tx) error {
+		if !m.Content.IsZero() { // only a stated scope is compared: no read for none
+			if ses, ok, err := t.getSession(m.SessionID); err != nil {
+				return err
+			} else if ok {
+				if err := domain.CheckContentScope(ses, "", m.Content); err != nil {
+					return err
+				}
+			}
+		}
 		to, err := t.getAgent(m.ToAgent)
 		if err != nil {
 			return err
@@ -1156,6 +1177,17 @@ func (s *Store) CommitStep(ctx context.Context, c domain.StepCommit, now time.Ti
 		}
 		if a == nil {
 			return domain.NotFound("agent", c.AgentID)
+		}
+		if c.SessionID != "" || !c.Content.IsZero() { // only a stated scope is compared
+			ses, ok, err := t.getSession(a.SessionID)
+			if err != nil {
+				return err
+			}
+			if ok {
+				if err := domain.CheckContentScope(ses, c.SessionID, c.Content); err != nil {
+					return err
+				}
+			}
 		}
 		if a.Status == domain.AgentClosed {
 			return domain.Conflict(domain.CodeAgentClosed, fmt.Sprintf("agent %q is closed", a.ID)).WithRetryable(false)

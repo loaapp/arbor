@@ -20,8 +20,9 @@ import (
 // fixture's step) and the modules' stores are not held. Change this test,
 // runtime/activity_note.go and CLAUDE.md's rule together.
 var stepCommitters = map[string]string{
-	"runtime/turn.go": "the runtime's one commit site: it stamps every step's activity note (activity_note.go) before the commit",
-	"chaos.go":        "the chaos decorator passes the commit it is handed through to the store it wraps",
+	"runtime/turn.go":          "the runtime's one commit site: it stamps every step's activity note (activity_note.go) before the commit",
+	"chaos.go":                 "the chaos decorator passes the commit it is handed through to the store it wraps",
+	"content/kernel/kernel.go": "the content codec passes the commit it is handed through to the store it wraps",
 }
 
 func TestEveryStepIsCommittedWhereItsActivityIsStamped(t *testing.T) {

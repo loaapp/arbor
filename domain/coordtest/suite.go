@@ -128,7 +128,7 @@ func SessionsGroup() Group[SessionsStore] {
 		"ForkOfAnImportReadsItsOwnStates":                  testForkOfAnImportReadsItsOwnStates,
 		"PrefixOfAForksArchiveIsCut":                       testPrefixOfAForksArchiveIsCut,
 		"ForkWithOverlappingIDsRekeysAsRekeyIDs":           testForkWithOverlappingIDsRekeysAsRekeyIDs,
-	}, archiveScenarios, importScenarios, sessionStepScenarios, lifecycleScenarios, successorScenarios, kindScenarios, speakerSessionScenarios, bounceForkScenarios, forkAtScenarios, bindingCreatedScenarios, placementSessionScenarios, principalScenarios, clockScenarios, erasingScenarios, createScenarios, readRuleSessionScenarios, lifecycleRowScenarios, openTurnPollScenarios, tallyScenarios, importOriginScenarios, importFactsScenarios)}
+	}, archiveScenarios, importScenarios, sessionStepScenarios, lifecycleScenarios, successorScenarios, kindScenarios, speakerSessionScenarios, bounceForkScenarios, forkAtScenarios, bindingCreatedScenarios, placementSessionScenarios, principalScenarios, clockScenarios, erasingScenarios, createScenarios, readRuleSessionScenarios, lifecycleRowScenarios, openTurnPollScenarios, tallyScenarios, importOriginScenarios, importFactsScenarios, contentScopeScenarios)}
 }
 
 // ActorsGroup is the Actors scenarios, the actors of a session: subtree

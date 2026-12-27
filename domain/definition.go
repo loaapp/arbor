@@ -37,16 +37,16 @@ import (
 // (Session.Grants, Session.Caps, Agent.Caps): resolved from the definition
 // at creation and changed by the kernel's operations after.
 type Definition struct {
-	App       string
-	Release   string
-	Revision  int
-	Partition string
+	App       string `content:"clear"`
+	Release   string `content:"clear"`
+	Revision  int    `content:"clear"`
+	Partition string `content:"clear"`
 	// PartitionMode is the partition's mode as the release declares it
 	// (many, one, once); "" when the session has no partition.
-	PartitionMode PartitionMode
-	Build         string
-	Manifest      json.RawMessage
-	Params        json.RawMessage
+	PartitionMode PartitionMode   `content:"clear"`
+	Build         string          `content:"clear"`
+	Manifest      json.RawMessage `content:"clear"`
+	Params        json.RawMessage `content:"head"`
 }
 
 // withParams is the definition with other params (a fork's, which add its

@@ -635,6 +635,9 @@ func (u CreateSession) open(ctx context.Context, o opening) (CreateSessionResult
 			return CreateSessionResult{}, err
 		}
 	}
+	for i := range boots {
+		boots[i].Content = domain.ContentOwnerOf(session)
+	}
 	disarm := armKernel(u.Faults, session.ID, cmd.Intercepts)
 	if err := u.Coord.CreateSession(ctx, session, roots, boots, binds); err != nil {
 		disarm()

@@ -23,11 +23,15 @@ func (s *CoordinationStore) ImportSession(ctx context.Context, cmd domain.Import
 		return domain.Session{}, err
 	}
 	n := int64(0)
-	if _, err := domain.PlanImport(cmd, now, func() int64 { n++; return n }); err != nil {
+	counted, err := domain.PlanImport(cmd, now, func() int64 { n++; return n })
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if err := domain.CheckContentScope(counted.Session, "", cmd.Content); err != nil {
 		return domain.Session{}, err
 	}
 	var out domain.Session
-	err := s.retry(ctx, "import session", func() error {
+	err = s.retry(ctx, "import session", func() error {
 		var positions []int64
 		if err := s.pool.QueryRow(ctx, `SELECT coalesce(array_agg(p), '{}') FROM (SELECT nextval('ledger_pos') AS p FROM generate_series(1, $1::bigint)) x`, n).Scan(&positions); err != nil {
 			return mapErr(ctx, err)

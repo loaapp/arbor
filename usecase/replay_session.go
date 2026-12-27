@@ -248,7 +248,7 @@ func (u FeedReplay) Do(ctx context.Context, c domain.Caller) (FeedReplayResult, 
 		if err := json.Unmarshal(input.Payload, &p); err != nil {
 			return FeedReplayResult{}, domain.Internal("read the origin's join", err)
 		}
-		if _, err := u.Coord.JoinParticipant(ctx, fork.ID, domain.Participant{Role: p.Role, Subject: p.Subject, Audience: p.Audience, JoinedAt: now}, 0); err != nil {
+		if _, err := u.Coord.JoinParticipant(ctx, fork.ID, domain.Participant{Role: p.Role, Subject: p.Subject, Audience: p.Audience, JoinedAt: now, Content: domain.ContentOwnerOf(fork)}, 0); err != nil {
 			if domain.HasCode(err, "conflict") {
 				return stop(fmt.Sprintf("the origin's join of %s as %s cannot be replayed: %s", p.Subject, p.Role, domain.As(err).Reason))
 			}
@@ -293,7 +293,7 @@ func (u FeedReplay) Do(ctx context.Context, c domain.Caller) (FeedReplayResult, 
 	if answering != nil {
 		id = CallAnswerID(to, *answering)
 	}
-	m := domain.Message{ID: id, SessionID: fork.ID, ToAgent: to, Kind: domain.MessageKind(input.Kind), Payload: payload,
+	m := domain.Message{ID: id, SessionID: fork.ID, Content: domain.ContentOwnerOf(fork), ToAgent: to, Kind: domain.MessageKind(input.Kind), Payload: payload,
 		DeliverAt: now, CreatedAt: now, TraceContext: domain.TraceContextFrom(ctx)}
 	seq, _, err := u.Coord.InsertMessage(ctx, m, now)
 	if err != nil {

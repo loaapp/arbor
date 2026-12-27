@@ -614,6 +614,36 @@ RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
      WHERE ord < cardinality(string_to_array(trim(leading '/' from p_path), '/')) AND seg <> '';
 $$;
 
+-- _content_scope is domain.ContentScope's key of a session row: an import's
+-- origin when it has one, else the session's partition, else its app.
+CREATE OR REPLACE FUNCTION _content_scope(p_s session)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE
+        WHEN coalesce(p_s.origin_app, '') <> '' THEN
+            CASE WHEN coalesce(p_s.origin_partition, '') <> ''
+                 THEN 'app/' || p_s.origin_app || '/partition/' || p_s.origin_partition
+                 ELSE 'app/' || p_s.origin_app END
+        WHEN coalesce(p_s.partition, '') <> '' THEN 'app/' || p_s.app || '/partition/' || p_s.partition
+        ELSE 'app/' || p_s.app END
+$$;
+
+-- _check_content_scope is domain.CheckContentScope (D4, docs/2026-12-26-design-
+-- content-encryption.md §3.3): a write that states its session or its content
+-- scope states the session row's, else conflict.content_scope; a write that
+-- states neither ('' or NULL) is not compared. Called under the row it
+-- compares with, before anything is written.
+CREATE OR REPLACE FUNCTION _check_content_scope(p_s session, p_session text, p_scope text)
+RETURNS void LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    IF coalesce(p_session, '') <> '' AND p_session <> p_s.id THEN
+        RAISE EXCEPTION 'conflict.content_scope: the write names session %, not the session % it lands in', p_session, p_s.id;
+    END IF;
+    IF coalesce(p_scope, '') <> '' AND p_scope <> _content_scope(p_s) THEN
+        RAISE EXCEPTION 'conflict.content_scope: the write names scope %, not session %''s content scope %', p_scope, p_s.id, _content_scope(p_s);
+    END IF;
+END;
+$$;
+
 -- set_caps is CoordinationStore.SetCaps: the caps of one agent of the
 -- session, or the session's own (p_agent ''); validated by the caller. The
 -- session row is locked as a commit locks it, so a commit evaluates the
@@ -2298,6 +2328,7 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'not_found.session: session "%" not found', v_a.session_id;
     END IF;
+    PERFORM _check_content_scope(v_s, NULL, p_agent ->> 'content_scope');
     IF v_s.status = 'archived' THEN
         RAISE EXCEPTION 'conflict.session_archived: session "%" is archived: it takes no more writes', v_s.id;
     END IF;
@@ -2379,6 +2410,7 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'not_found.session: session "%" not found', p_session;
     END IF;
+    PERFORM _check_content_scope(v_s, NULL, p_participant ->> 'content_scope');
     IF v_s.status = 'archived' THEN
         RAISE EXCEPTION 'conflict.session_archived: session "%" is archived: it takes no more writes', p_session;
     END IF;
@@ -2555,16 +2587,21 @@ SET enable_seqscan = off
 AS $$
 DECLARE
     v_e jsonb;
+    v_s session;
     v_after bigint := _ledger_pos();
 BEGIN
     -- the session row first, as a commit takes it: an entry written beside
     -- a commit that makes a binding waits for it, so one of the two binders
     -- sees both the entry and the binding
     PERFORM 1 FROM session x WHERE x.id = p_session FOR NO KEY UPDATE;
+    SELECT x.* INTO v_s FROM session x WHERE x.id = p_session;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'not_found.session: session "%" not found', p_session;
     END IF;
-    IF (SELECT x.status FROM session x WHERE x.id = p_session) = 'archived' THEN
+    FOR v_e IN SELECT value FROM jsonb_array_elements(_jsonb_array(p_events)) LOOP
+        PERFORM _check_content_scope(v_s, NULL, v_e ->> 'content_scope');
+    END LOOP;
+    IF v_s.status = 'archived' THEN
         RAISE EXCEPTION 'conflict.session_archived: session "%" is archived: it takes no more writes', p_session;
     END IF;
     v_after := _ledger_pos();
@@ -2598,6 +2635,7 @@ SET enable_seqscan = off
 AS $$
 DECLARE
     v_m message;
+    v_s session;
     v_seq bigint;
 BEGIN
     v_m := jsonb_populate_record(NULL::message, p_msg);
@@ -2609,7 +2647,8 @@ BEGIN
         RAISE EXCEPTION 'not_found.agent: agent "%" not found', v_m.to_agent;
     END IF;
     -- the session row first: its positions commit in order
-    PERFORM 1 FROM session s WHERE s.id = (SELECT x.session_id FROM agent x WHERE x.id = v_m.to_agent) FOR NO KEY UPDATE;
+    SELECT s.* INTO v_s FROM session s WHERE s.id = (SELECT x.session_id FROM agent x WHERE x.id = v_m.to_agent) FOR NO KEY UPDATE;
+    PERFORM _check_content_scope(v_s, NULL, p_msg ->> 'content_scope');
     -- idempotent on the message's id within its session: a post made again
     -- under the same id answers the stored one (read under the session's lock)
     SELECT x.seq INTO v_seq FROM message x WHERE x.session_id = v_m.session_id AND x.message_id = v_m.message_id LIMIT 1;
@@ -3062,7 +3101,8 @@ CREATE OR REPLACE FUNCTION commit_step(
     p_state text, p_status text, p_projection jsonb,
     p_sends jsonb, p_labels jsonb, p_meter jsonb,
     p_spawn_bindings jsonb, p_subscribe jsonb,
-    p_done boolean, p_max_depth integer, p_now timestamptz)
+    p_done boolean, p_max_depth integer, p_now timestamptz,
+    p_session text DEFAULT NULL, p_scope text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql
 SET enable_seqscan = off
 AS $$
@@ -3104,6 +3144,7 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'not_found.agent: agent "%" not found', p_agent;
     END IF;
+    PERFORM _check_content_scope(v_ses, p_session, p_scope);
     IF ag.status = 'closed' THEN
         RAISE EXCEPTION 'conflict.agent_closed: agent "%" is closed', ag.id;
     END IF;
@@ -4336,7 +4377,7 @@ CREATE OR REPLACE VIEW v_bindings AS
 CREATE OR REPLACE FUNCTION fork_session(p_from text, p_at bigint, p_new text, p_agents jsonb, p_bindings jsonb,
                                         p_states jsonb, p_params jsonb, p_by text, p_now timestamptz,
                                         p_definition jsonb, p_kind text, p_as_of timestamptz, p_caps jsonb,
-                                        p_state_hashes jsonb)
+                                        p_state_hashes jsonb, p_scope text DEFAULT NULL)
 RETURNS SETOF session LANGUAGE plpgsql
 SET enable_seqscan = off
 AS $$
@@ -4371,6 +4412,7 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'not_found.session: session "%" not found', p_from;
     END IF;
+    PERFORM _check_content_scope(v_origin, NULL, p_scope);
     IF v_origin.status = 'archived' THEN
         RAISE EXCEPTION 'conflict.session_archived: session "%" is archived: it takes no more writes', p_from;
     END IF;

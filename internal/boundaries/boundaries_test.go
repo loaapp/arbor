@@ -180,6 +180,9 @@ var allowed = map[string][]string{
 	// a domain.KeySource; its contract suite is domain/ciphertest. TestContentCryptoStaysApart
 	// holds the key derivation to domain
 	"content/cipher": {"domain"},
+	// the content codec over the kernel store: domain alone (the root wires it over a
+	// store; its tests may name the stores)
+	"content/kernel": {"domain"},
 	"model/exchange": {"domain"},
 	// the provider registry fills a header from a credential source on the
 	// request (docs/2026-12-20-design-credential-sources.md): it holds the contract
@@ -348,7 +351,7 @@ func TestLayering(t *testing.T) {
 		"module/coding/provision", "module/coding/provision/provisiontest", "module/coding/provision/docker", "module/coding/control", "module/coding/control/controltest", "module/coding/daemontest", "module/coding/remote",
 		"module/connections", "module/connections/recipes", "module/connections/storetest", "module/connections/store/memory", "module/connections/store/sqlite", "module/connections/store/postgres",
 		"module/console", "module/quality/check", "module/quality/match", "nodemod",
-		"jsonmerge", "jsonschema", "textindex", "content/cipher", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
+		"jsonmerge", "jsonschema", "textindex", "content/cipher", "content/kernel", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
 		"storeerr", "storeerr/sqliteerr", "storeerr/pgerr", "storeerr/rediserr",
 		"uplink", "uplink/edge", "uplink/uplinktest",
 		"catalog", "catalog/catalogtest", "catalog/store/memory", "catalog/store/sqlite", "catalog/store/postgres",
@@ -396,11 +399,11 @@ func TestModulesStayApart(t *testing.T) {
 // (the root package), the stores' own packages, the contract suite's entry
 // point and the test harness. Everyone else declares the one or two of the
 // kernel's eight interfaces it uses (docs/2026-10-04-design-catalog.md §2).
-var coordinationStoreAllowed = []string{".", "store", "domain/coordtest", "arbortest"}
+var coordinationStoreAllowed = []string{".", "store", "domain/coordtest", "arbortest", "content/kernel"}
 
 // The kernel's store is eight interfaces, and a consumer takes the ones it
 // uses: no package but the root, the stores, the contract suite and
-// arbortest holds domain.CoordinationStore in a struct field or takes it as
+// arbortest and the content codec (content/kernel, a decorator over a store) hold domain.CoordinationStore in a struct field or takes it as
 // a parameter (tests may).
 func TestCoordinationStoreOnlyAtTheRoot(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))

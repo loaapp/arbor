@@ -19,6 +19,7 @@ import (
 	"github.com/loaapp/arbor/archive"
 	"github.com/loaapp/arbor/auth"
 	"github.com/loaapp/arbor/catalog"
+	contentkernel "github.com/loaapp/arbor/content/kernel"
 	"github.com/loaapp/arbor/credentials/awsfed"
 	"github.com/loaapp/arbor/directory"
 	"github.com/loaapp/arbor/domain"
@@ -765,6 +766,13 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	var addresses map[string]string
 	if deps.Stores == nil {
 		addresses = cfg.storeAddresses()
+	}
+	// the content codec over the kernel's store (docs/2026-12-26-design-
+	// content-encryption.md §9), where a content cipher or key source is given
+	// (a test configuration until C9): the codec is the identity until the
+	// wave that seals, so a node with neither runs on the store as opened
+	if deps.ContentCipher != nil || deps.ContentKeySource != nil {
+		stores.Coord = contentkernel.Wrap(stores.Coord)
 	}
 	var chaos *Chaos
 	var kernelFaults domain.KernelFaults

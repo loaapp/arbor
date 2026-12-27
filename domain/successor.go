@@ -22,8 +22,8 @@ import (
 // session's inputs (the partition input is the predecessor's partition,
 // whatever they say) and its labels.
 type SuccessorSpec struct {
-	Params json.RawMessage   `json:"params,omitempty"`
-	Labels map[string]string `json:"labels,omitempty"`
+	Params json.RawMessage   `json:"params,omitempty" content:"seal"`
+	Labels map[string]string `json:"labels,omitempty" content:"clear"`
 }
 
 // validate checks the request's shape: params, when given, an object.
