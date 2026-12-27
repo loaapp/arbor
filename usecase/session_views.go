@@ -76,8 +76,11 @@ type SessionViews struct {
 	// States reads a state document by its hash for a session (StateDocs:
 	// the step's drawer's documents and diff); nil gives the actor row's
 	// document alone.
-	States func(ctx context.Context, s domain.Session, sha256 string) (json.RawMessage, bool, error)
-	Clock  domain.Clock
+	States func(ctx context.Context, s domain.Session, digest string) (json.RawMessage, bool, error)
+	// Digester names a state by its digest, to tell the actor row's state
+	// from a step's document; nil is domain.PlainDigester.
+	Digester domain.Digester
+	Clock    domain.Clock
 }
 
 // SessionHead is what the session's every page draws in its head.

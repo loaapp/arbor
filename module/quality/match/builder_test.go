@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/module/quality/match"
 )
 
@@ -105,7 +106,7 @@ func (l *ledger) commit(s step) []int64 {
 		ts.Notes = append(ts.Notes, domain.LabelsNote(s.labels))
 	}
 	if s.state != "" {
-		ts.Notes = append(ts.Notes, domain.StateNote(json.RawMessage(s.state)))
+		ts.Notes = append(ts.Notes, statetest.Note(json.RawMessage(s.state), ""))
 	}
 	p := l.row(domain.LedgerEntry{Entry: domain.EntryStep, FromAgent: s.agent, Epoch: 1, Step: ts})
 	ts.Pos = p

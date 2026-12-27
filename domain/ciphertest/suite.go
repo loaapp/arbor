@@ -50,6 +50,7 @@ func Run(t *testing.T, open func(t *testing.T) Harness) {
 		{"SourceDataKeys", true, sourceDataKeys},
 		{"SourceSubkeys", true, sourceSubkeys},
 		{"SourceRotation", true, sourceRotation},
+		{"SourceDigestKeys", true, sourceDigestKeys},
 		{"SourceDestroy", true, sourceDestroy},
 		{"SourceFailures", true, sourceFailures},
 		{"SealOpenRoundTrip", false, sealOpenRoundTrip},
@@ -172,13 +173,13 @@ func sourceSubkeys(t *testing.T, h Harness) {
 	ctx := context.Background()
 	dk, err := h.Source.DataKey(ctx, partA, 0)
 	noErr(t, err)
-	d1, err := h.Source.Subkey(ctx, partA, 0, domain.PurposeDigest)
+	d1, err := h.Source.Subkey(ctx, partA, 0, domain.PurposeStream)
 	noErr(t, err)
-	d2, err := h.Source.Subkey(ctx, partA, 1, domain.PurposeDigest)
+	d2, err := h.Source.Subkey(ctx, partA, 1, domain.PurposeStream)
 	noErr(t, err)
-	s1, err := h.Source.Subkey(ctx, partA, 0, domain.PurposeStream)
+	s1, err := h.Source.Subkey(ctx, partA, 0, "other")
 	noErr(t, err)
-	o1, err := h.Source.Subkey(ctx, partB, 0, domain.PurposeDigest)
+	o1, err := h.Source.Subkey(ctx, partB, 0, domain.PurposeStream)
 	noErr(t, err)
 	if len(d1) != 32 {
 		t.Fatalf("a subkey is 32 bytes, got %d", len(d1))
@@ -199,7 +200,7 @@ func sourceRotation(t *testing.T, h Harness) {
 	ctx := context.Background()
 	v1, err := h.Source.DataKey(ctx, partA, 0)
 	noErr(t, err)
-	digest1, err := h.Source.Subkey(ctx, partA, domain.DigestKeyVersion, domain.PurposeDigest)
+	digest1, err := h.Source.DigestKey(ctx, partA, 0)
 	noErr(t, err)
 	v, err := h.Source.Rotate(ctx, partA)
 	noErr(t, err)
@@ -214,9 +215,110 @@ func sourceRotation(t *testing.T, h Harness) {
 	old, err := h.Source.DataKey(ctx, partA, 1)
 	noErr(t, err)
 	equal(t, old.Key, v1.Key, "version 1 after a rotation")
-	digest2, err := h.Source.Subkey(ctx, partA, domain.DigestKeyVersion, domain.PurposeDigest)
+	digest2, err := h.Source.DigestKey(ctx, partA, 0)
 	noErr(t, err)
-	equal(t, digest2, digest1, "the digest subkey (version DigestKeyVersion) across a rotation")
+	if digest2.Generation != digest1.Generation || digest2.ID != digest1.ID {
+		t.Fatalf("a rotation of the data key moved the digest key: %s to %s", digest1.ID, digest2.ID)
+	}
+	equal(t, digest2.Key, digest1.Key, "the digest key across a rotation of the data key")
+}
+
+// sourceDigestKeys is D15: a scope's digest key is its own lineage, made on
+// first use, 32 random bytes that are not the data key nor derived from it,
+// never moved by a rotation of the data key, replaced only on request (the
+// next generation, the older still readable for a re-hash) and destroyed
+// with its scope.
+func sourceDigestKeys(t *testing.T, h Harness) {
+	ctx := context.Background()
+	k, err := h.Source.DigestKey(ctx, partA, 0)
+	noErr(t, err)
+	if len(k.Key) != 32 {
+		t.Fatalf("a digest key is 32 bytes, got %d", len(k.Key))
+	}
+	if k.Generation != 1 || k.ID != domain.DigestKeyIDOf(partA, 1) {
+		t.Fatalf("the first digest key of a scope is generation 1 named <scope>#d1, got %d %q", k.Generation, k.ID)
+	}
+	dk, err := h.Source.DataKey(ctx, partA, 0)
+	noErr(t, err)
+	if bytes.Equal(k.Key, dk.Key) {
+		t.Fatal("the digest key is the data key")
+	}
+	for _, p := range []string{domain.PurposeStream, "digest", "other"} {
+		sk, err := h.Source.Subkey(ctx, partA, 0, p)
+		noErr(t, err)
+		if bytes.Equal(k.Key, sk) {
+			t.Fatalf("the digest key is the data key's %q subkey: it must be a lineage of its own", p)
+		}
+	}
+	again, err := h.Source.DigestKey(ctx, partA, 0)
+	noErr(t, err)
+	equal(t, again.Key, k.Key, "the current digest key twice")
+	byGen, err := h.Source.DigestKey(ctx, partA, 1)
+	noErr(t, err)
+	equal(t, byGen.Key, k.Key, "generation 1 is the current")
+	other, err := h.Source.DigestKey(ctx, partB, 0)
+	noErr(t, err)
+	if bytes.Equal(other.Key, k.Key) {
+		t.Fatal("two scopes share a digest key")
+	}
+	_, err = h.Source.DigestKey(ctx, partA, 9)
+	code(t, err, domain.CodeCipherKey)
+
+	// a rotation of the data key, twice, moves nothing
+	for range 2 {
+		_, err = h.Source.Rotate(ctx, partA)
+		noErr(t, err)
+	}
+	after, err := h.Source.DigestKey(ctx, partA, 0)
+	noErr(t, err)
+	equal(t, after.Key, k.Key, "the digest key after two rotations of the data key")
+	if after.Generation != 1 {
+		t.Fatalf("a rotation of the data key made digest generation %d", after.Generation)
+	}
+
+	// a replacement is the next generation and the new current; the old
+	// one still reads, for the re-hash
+	g, err := h.Source.ReplaceDigestKey(ctx, partA)
+	noErr(t, err)
+	if g != 2 {
+		t.Fatalf("the replacement of generation 1 makes generation 2, got %d", g)
+	}
+	cur, err := h.Source.DigestKey(ctx, partA, 0)
+	noErr(t, err)
+	if cur.Generation != 2 || bytes.Equal(cur.Key, k.Key) {
+		t.Fatalf("the current digest key after a replacement is a new generation 2, got %d", cur.Generation)
+	}
+	old, err := h.Source.DigestKey(ctx, partA, 1)
+	noErr(t, err)
+	equal(t, old.Key, k.Key, "generation 1 after a replacement")
+	// the data key is untouched by it
+	dk2, err := h.Source.DataKey(ctx, partA, 0)
+	noErr(t, err)
+	if dk2.Version != 3 {
+		t.Fatalf("a replacement of the digest key moved the data key to version %d", dk2.Version)
+	}
+
+	// erase: the scope's digest keys go with it, a sibling's stay, and a
+	// later use makes a key that is not the old one
+	sib, err := h.Source.DigestKey(ctx, partB, 0)
+	noErr(t, err)
+	noErr(t, h.Source.Destroy(ctx, partA))
+	_, err = h.Source.DigestKey(ctx, partA, 1)
+	code(t, err, domain.CodeCipherKey)
+	_, err = h.Source.DigestKey(ctx, partA, 2)
+	code(t, err, domain.CodeCipherKey)
+	sib2, err := h.Source.DigestKey(ctx, partB, 0)
+	noErr(t, err)
+	equal(t, sib2.Key, sib.Key, "a sibling scope's digest key after the other's erase")
+	fresh, err := h.Source.DigestKey(ctx, partA, 0)
+	noErr(t, err)
+	if fresh.Generation != 1 || bytes.Equal(fresh.Key, k.Key) || bytes.Equal(fresh.Key, cur.Key) {
+		t.Fatalf("an erased scope's next digest key is new, at generation 1 (got generation %d)", fresh.Generation)
+	}
+	// the app scope's destruction takes its partitions' digest keys
+	noErr(t, h.Source.Destroy(ctx, appS))
+	_, err = h.Source.DigestKey(ctx, partB, 1)
+	code(t, err, domain.CodeCipherKey)
 }
 
 func sourceDestroy(t *testing.T, h Harness) {
@@ -256,7 +358,11 @@ func sourceFailures(t *testing.T, h Harness) {
 	if !domain.IsRetryable(err) {
 		t.Fatal("a key service that is down is retryable")
 	}
-	_, err = h.Source.Subkey(ctx, partA, 0, domain.PurposeDigest)
+	_, err = h.Source.Subkey(ctx, partA, 0, domain.PurposeStream)
+	code(t, err, domain.CodeCipherUnavailable)
+	_, err = h.Source.DigestKey(ctx, partA, 0)
+	code(t, err, domain.CodeCipherUnavailable)
+	_, err = h.Source.ReplaceDigestKey(ctx, partA)
 	code(t, err, domain.CodeCipherUnavailable)
 	h.SetDown(false)
 	_, err = h.Source.DataKey(ctx, partA, 0)
@@ -577,8 +683,24 @@ func cipherDestroy(t *testing.T, h Harness) {
 	sealedApp, err := h.Cipher.Seal(ctx, appS, "kernel.body", []byte("app"))
 	noErr(t, err)
 	stream := sealStream(t, h, partA, "artifact.blob", "d", []byte("a blob"))
+	digestA, err := h.Cipher.Digest(ctx, partA, []byte("a document"))
+	noErr(t, err)
+	digestB, err := h.Cipher.Digest(ctx, partB, []byte("a document"))
+	noErr(t, err)
 
 	noErr(t, h.Cipher.Destroy(ctx, partA))
+	// the digest key goes with the scope: the same plaintext now has a
+	// different digest, and a sibling's is where it was
+	afterA, err := h.Cipher.Digest(ctx, partA, []byte("a document"))
+	noErr(t, err)
+	if afterA == digestA {
+		t.Fatal("a destroyed scope's digest key survived: a digest is the same after its erase")
+	}
+	afterB, err := h.Cipher.Digest(ctx, partB, []byte("a document"))
+	noErr(t, err)
+	if afterB != digestB {
+		t.Fatal("erasing one scope moved a sibling's digest")
+	}
 	_, err = h.Cipher.Open(ctx, partA, "kernel.body", sealedA)
 	code(t, err, domain.CodeCipherKey)
 	_, err = openStream(h, partA, "artifact.blob", "d", stream)

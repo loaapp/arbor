@@ -232,9 +232,9 @@ func ScanFork(ctx context.Context, l domain.Ledger, originID string, at int64) (
 				what := fmt.Sprintf("step %d of actor %s", e.Step.SessionStep, e.Step.AgentID)
 				if ch, ok := domain.StateChangeOf(e.Step.Notes); ok {
 					sc.addState(e.Step.AgentID, ch.Before)
-					sc.addState(e.Step.AgentID, ch.SHA256)
+					sc.addState(e.Step.AgentID, ch.Digest)
 					if ch.Changed {
-						sc.add(domain.StateRef(ch.SHA256), true, "the state document of "+what)
+						sc.add(domain.StateRef(ch.Digest), true, "the state document of "+what)
 					}
 					if ch.Before != "" {
 						sc.add(domain.StateRef(ch.Before), false, "")

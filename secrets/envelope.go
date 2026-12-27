@@ -60,8 +60,9 @@ type EnvelopeCipher struct {
 
 	rootHeld heldKey
 	mu       sync.Mutex
-	keys     map[string]heldKey          // by key id
-	current  map[domain.ScopeKey]heldKey // the scope's newest key
+	keys     map[string]heldKey           // by key id
+	current  map[domain.ScopeKey]heldKey  // the scope's newest key
+	dkeys    map[heldDigestKey]heldDigest // the digest keys (keysource.go)
 }
 
 type heldKey struct {
@@ -95,7 +96,7 @@ func NewEnvelopeCipher(store Store, root []byte, clock domain.Clock) (*EnvelopeC
 		return nil, domain.Invalid("the root key is 32 bytes", domain.FieldDetail("master_key", "size", "an AES-256 key: 32 bytes, base64"))
 	}
 	c := &EnvelopeCipher{store: store, root: append([]byte(nil), root...), clock: clock,
-		keys: map[string]heldKey{}, current: map[domain.ScopeKey]heldKey{}}
+		keys: map[string]heldKey{}, current: map[domain.ScopeKey]heldKey{}, dkeys: map[heldDigestKey]heldDigest{}}
 	r, err := newHeld(rootKeyID, c.root, time.Time{})
 	if err != nil {
 		return nil, err
@@ -541,6 +542,7 @@ func (c *EnvelopeCipher) Drop(ch Change) {
 		s, _, ok := parseKeyID(h.id)
 		return ok && ch.Scope.Covers(s)
 	})
+	c.forgetDigests(ch.Scope)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for s := range c.current {

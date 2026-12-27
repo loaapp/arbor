@@ -1,8 +1,7 @@
 package domain
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -81,30 +80,26 @@ type Step struct {
 // (model.md §2.12 "Compare").
 const NoteState = "arbor.state"
 
-// StateNote is the NoteState note of a step committing state: its SHA-256
-// over the state's canonical JSON (keys sorted), {"sha256": hex}.
-func StateNote(state json.RawMessage) Note {
-	return Note{Type: NoteState, Body: json.RawMessage(`{"sha256":"` + StateHash(state) + `"}`)}
-}
-
-// StateNoteAfter is the NoteState note of a step committing state over an
-// actor whose state hashed before ("" when it had none): {"sha256": hex,
-// "before": hex}, so whether the step changed the state, and what it
-// changed it from, is read off the step itself (StateChangeOf), never by
-// reading the actor's steps before it.
-func StateNoteAfter(state json.RawMessage, before string) Note {
-	body := `{"sha256":"` + StateHash(state) + `"`
+// StateNoteOf is the NoteState note of a step committing a state whose
+// digest is digest (StateHasher.Hash) over an actor whose state had the
+// digest before ("" when it had none): {"digest": hex, "before": hex}, so
+// whether the step changed the state, and what it changed it from, is read
+// off the step itself (StateChangeOf), never by reading the actor's steps
+// before it. The digest is keyed on a sealing node (the Digester), so the
+// note says nothing to one who holds a document and not the key.
+func StateNoteOf(digest, before string) Note {
+	body := `{"digest":"` + digest + `"`
 	if before != "" {
 		body += `,"before":"` + before + `"`
 	}
 	return Note{Type: NoteState, Body: json.RawMessage(body + "}")}
 }
 
-// StateChange is what a step's NoteState note says: the hash the state
-// became, the hash it was (Before, "" when the actor had none or the note
+// StateChange is what a step's NoteState note says: the digest the state
+// became, the digest it was (Before, "" when the actor had none or the note
 // does not say), and whether the two differ.
 type StateChange struct {
-	SHA256  string
+	Digest  string
 	Before  string
 	Changed bool
 }
@@ -117,11 +112,11 @@ func StateChangeOf(notes []Note) (StateChange, bool) {
 			continue
 		}
 		var b struct {
-			SHA256 string `json:"sha256"`
+			Digest string `json:"digest"`
 			Before string `json:"before"`
 		}
-		if json.Unmarshal(n.Body, &b) == nil && b.SHA256 != "" {
-			return StateChange{SHA256: b.SHA256, Before: b.Before, Changed: b.SHA256 != b.Before}, true
+		if json.Unmarshal(n.Body, &b) == nil && b.Digest != "" {
+			return StateChange{Digest: b.Digest, Before: b.Before, Changed: b.Digest != b.Before}, true
 		}
 	}
 	return StateChange{}, false
@@ -137,10 +132,10 @@ const StateMIME = "application/vnd.arbor.state+json"
 const StateDocCreatedBy = "arbor.state"
 
 // StateDocument is the bytes a state is kept as in the blob store: its
-// canonical JSON (keys sorted, as StateHash hashes it), or the state as
-// written when it is not JSON. Its content address (ArtifactRef) is
-// StateRef(StateHash(state)): the hash the step's note records names the
-// document, so a step's state is kept once per distinct hash.
+// canonical JSON (keys sorted, as StateHasher hashes it), or the state as
+// written when it is not JSON. Its content address in the blob store is
+// StateRef(digest): the digest the step's note records names the document,
+// so a step's state is kept once per distinct digest.
 func StateDocument(state json.RawMessage) []byte {
 	var v any
 	if json.Unmarshal(state, &v) == nil {
@@ -151,18 +146,32 @@ func StateDocument(state json.RawMessage) []byte {
 	return append([]byte(nil), state...)
 }
 
-// StateRef is the blob store ref of the state document whose hash is
-// sha256 (a StateHash).
-func StateRef(sha256 string) string { return "art_" + sha256 }
+// StateRef is the blob store ref of the state document whose digest is
+// digest (StateHasher.Hash): "art_" and the digest, which is what a store
+// that names blobs by the same Digester under the same scope gives the
+// document's bytes.
+func StateRef(digest string) string { return "art_" + digest }
 
-// StateHash is the SHA-256 of a state's canonical JSON (keys sorted,
-// spacing aside), hex; a state that is not JSON is hashed as written.
-func StateHash(state json.RawMessage) string {
-	sum := sha256.Sum256(StateDocument(state))
-	return hex.EncodeToString(sum[:])
+// StateHasher names a state by its Digester digest under the scope its
+// session's content is sealed under (ContentScope): the hash a step's note
+// records, the document's ref in the session's home, and what a compare
+// reads. Equal states in one scope have equal digests, so a fork and its
+// origin agree; nothing is comparable across scopes on a sealing node.
+type StateHasher struct {
+	Digester Digester
+	Scope    ScopeKey
 }
 
-// StateHashOf is the state hash a step's notes record ("" when the step
+// Hash is the digest of a state's canonical JSON (keys sorted, spacing
+// aside); a state that is not JSON is hashed as written.
+func (h StateHasher) Hash(ctx context.Context, state json.RawMessage) (string, error) {
+	if h.Digester == nil {
+		return "", Internal("no digester was given the state hasher", nil)
+	}
+	return h.Digester.Digest(ctx, h.Scope, StateDocument(state))
+}
+
+// StateHashOf is the state digest a step's notes record ("" when the step
 // left the state unchanged).
 func StateHashOf(notes []Note) string {
 	for _, n := range notes {
@@ -170,10 +179,10 @@ func StateHashOf(notes []Note) string {
 			continue
 		}
 		var b struct {
-			SHA256 string `json:"sha256"`
+			Digest string `json:"digest"`
 		}
 		if json.Unmarshal(n.Body, &b) == nil {
-			return b.SHA256
+			return b.Digest
 		}
 	}
 	return ""

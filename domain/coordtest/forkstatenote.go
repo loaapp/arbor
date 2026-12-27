@@ -27,7 +27,7 @@ func stateNoteSteps(t *testing.T, s SessionsStore, f forest) (h1, h2 string) {
 	for i, st := range []struct {
 		state  []byte
 		before string
-	}{{s1, ""}, {s2, domain.StateHash(s1)}} {
+	}{{s1, ""}, {s2, stateHash(s1)}} {
 		c, ok, err := s.ClaimAgent(ctx, f.one.ID, nodeA, ttl, T0().Add(time.Duration(i)*time.Minute))
 		if i == 0 {
 			require.NoError(t, err)
@@ -44,10 +44,10 @@ func stateNoteSteps(t *testing.T, s SessionsStore, f forest) (h1, h2 string) {
 		}
 		require.NoError(t, CommitStamped(ctx, s, c.Due, domain.StepCommit{AgentID: f.one.ID, Epoch: c.Agent.Epoch, Step: 1, Node: nodeA,
 			Out: domain.Step{Recorded: raw(`[]`), Consumed: seqs(c.Due), State: st.state, Status: domain.AgentRunning, Done: true,
-				Notes: []domain.Note{domain.StateNoteAfter(st.state, st.before)}}}, T0().Add(time.Duration(i)*time.Minute)))
+				Notes: []domain.Note{domain.StateNoteOf(stateHash(st.state), st.before)}}}, T0().Add(time.Duration(i)*time.Minute)))
 		require.NoError(t, s.ReleaseLease(ctx, f.one.ID, c.Agent.Epoch))
 	}
-	return domain.StateHash(s1), domain.StateHash(s2)
+	return stateHash(s1), stateHash(s2)
 }
 
 func stateNotesOf(t *testing.T, s SessionsStore, sessionID, agent string) []domain.StateChange {
@@ -66,22 +66,22 @@ func stateNotesOf(t *testing.T, s SessionsStore, sessionID, agent string) []doma
 }
 
 // testForkRekeysTheStateNote: a fork given the re-keyed hashes copies each
-// step's state note with them (sha256 and before), a hash not named stays,
+// step's state note with them (digest and before), a hash not named stays,
 // and a fork given none copies the notes as they are.
 func testForkRekeysTheStateNote(t *testing.T, s SessionsStore) {
 	ctx := context.Background()
 	f := createForest(t, s, s1ID)
 	h1, h2 := stateNoteSteps(t, s, f)
 	origin := stateNotesOf(t, s, s1ID, f.one.ID)
-	require.Equal(t, []domain.StateChange{{SHA256: h1, Changed: true}, {SHA256: h2, Before: h1, Changed: true}}, origin)
+	require.Equal(t, []domain.StateChange{{Digest: h1, Changed: true}, {Digest: h2, Before: h1, Changed: true}}, origin)
 
 	ids := map[string]string{f.one.ID: f.one.ID + "~f1", f.two.ID: f.two.ID + "~f1"}
-	n1, n2 := domain.StateHash(raw(`{"re":1}`)), domain.StateHash(raw(`{"re":2}`))
+	n1, n2 := stateHash(raw(`{"re":1}`)), stateHash(raw(`{"re":2}`))
 	f1 := beside(s1ID, id("fork"))
 	_, err := s.ForkSession(ctx, domain.ForkCmd{From: s1ID, At: lastPos(t, s, s1ID), NewID: f1, AgentIDs: ids, BindingIDs: map[string]string{}, By: "op-1",
 		StateHashes: map[string]string{h1: n1, h2: n2}}, T0().Add(time.Hour))
 	require.NoError(t, err)
-	assert.Equal(t, []domain.StateChange{{SHA256: n1, Changed: true}, {SHA256: n2, Before: n1, Changed: true}}, stateNotesOf(t, s, f1, ids[f.one.ID]), "the fork's notes name the re-keyed documents")
+	assert.Equal(t, []domain.StateChange{{Digest: n1, Changed: true}, {Digest: n2, Before: n1, Changed: true}}, stateNotesOf(t, s, f1, ids[f.one.ID]), "the fork's notes name the re-keyed documents")
 	assert.Equal(t, origin, stateNotesOf(t, s, s1ID, f.one.ID), "the origin's are as they were")
 
 	// a hash the map does not name stays; before follows its own entry
@@ -90,7 +90,7 @@ func testForkRekeysTheStateNote(t *testing.T, s SessionsStore) {
 	_, err = s.ForkSession(ctx, domain.ForkCmd{From: s1ID, At: lastPos(t, s, s1ID), NewID: f2, AgentIDs: ids2, BindingIDs: map[string]string{}, By: "op-1",
 		StateHashes: map[string]string{h2: n2}}, T0().Add(2*time.Hour))
 	require.NoError(t, err)
-	assert.Equal(t, []domain.StateChange{{SHA256: h1, Changed: true}, {SHA256: n2, Before: h1, Changed: true}}, stateNotesOf(t, s, f2, ids2[f.one.ID]))
+	assert.Equal(t, []domain.StateChange{{Digest: h1, Changed: true}, {Digest: n2, Before: h1, Changed: true}}, stateNotesOf(t, s, f2, ids2[f.one.ID]))
 
 	// none: as today
 	ids3 := map[string]string{f.one.ID: f.one.ID + "~f3", f.two.ID: f.two.ID + "~f3"}
@@ -116,7 +116,7 @@ func (d stateDocs) rekeyed(ids map[string]string) (map[string]string, stateDocs)
 	hashes, out := map[string]string{}, stateDocs{}
 	for h, doc := range d {
 		re := domain.RekeyJSON(doc, ids)
-		nh := domain.StateHash(re)
+		nh := stateHash(re)
 		if nh != h {
 			hashes[h] = nh
 		}
@@ -138,7 +138,7 @@ func requireStatesHoldTheirNotes(t *testing.T, s SessionsStore, sessionID string
 		st, err := domain.ActorStateAt(ctx, s, sessionID, id, at)
 		require.NoError(t, err)
 		require.True(t, st.Told, "%s noted its state", id)
-		require.NoError(t, st.Check(id, a.State), "the state of %s is the state its last step noted", id)
+		require.NoError(t, st.Check(ctx, plainHasher(), id, a.State), "the state of %s is the state its last step noted", id)
 	}
 	return at
 }
@@ -158,7 +158,7 @@ func forkWithStates(t *testing.T, s SessionsStore, from string, agents []string,
 		ids[id] = id + "~" + rawID("k")
 	}
 	at := lastPos(t, s, from)
-	states, err := domain.StatesForFork(ctx, s, from, rows, at, docs.read)
+	states, err := domain.StatesForFork(ctx, plainHasher(), s, from, rows, at, docs.read)
 	require.NoError(t, err, "the fork reads its actors' states at the point")
 	hashes, next := docs.rekeyed(ids)
 	newID := beside(from, id("fork"))
@@ -248,21 +248,21 @@ func testPrefixOfAForksArchiveIsCut(t *testing.T, s SessionsStore) {
 
 	arc := archiveFrom(t, s, f1)
 	for h := range docs1 {
-		arc.States = append(arc.States, domain.StateDoc{SHA256: h, Document: docs1[h]})
+		arc.States = append(arc.States, domain.StateDoc{Digest: h, Document: docs1[h]})
 	}
-	_, err = arc.Prefix(forkHead)
+	_, err = arc.Prefix(ctxOf(), domain.PlainDigester{}, forkHead)
 	require.NoError(t, err, "a prefix at a step whose state the fork never rewrote")
 }
 
 // testForkKeepsAStateNoteWithoutAHash: an arbor.state note that names no
-// sha256 (missing, or empty) is no state change (StateChangeOf), so a fork
+// digest (missing, or empty) is no state change (StateChangeOf), so a fork
 // copies it as it was, whatever its before names and whatever the fork's
 // hashes map.
 func testForkKeepsAStateNoteWithoutAHash(t *testing.T, s SessionsStore) {
 	ctx := context.Background()
 	f := createForest(t, s, s1ID)
-	before := domain.StateHash(raw(`{"k":1}`))
-	bodies := []string{`{"before":"` + before + `"}`, `{"sha256":"","before":"` + before + `"}`}
+	before := stateHash(raw(`{"k":1}`))
+	bodies := []string{`{"before":"` + before + `"}`, `{"digest":"","before":"` + before + `"}`}
 	for i, b := range bodies {
 		at := T0().Add(time.Duration(i) * time.Minute)
 		c, ok, err := s.ClaimAgent(ctx, f.one.ID, nodeA, ttl, at)
@@ -299,11 +299,29 @@ func testForkKeepsAStateNoteWithoutAHash(t *testing.T, s SessionsStore) {
 	ids := map[string]string{f.one.ID: f.one.ID + "~nh", f.two.ID: f.two.ID + "~nh"}
 	f1 := beside(s1ID, id("fork"))
 	_, err := s.ForkSession(ctx, domain.ForkCmd{From: s1ID, At: lastPos(t, s, s1ID), NewID: f1, AgentIDs: ids, BindingIDs: map[string]string{}, By: "op-1",
-		StateHashes: map[string]string{before: domain.StateHash(raw(`{"k":2}`))}}, T0().Add(time.Hour))
+		StateHashes: map[string]string{before: stateHash(raw(`{"k":2}`))}}, T0().Add(time.Hour))
 	require.NoError(t, err)
 	got := notes(f1, ids[f.one.ID])
 	require.Len(t, got, 2)
 	for i := range got {
-		assert.JSONEq(t, origin[i], got[i], "a state note with no sha256 is copied as it was")
+		assert.JSONEq(t, origin[i], got[i], "a state note with no digest is copied as it was")
 	}
+}
+
+// ctxOf is the context a suite call that reads no store runs under.
+func ctxOf() context.Context { return context.Background() }
+
+// stateHash is the digest of a state under the plain Digester: what a node
+// that seals nothing records, which the memory, SQLite and Postgres stores
+// are held to without a cipher.
+func stateHash(state []byte) string {
+	h, err := domain.StateHasher{Digester: domain.PlainDigester{}, Scope: domain.AppScope("coordtest")}.Hash(context.Background(), state)
+	if err != nil {
+		panic(err)
+	}
+	return h
+}
+
+func plainHasher() domain.StateHasher {
+	return domain.StateHasher{Digester: domain.PlainDigester{}, Scope: domain.AppScope("coordtest")}
 }

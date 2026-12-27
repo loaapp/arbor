@@ -12,6 +12,7 @@ import (
 	"github.com/loaapp/arbor/arbortest"
 	"github.com/loaapp/arbor/archive"
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/store/memory"
 	"github.com/loaapp/arbor/usecase"
 )
@@ -63,7 +64,7 @@ func TestAStepsStateIsKeptByItsHashThroughArchiveImportForkAndPurge(t *testing.T
 	assert.JSONEq(t, `{"n":1}`, string(first.Diff))
 	assert.True(t, first.DiffExact)
 	require.NotNil(t, second.Before)
-	assert.Equal(t, first.SHA256, second.Before.SHA256)
+	assert.Equal(t, first.Digest, second.Before.Digest)
 	assert.JSONEq(t, `{"n":2}`, string(second.Diff))
 
 	// the archive file carries the documents its steps name
@@ -73,10 +74,10 @@ func TestAStepsStateIsKeptByItsHashThroughArchiveImportForkAndPurge(t *testing.T
 	require.NoError(t, err)
 	kept := map[string]bool{}
 	for _, d := range arc.States {
-		assert.Equal(t, d.SHA256, domain.StateHash(d.Document))
-		kept[d.SHA256] = true
+		assert.Equal(t, d.Digest, statetest.Hash(d.Document))
+		kept[d.Digest] = true
 	}
-	assert.True(t, kept[first.Before.SHA256] && kept[first.SHA256] && kept[second.SHA256], "every state the steps name")
+	assert.True(t, kept[first.Before.Digest] && kept[first.Digest] && kept[second.Digest], "every state the steps name")
 
 	// an import restores them into its own home
 	ops := n.Identity("ops", domain.AudienceEmployee)

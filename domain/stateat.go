@@ -21,7 +21,7 @@ import (
 // the document, "" when the actor had no state then. Told is false when no
 // step of the actor ever noted its state: its state now is its state then.
 type StateAt struct {
-	SHA256 string
+	Digest string
 	Told   bool
 	// Later says a step after the point noted the state too; when none did,
 	// the actor's state now must be the state at the point (Check).
@@ -32,20 +32,23 @@ type StateAt struct {
 // point, the actor's state now is its state at the point, so a state now
 // whose hash differs was written outside a step (internal, naming the actor
 // and both hashes).
-func (st StateAt) Check(agentID string, now json.RawMessage) error {
+func (st StateAt) Check(ctx context.Context, h StateHasher, agentID string, now json.RawMessage) error {
 	if !st.Told || st.Later {
 		return nil
 	}
 	var have string
 	if len(now) > 0 {
-		have = StateHash(now)
+		var err error
+		if have, err = h.Hash(ctx, now); err != nil {
+			return err
+		}
 	}
-	if have == st.SHA256 {
+	if have == st.Digest {
 		return nil
 	}
 	return Internal("the state of "+agentID+" is not the state its last step noted: written outside a step", nil).
 		WithDetails(Detail{Field: "agent", Message: "the actor", Value: agentID},
-			Detail{Field: "noted", Message: "the hash its last step noted", Value: st.SHA256},
+			Detail{Field: "noted", Message: "the hash its last step noted", Value: st.Digest},
 			Detail{Field: "now", Message: "the hash of its state now", Value: have})
 }
 
@@ -68,7 +71,7 @@ func (w *stateAtWalk) see(pos int64, notes []Note) {
 		return
 	}
 	if pos <= w.at {
-		w.result, w.done = StateAt{SHA256: ch.SHA256, Told: true, Later: w.firstPast != nil}, true
+		w.result, w.done = StateAt{Digest: ch.Digest, Told: true, Later: w.firstPast != nil}, true
 		return
 	}
 	c := ch
@@ -81,7 +84,7 @@ func (w *stateAtWalk) end() StateAt {
 		return w.result
 	}
 	if w.firstPast != nil {
-		return StateAt{SHA256: w.firstPast.Before, Told: true, Later: true}
+		return StateAt{Digest: w.firstPast.Before, Told: true, Later: true}
 	}
 	return StateAt{}
 }
@@ -144,10 +147,10 @@ func ActorStateAt(ctx context.Context, r ActorLedgers, sessionID, agentID string
 // ErrStateNotKept is the refusal of a fork or an import whose actor's state
 // at its point is a document no home holds (a put that failed at its
 // commit): the fork never starts that actor from another state.
-func ErrStateNotKept(agentID, sha256 string) error {
-	return New("not_found.state", "the state of "+agentID+" at the point is not kept ("+sha256+")").
+func ErrStateNotKept(agentID, digest string) error {
+	return New("not_found.state", "the state of "+agentID+" at the point is not kept ("+digest+")").
 		WithDetails(Detail{Field: "agent", Message: "the actor whose state at the point is not kept", Value: agentID},
-			Detail{Field: "sha256", Message: "the hash of its state at the point", Value: sha256})
+			Detail{Field: "digest", Message: "the digest of its state at the point", Value: digest})
 }
 
 // stateDocAt is an actor's state at a point: nil for "no state"; its state
@@ -155,19 +158,25 @@ func ErrStateNotKept(agentID, sha256 string) error {
 // whatever home kept it, and a step that wrote back the state it had notes
 // a hash whose document no put carried, the runtime's keepState); else the
 // document doc found for its hash.
-func stateDocAt(agentID string, st StateAt, now json.RawMessage, doc func(sha256 string) (json.RawMessage, bool, error)) (json.RawMessage, error) {
-	if st.SHA256 == "" {
+func stateDocAt(ctx context.Context, h StateHasher, agentID string, st StateAt, now json.RawMessage, doc func(digest string) (json.RawMessage, bool, error)) (json.RawMessage, error) {
+	if st.Digest == "" {
 		return nil, nil
 	}
-	if len(now) > 0 && StateHash(now) == st.SHA256 {
-		return now, nil
+	if len(now) > 0 {
+		nh, err := h.Hash(ctx, now)
+		if err != nil {
+			return nil, err
+		}
+		if nh == st.Digest {
+			return now, nil
+		}
 	}
-	d, ok, err := doc(st.SHA256)
+	d, ok, err := doc(st.Digest)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
-		return nil, ErrStateNotKept(agentID, st.SHA256)
+		return nil, ErrStateNotKept(agentID, st.Digest)
 	}
 	return d, nil
 }
@@ -176,7 +185,7 @@ func stateDocAt(agentID string, st StateAt, now json.RawMessage, doc func(sha256
 // noted its state, its document at the point (doc reads one by hash; a
 // document no home holds refuses with ErrStateNotKept, an error reading one
 // is returned as it is).
-func StatesForFork(ctx context.Context, r ActorLedgers, sessionID string, agents []Agent, at int64, doc func(sha256 string) (json.RawMessage, bool, error)) (map[string]json.RawMessage, error) {
+func StatesForFork(ctx context.Context, h StateHasher, r ActorLedgers, sessionID string, agents []Agent, at int64, doc func(digest string) (json.RawMessage, bool, error)) (map[string]json.RawMessage, error) {
 	out := map[string]json.RawMessage{}
 	for _, a := range agents {
 		st, err := ActorStateAt(ctx, r, sessionID, a.ID, at)
@@ -186,10 +195,10 @@ func StatesForFork(ctx context.Context, r ActorLedgers, sessionID string, agents
 		if !st.Told {
 			continue
 		}
-		if err := st.Check(a.ID, a.State); err != nil {
+		if err := st.Check(ctx, h, a.ID, a.State); err != nil {
 			return nil, err
 		}
-		d, err := stateDocAt(a.ID, st, a.State, doc)
+		d, err := stateDocAt(ctx, h, a.ID, st, a.State, doc)
 		if err != nil {
 			return nil, err
 		}

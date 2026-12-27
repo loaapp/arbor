@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/module/quality"
 	"github.com/loaapp/arbor/module/quality/check"
 	evalmem "github.com/loaapp/arbor/module/quality/store/memory"
@@ -395,7 +396,7 @@ func (h *fakeHost) turnLocked(id string) {
 	if style != "brief" {
 		state := json.RawMessage(`{"looked":true}`)
 		call := domain.Step{Consumed: seqs, Recorded: json.RawMessage(`[{"type":"function_call","name":"lookup","arguments":"{\"order\":\"A1\"}","call_id":"c1"}]`),
-			State: state, Notes: []domain.Note{domain.StateNote(state)}, Meter: domain.Meter{domain.CounterCostMicros: 100}}
+			State: state, Notes: []domain.Note{statetest.Note(state, "")}, Meter: domain.Meter{domain.CounterCostMicros: 100}}
 		if err := h.coord.CommitStep(ctx, domain.StepCommit{AgentID: agent, Epoch: c.Agent.Epoch, Step: n, Node: "n", Out: call}, T0); err != nil {
 			panic(err)
 		}

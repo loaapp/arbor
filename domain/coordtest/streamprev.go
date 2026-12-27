@@ -575,7 +575,7 @@ func StreamPrevOnSeeds(t *testing.T, s BindingsStore, seeds []int, full bool) {
 				}
 			}
 			if len(ends) > 2 {
-				prefix, err := arc.Prefix(ends[len(ends)/2])
+				prefix, err := arc.Prefix(ctxOf(), domain.PlainDigester{}, ends[len(ends)/2])
 				require.NoError(t, err)
 				pcmd := importCmd(prefix)
 				_, err = s.ImportSession(ctx, pcmd, w.now())

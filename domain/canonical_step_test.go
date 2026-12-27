@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 )
 
 // A canonical form (Canonical.Form) is what the rendering writes, as a value: dropped keys
@@ -35,7 +36,7 @@ func TestCanonicalStepsReadTheFourSlots(t *testing.T) {
 		{Type: domain.ItemMessage, Role: domain.RoleAssistant, Content: domain.Text("Sorry, it shipped")},
 	})
 	step := &domain.TurnStep{AgentID: "a1", Epoch: 1, Step: 1, Pos: 4, Processed: []int64{3}, Entries: items,
-		Meter: domain.Meter{domain.CounterSteps: 1}, Notes: []domain.Note{domain.StateNote(json.RawMessage(`{"escalated":true}`))}}
+		Meter: domain.Meter{domain.CounterSteps: 1}, Notes: []domain.Note{statetest.Note(json.RawMessage(`{"escalated":true}`), "")}}
 	snap := domain.SessionSnapshot{
 		Entries: []domain.LedgerEntry{
 			{Pos: 1, Entry: "message", Kind: "user_msg", Seq: 1, ToAgent: "a1", Payload: json.RawMessage(`{"text":"early"}`)},
@@ -63,7 +64,7 @@ func TestCanonicalStepsReadTheFourSlots(t *testing.T) {
 	assert.Equal(t, domain.ForRole("customer"), st.Sent[0].For)
 	assert.Equal(t, "a2", st.Sent[1].To)
 	assert.Equal(t, []string{`outbox reply {"text":"Sorry, it shipped"}`, `message peer_msg {"n":1}`}, st.SentLines())
-	assert.Equal(t, domain.StateHash(json.RawMessage(`{"escalated":true}`)), st.State)
+	assert.Equal(t, statetest.Hash(json.RawMessage(`{"escalated":true}`)), st.State)
 	assert.Equal(t, "Sorry, it shipped", st.Summary)
 	assert.Equal(t, int64(1), st.Meter.Get(domain.CounterSteps))
 

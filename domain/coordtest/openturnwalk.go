@@ -164,7 +164,7 @@ func (w *openTurnWalk) move() {
 		if len(ends) == 0 {
 			return
 		}
-		prefix, err := arc.Prefix(ends[w.rnd.Intn(len(ends))])
+		prefix, err := arc.Prefix(ctxOf(), domain.PlainDigester{}, ends[w.rnd.Intn(len(ends))])
 		require.NoError(t, err)
 		newID := fmt.Sprintf("w%d-i%d", w.seed, w.n)
 		cmd := domain.ImportCmd{Archive: prefix, NewID: newID, AgentIDs: map[string]string{}, BindingIDs: map[string]string{}, By: "op-1"}

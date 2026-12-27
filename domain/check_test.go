@@ -19,7 +19,7 @@ func goodSnapshot() domain.SessionSnapshot {
 	step := func(pos int64, n int64, final bool, state string) domain.LedgerEntry {
 		notes := []domain.Note(nil)
 		if state != "" {
-			body, _ := json.Marshal(map[string]string{"sha256": state})
+			body, _ := json.Marshal(map[string]string{"digest": state})
 			notes = append(notes, domain.Note{Type: domain.NoteState, Body: body})
 		}
 		return domain.LedgerEntry{Pos: pos, Entry: domain.EntryStep, Step: &domain.TurnStep{
@@ -161,7 +161,7 @@ func manyActors(n int) domain.SessionSnapshot {
 			stepNo++
 			m := domain.Meter{domain.CounterSteps: 1, "tokens": int64(10 * (i + 1))}
 			total = total.Plus(m)
-			note, _ := json.Marshal(map[string]string{"sha256": fmt.Sprintf("st-%s-%d", id, round)})
+			note, _ := json.Marshal(map[string]string{"digest": fmt.Sprintf("st-%s-%d", id, round)})
 			snap.Entries = append(snap.Entries, domain.LedgerEntry{Pos: pos, Entry: domain.EntryStep, Step: &domain.TurnStep{
 				AgentID: id, Pos: pos, SessionStep: stepNo, Final: round == 1, Processed: []int64{pos - 1}, Meter: m,
 				Notes: []domain.Note{{Type: domain.NoteState, Body: note}}}})

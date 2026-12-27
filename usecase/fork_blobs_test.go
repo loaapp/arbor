@@ -13,6 +13,7 @@ import (
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/domain/coordtest"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/store/memory"
 	"github.com/loaapp/arbor/usecase"
 )
@@ -125,12 +126,12 @@ func newBlobFork(t *testing.T) blobFork {
 		c, ok, err := b.coord.ClaimAgent(ctx, "root", "n", time.Minute, T0)
 		require.NoError(t, err)
 		require.True(t, ok)
-		hash := domain.StateHash(state)
+		hash := statetest.Hash(state)
 		_, err = b.blobs.Put(ctx, "s1", domain.StateMIME, domain.StateDocument(state), domain.StateDocCreatedBy, T0)
 		require.NoError(t, err)
 		b.states = append(b.states, hash)
 		require.NoError(t, coordtest.CommitStamped(ctx, b.coord, c.Due, domain.StepCommit{AgentID: "root", Epoch: c.Agent.Epoch, Step: 1,
-			Out: domain.Step{Recorded: json.RawMessage(recorded), State: state, Notes: []domain.Note{domain.StateNote(state)}, Consumed: []int64{c.Due[0].Seq}, Status: status, Done: final}}, T0))
+			Out: domain.Step{Recorded: json.RawMessage(recorded), State: state, Notes: []domain.Note{statetest.Note(state, "")}, Consumed: []int64{c.Due[0].Seq}, Status: status, Done: final}}, T0))
 		require.NoError(t, b.coord.ReleaseLease(ctx, "root", c.Agent.Epoch))
 	}
 	step(1, json.RawMessage(`{"n":1}`), `[]`, true, domain.AgentRunning)
@@ -420,19 +421,19 @@ func TestWriteForkBlobsPutsAReKeyedDocumentAndCopiesTheRest(t *testing.T) {
 		require.NoError(t, err)
 	}
 	renamed := json.RawMessage(`{"id":"fork"}`)
-	refs := []usecase.ForkRef{{Ref: domain.StateRef(domain.StateHash(old)), Required: true}, {Ref: domain.StateRef(domain.StateHash(keep)), Required: true}}
-	rk := usecase.ForkRekeyed{domain.StateHash(old): {NewHash: domain.StateHash(renamed), Doc: domain.StateDocument(renamed)}}
+	refs := []usecase.ForkRef{{Ref: domain.StateRef(statetest.Hash(old)), Required: true}, {Ref: domain.StateRef(statetest.Hash(keep)), Required: true}}
+	rk := usecase.ForkRekeyed{statetest.Hash(old): {NewHash: statetest.Hash(renamed), Doc: domain.StateDocument(renamed)}}
 	n, err := usecase.WriteForkBlobs(ctx, blobs, "o", "f", refs, rk, memory.NewClock(T0))
 	require.NoError(t, err)
 	assert.Equal(t, 2, n)
-	_, err = blobs.Stat(ctx, "f", domain.StateRef(domain.StateHash(renamed)))
+	_, err = blobs.Stat(ctx, "f", domain.StateRef(statetest.Hash(renamed)))
 	assert.NoError(t, err, "put under its new hash")
 	_, err = blobs.Stat(ctx, "f", refs[0].Ref)
 	assert.True(t, domain.HasCode(err, "not_found"), "the old hash is not copied")
 	_, err = blobs.Stat(ctx, "f", refs[1].Ref)
 	assert.NoError(t, err, "the rest is copied")
 
-	bad := usecase.ForkRekeyed{domain.StateHash(old): {NewHash: "feed", Doc: domain.StateDocument(renamed)}}
+	bad := usecase.ForkRekeyed{statetest.Hash(old): {NewHash: "feed", Doc: domain.StateDocument(renamed)}}
 	_, err = usecase.WriteForkBlobs(ctx, blobs, "o", "g", refs[:1], bad, memory.NewClock(T0))
 	assert.True(t, domain.HasCode(err, "internal"), "a document that is not its hash's is refused: %v", err)
 }

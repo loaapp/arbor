@@ -72,6 +72,9 @@ type ForkSession struct {
 	// document no home holds refuses the fork (not_found.state), never the
 	// origin's current state in its place.
 	States StateDocs
+	// Digester names the states the fork re-keys and reads, under the
+	// origin's content scope; nil is domain.PlainDigester.
+	Digester domain.Digester
 	// MaxBlobs is the most blobs a fork copies (0: MaxForkBlobs).
 	MaxBlobs int
 }
@@ -204,7 +207,7 @@ func (u ForkSession) Do(ctx context.Context, c domain.Caller, cmd ForkSessionCmd
 	// each copied actor starts from its state at the point, read from its
 	// own ledger and the origin's home (domain.StatesForFork), before the
 	// write as everything else the fork reads
-	if fc.States, err = domain.StatesForFork(ctx, u.Coord, origin.ID, copiedAgents(agents, copied), cmd.At, func(h string) (json.RawMessage, bool, error) {
+	if fc.States, err = domain.StatesForFork(ctx, domain.StateHasher{Digester: digesterOf(u.Digester), Scope: domain.ContentScope(origin)}, u.Coord, origin.ID, copiedAgents(agents, copied), cmd.At, func(h string) (json.RawMessage, bool, error) {
 		return u.States.Read(ctx, origin, h)
 	}); err != nil {
 		return ForkSessionResult{}, err
@@ -537,6 +540,7 @@ func (u ForkSession) rekeyStateDocs(ctx context.Context, origin domain.Session, 
 		}
 	}
 	hashes := scan.StateHashesOf(copied)
+	hasher := domain.StateHasher{Digester: digesterOf(u.Digester), Scope: domain.ContentScope(origin)}
 	// the documents are read ForkCopyWorkers at a time (as WriteForkBlobs
 	// writes them): the first error cancels the rest, and the call returns
 	// after every worker has stopped
@@ -567,7 +571,13 @@ func (u ForkSession) rekeyStateDocs(ctx context.Context, origin domain.Session, 
 					}
 				case ok:
 					re := domain.StateDocument(domain.RekeyJSON(doc, ids))
-					if nh := domain.StateHash(re); nh != h {
+					nh, herr := hasher.Hash(rctx, re)
+					if herr != nil {
+						if first == nil {
+							first = herr
+							cancel()
+						}
+					} else if nh != h {
 						if out == nil {
 							out = ForkRekeyed{}
 						}

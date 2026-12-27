@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -613,8 +614,9 @@ func ImportCallsOf(s Session, cmd ImportCmd, actors map[string]string) []Lifecyc
 // its module exports as they are, and each actor's projection as of head
 // (ProjectionAsOf). head must end a write of the session (an
 // entry marked fork_point, or the archive's own head), else
-// ErrForkPosition with the nearest; 0 is the whole archive.
-func (a Archive) Prefix(head int64) (Archive, error) {
+// ErrForkPosition with the nearest; 0 is the whole archive. d digests the
+// states it compares (the archive's session scope).
+func (a Archive) Prefix(ctx context.Context, d Digester, head int64) (Archive, error) {
 	if head == 0 || head == a.Head {
 		return a, nil
 	}
@@ -643,17 +645,18 @@ func (a Archive) Prefix(head int64) (Archive, error) {
 	// own documents: never the state it reached later, which an import of
 	// the prefix (a case's replay) would start from
 	if states := StatesAt(a.Entries, head); len(states) > 0 {
+		h := StateHasher{Digester: d, Scope: ContentScope(a.Session)}
 		docs := make(map[string]json.RawMessage, len(a.States))
 		for _, d := range a.States {
-			docs[d.SHA256] = d.Document
+			docs[d.Digest] = d.Document
 		}
 		out.Actors = make([]Agent, len(a.Actors))
 		for i, ag := range a.Actors {
 			if st, ok := states[ag.ID]; ok {
-				if err := st.Check(ag.ID, ag.State); err != nil {
+				if err := st.Check(ctx, h, ag.ID, ag.State); err != nil {
 					return Archive{}, err
 				}
-				doc, err := stateDocAt(ag.ID, st, ag.State, func(h string) (json.RawMessage, bool, error) {
+				doc, err := stateDocAt(ctx, h, ag.ID, st, ag.State, func(h string) (json.RawMessage, bool, error) {
 					d, ok := docs[h]
 					return d, ok, nil
 				})
@@ -702,7 +705,7 @@ func (a Archive) Prefix(head int64) (Archive, error) {
 	}
 	out.States = nil
 	for _, d := range a.States {
-		if named[d.SHA256] {
+		if named[d.Digest] {
 			out.States = append(out.States, d)
 		}
 	}

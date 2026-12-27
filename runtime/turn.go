@@ -1698,9 +1698,16 @@ func (t *turnRun) commit(ctx context.Context, c domain.StepCommit) error {
 		// as hashes a compare and the step's drawer read
 		// (domain.StateNoteAfter), the document kept once per distinct hash
 		// (keepState)
-		before := t.stateBefore()
-		kept = t.keepState(ctx, log, c.Out.State, before)
-		c.Out.Notes = append(append([]domain.Note(nil), c.Out.Notes...), domain.StateNoteAfter(c.Out.State, before))
+		before, err := t.stateBefore(ctx)
+		if err != nil {
+			return t.digestFailed(ctx, log, err)
+		}
+		after, err := t.stateHasher().Hash(ctx, c.Out.State)
+		if err != nil {
+			return t.digestFailed(ctx, log, err)
+		}
+		kept = t.keepState(ctx, log, c.Out.State, before, after)
+		c.Out.Notes = append(append([]domain.Note(nil), c.Out.Notes...), domain.StateNoteOf(after, before))
 	}
 	if bs := domain.BoundBy(t.agent, c.Out); len(bs) > 0 {
 		// what the step bound, computed from its own writes: the bindings
@@ -1810,16 +1817,34 @@ func (t *turnRun) commit(ctx context.Context, c domain.StepCommit) error {
 
 // stateBefore is the hash of the actor's state before the step in hand
 // ("" when it has none): the state the last commit left, or the claim's.
-func (t *turnRun) stateBefore() string {
+func (t *turnRun) stateBefore(ctx context.Context) (string, error) {
 	t.xmu.Lock()
 	defer t.xmu.Unlock()
 	if len(t.agent.State) == 0 {
-		return ""
+		return "", nil
 	}
 	if !bytes.Equal(t.stateOf, t.agent.State) {
-		t.stateOf, t.stateSHA = t.agent.State, domain.StateHash(t.agent.State)
+		h, err := t.stateHasher().Hash(ctx, t.agent.State)
+		if err != nil {
+			return "", err
+		}
+		t.stateOf, t.stateSHA = t.agent.State, h
 	}
-	return t.stateSHA
+	return t.stateSHA, nil
+}
+
+// stateHasher names a state of this turn's session by its digest, under
+// the scope its content is sealed under.
+func (t *turnRun) stateHasher() domain.StateHasher {
+	return domain.StateHasher{Digester: t.n.d.Digester, Scope: t.content.Scope()}
+}
+
+// digestFailed ends the turn on a state that could not be named (a key
+// service that is down, retryable): the step is not committed, and the
+// turn is taken again as any commit that failed.
+func (t *turnRun) digestFailed(ctx context.Context, log *slog.Logger, err error) error {
+	log.WarnContext(ctx, "state not digested; step not committed", slog.Any("error", err))
+	return err
 }
 
 // putState puts one state document into the session's home; a put that
@@ -1845,11 +1870,11 @@ func (t *turnRun) putState(ctx context.Context, log *slog.Logger, doc json.RawMe
 // down never fails a turn); the drawer then gives the hash alone. kept is
 // whether the step's own document is. A commit lost after the put leaves a
 // document no step names: harmless, and removed with the session's home.
-func (t *turnRun) keepState(ctx context.Context, log *slog.Logger, state json.RawMessage, before string) (kept bool) {
+func (t *turnRun) keepState(ctx context.Context, log *slog.Logger, state json.RawMessage, before, after string) (kept bool) {
 	if t.n.d.States == nil {
 		return false
 	}
-	if domain.StateHash(state) == before {
+	if after == before {
 		if t.stateKept {
 			return true
 		}

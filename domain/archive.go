@@ -77,7 +77,7 @@ type Archive struct {
 // StateDoc is one state document as an archive holds it: the hash its
 // steps name and the document (StateDocument's bytes).
 type StateDoc struct {
-	SHA256   string          `json:"sha256"`
+	Digest   string          `json:"digest"`
 	Document json.RawMessage `json:"document"`
 }
 
@@ -99,7 +99,7 @@ func StateHashesOf(entries []LedgerEntry) []string {
 		}
 		if ch, ok := StateChangeOf(e.Step.Notes); ok {
 			add(ch.Before)
-			add(ch.SHA256)
+			add(ch.Digest)
 		}
 	}
 	return out

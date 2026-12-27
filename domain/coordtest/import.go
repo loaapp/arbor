@@ -235,7 +235,7 @@ func testImportAPrefix(t *testing.T, s SessionsStore) {
 	ctx := context.Background()
 	fx := buildForkFixture(t, s, s1ID)
 	arc := archiveFrom(t, s, s1ID)
-	prefix, err := arc.Prefix(fx.at)
+	prefix, err := arc.Prefix(ctxOf(), domain.PlainDigester{}, fx.at)
 	require.NoError(t, err)
 	assert.Equal(t, fx.at, prefix.Head)
 	cmd := importCmd(prefix)
@@ -261,7 +261,7 @@ func testImportAPrefix(t *testing.T, s SessionsStore) {
 	assert.Equal(t, int64(len(own)), own[len(own)-1].Index, "its own ledger goes on from the imported one")
 
 	// a position that ends no write is no prefix
-	_, err = arc.Prefix(fx.step1 - 1)
+	_, err = arc.Prefix(ctxOf(), domain.PlainDigester{}, fx.step1-1)
 	assert.True(t, domain.HasCode(err, domain.CodeInvalidParams), "%v", err)
 }
 
@@ -334,7 +334,7 @@ func testImportDerivesTheIndex(t *testing.T, s SessionsStore) {
 	ctx := context.Background()
 	fx := buildForkFixture(t, s, s1ID)
 	arc := archiveFrom(t, s, s1ID)
-	prefix, err := arc.Prefix(fx.at)
+	prefix, err := arc.Prefix(ctxOf(), domain.PlainDigester{}, fx.at)
 	require.NoError(t, err)
 	bare := prefix
 	bare.Index = nil
@@ -353,7 +353,7 @@ func testImportAddsCaps(t *testing.T, s SessionsStore) {
 	origin := domain.StepsConfig{Cap: 1000, Grace: 10}.Caps()
 	require.NoError(t, s.SetCaps(ctx, s1ID, "", origin))
 	arc := archiveFrom(t, s, s1ID)
-	prefix, err := arc.Prefix(fx.at)
+	prefix, err := arc.Prefix(ctxOf(), domain.PlainDigester{}, fx.at)
 	require.NoError(t, err)
 	var carried int64
 	for _, e := range prefix.Entries {

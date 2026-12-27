@@ -43,7 +43,9 @@ func s3Store(t *testing.T) *s3.ArtifactStore {
 // The same contract, through the sealing decorator, over S3's stand-in: the
 // ranged read is a Range request.
 func TestTheSealedStorePassesTheContractOnS3(t *testing.T) {
-	artifacttest.Run(t, func(t *testing.T) domain.ArtifactStore { return newRig(s3Store(t), nil).store })
+	var r *rig
+	artifacttest.RunKeyed(t, func(t *testing.T) domain.ArtifactStore { r = newRig(s3Store(t), nil); return r.store },
+		func(h string, d []byte) string { return r.refOf(h, d) })
 }
 
 func TestTheSealedStoreReadsARangeOverS3(t *testing.T) {

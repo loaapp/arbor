@@ -137,10 +137,10 @@ func TestAPlainBlobIsNotASealedOne(t *testing.T) {
 	assert.True(t, domain.HasCode(err, domain.CodeContentUnsealed), "%v", err)
 }
 
-// The keyed digest is HMAC-SHA-256 under HKDF(key, "arbor.subkey" scope
-// purpose): pinned against an independent computation so the construction
-// cannot drift silently.
-func TestTheDigestIsHMACUnderTheDigestSubkey(t *testing.T) {
+// The keyed digest is HMAC-SHA-256 under the scope's digest key (its own
+// lineage, D15): pinned against an independent computation so the
+// construction cannot drift silently.
+func TestTheDigestIsHMACUnderTheDigestKey(t *testing.T) {
 	ctx := context.Background()
 	clock := ciphertest.NewClock(t0())
 	fake := ciphertest.NewFake(clock)
@@ -148,7 +148,15 @@ func TestTheDigestIsHMACUnderTheDigestSubkey(t *testing.T) {
 	scope := domain.PartitionScope("a", "p")
 	got, err := c.Digest(ctx, scope, []byte("doc")) // makes the scope's key
 	require.NoError(t, err)
-	sk, err := fake.Subkey(ctx, scope, domain.DigestKeyVersion, domain.PurposeDigest)
+	dk, err := fake.DigestKey(ctx, scope, 0)
 	require.NoError(t, err)
-	assert.Equal(t, ciphertest.HMACHex(sk, []byte("doc")), got)
+	assert.Equal(t, ciphertest.HMACHex(dk.Key, []byte("doc")), got)
+	// a replacement of the digest key moves the digest (the recrypt
+	// command's full re-hash; nothing else does)
+	_, err = fake.ReplaceDigestKey(ctx, scope)
+	require.NoError(t, err)
+	clock.Advance(time.Hour)
+	moved, err := c.Digest(ctx, scope, []byte("doc"))
+	require.NoError(t, err)
+	assert.NotEqual(t, got, moved)
 }
