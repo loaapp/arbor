@@ -198,6 +198,20 @@
               "home": "environment"
             },
             {
+              "path": "coding.repo.*.connection",
+              "type": "string",
+              "required": false,
+              "description": "the name of a connection recipe of the github_app kind (arbor admin recipe set <name> --kind github_app --app-id … --installation-id … --private-key secret:<name>), in place of auth: each git call that needs a credential gets a GitHub App installation token minted on the node, narrowed to this one repository and to the operation (contents read to clone and fetch, contents write to push and save), cached and refreshed before it ends, and a remote workspace's host is told the token's own expiry; the App's private key never leaves the node. Not with auth. Leave the App's Workflows permission off",
+              "example": "github-app",
+              "default": "",
+              "secret": false,
+              "scopes": [
+                "env"
+              ],
+              "live": true,
+              "home": "environment"
+            },
+            {
               "path": "coding.repo.*.push",
               "type": "enum",
               "required": false,

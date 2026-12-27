@@ -26,7 +26,17 @@ const (
 	// discovered (RFC 9728, RFC 8414) and which the node registers itself
 	// with (RFC 7591): its URL alone; Client is what the registration found.
 	RecipeMCP = "mcp"
+	// RecipeGitHubApp is a GitHub App the node signs in as (RS256, its
+	// private key by reference) to mint installation tokens narrowed to one
+	// repository (docs/2026-12-15-design-remote-workspaces.md §6). No person
+	// authorizes it and no flow runs: the coding module's
+	// coding.repo.<alias>.connection names it.
+	RecipeGitHubApp = "github_app"
 )
+
+// DefaultGitHubAPI is the REST API a github_app recipe mints at when it
+// names no api_url (GitHub Enterprise Server names its own).
+const DefaultGitHubAPI = "https://api.github.com"
 
 // The token endpoint's client authentication: HTTP Basic (RFC 6749
 // §2.3.1, the default) or the client's id and secret in the form body.
@@ -68,6 +78,14 @@ type ConnectionRecipe struct {
 	// an admin's put).
 	URL    string            `json:"url,omitempty"`
 	Client *ConnectionClient `json:"client,omitempty"`
+	// github_app: the App's id (or client id), the installation the tokens
+	// are minted for, the App's private key by reference (secret:<name>,
+	// ${NAME}; PEM, resolved on the node at each mint, never sent anywhere)
+	// and the REST API's URL (default DefaultGitHubAPI).
+	AppID          string `json:"app_id,omitempty"`
+	InstallationID string `json:"installation_id,omitempty"`
+	PrivateKey     string `json:"private_key,omitempty"`
+	APIURL         string `json:"api_url,omitempty"`
 	// Shipped marks a recipe Arbor ships (module/connections/recipes) as
 	// the node loaded it: a template an admin completes with a client id
 	// and secret. An admin's put clears it.
@@ -92,6 +110,11 @@ type ConnectionClient struct {
 // RecipeNamePattern is a recipe's name: a provider's or a module's shape,
 // '-' allowed.
 const RecipeNamePattern = `^[a-z][a-z0-9_-]{0,31}$`
+
+var (
+	githubIDRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	digitsRE   = regexp.MustCompile(`^[0-9]{1,20}$`)
+)
 
 var recipeNameRE = regexp.MustCompile(RecipeNamePattern)
 
@@ -119,6 +142,14 @@ func (r ConnectionRecipe) TokenAuthMethod() string {
 	return r.TokenAuth
 }
 
+// GitHubAPI is a github_app recipe's REST API, without a trailing slash.
+func (r ConnectionRecipe) GitHubAPI() string {
+	if strings.TrimSpace(r.APIURL) == "" {
+		return DefaultGitHubAPI
+	}
+	return strings.TrimRight(r.APIURL, "/")
+}
+
 // Offers is whether the recipe offers scope: it lists it, or lists none.
 func (r ConnectionRecipe) Offers(scope string) bool {
 	return len(r.Scopes) == 0 || slices.Contains(r.Scopes, scope)
@@ -129,6 +160,9 @@ func (r ConnectionRecipe) Offers(scope string) bool {
 func (r ConnectionRecipe) Complete() bool {
 	if r.Kind == RecipeMCP {
 		return strings.TrimSpace(r.URL) != ""
+	}
+	if r.Kind == RecipeGitHubApp {
+		return strings.TrimSpace(r.AppID) != "" && strings.TrimSpace(r.InstallationID) != "" && strings.TrimSpace(r.PrivateKey) != ""
 	}
 	return strings.TrimSpace(r.ClientID) != "" && r.AuthorizeURL != "" && r.TokenURL != ""
 }
@@ -159,8 +193,27 @@ func (r ConnectionRecipe) Validate() error {
 		}
 	case RecipeMCP:
 		url("url", r.URL, true)
+	case RecipeGitHubApp:
+		if !githubIDRE.MatchString(r.AppID) {
+			ds = append(ds, FieldDetail("app_id", "format", "a github_app recipe names its App's id (or client id): letters and digits"))
+		}
+		if !digitsRE.MatchString(r.InstallationID) {
+			ds = append(ds, FieldDetail("installation_id", "format", "a github_app recipe names the installation's numeric id"))
+		}
+		switch {
+		case strings.TrimSpace(r.PrivateKey) == "":
+			ds = append(ds, FieldDetail("private_key", "required", "a github_app recipe names its private key, by reference"))
+		case !IsSecretRef(r.PrivateKey):
+			ds = append(ds, FieldDetail("private_key", "reference",
+				"a private key is a reference (secret:<name> to a record of the secret plane, or ${NAME}), never the key itself"))
+		}
+		ds = append(ds, NodeSecretRefDetails("private_key", r.PrivateKey)...)
+		url("api_url", r.APIURL, false)
+		if r.ClientID != "" || r.ClientSecret != "" || r.AuthorizeURL != "" || r.TokenURL != "" || r.URL != "" {
+			ds = append(ds, FieldDetail("kind", "conflict", "a github_app recipe has no OAuth client, endpoints or server URL"))
+		}
 	default:
-		ds = append(ds, FieldDetail("kind", "enum", "a recipe's kind is oauth2 or mcp"))
+		ds = append(ds, FieldDetail("kind", "enum", "a recipe's kind is oauth2, mcp or github_app"))
 	}
 	if r.ClientSecret != "" && !IsSecretRef(r.ClientSecret) {
 		ds = append(ds, FieldDetail("client_secret", "reference",

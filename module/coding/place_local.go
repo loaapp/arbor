@@ -136,7 +136,7 @@ func (m *Module) localOpen(ctx context.Context, o opening) (Workspace, error) {
 	req := gitws.PlaceRequest{Roots: m.d.Roots, Ref: o.Ref, URL: o.URL, Local: o.Local}
 	if req.URL != "" {
 		var err error
-		if req.Cred, err = m.credential(ctx, w, p); err != nil {
+		if req.Cred, err = m.localCredential(ctx, w, p); err != nil {
 			return Workspace{}, err
 		}
 	}

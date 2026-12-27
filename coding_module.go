@@ -14,7 +14,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/loaapp/arbor/auth/oidc"
 	"github.com/loaapp/arbor/catalog"
+	"github.com/loaapp/arbor/credentials/githubapp"
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/httpapi"
@@ -82,7 +84,12 @@ func withCodingModule(ctx context.Context, mods []module.Module, cfg Config, dep
 		_ = hosts.close()
 		return nil, nil, nil, err
 	}
-	host.closeHosts = hosts.close
+	tokens, err := newGitTokens(cfg, deps, stores, clock, logger)
+	if err != nil {
+		_ = hosts.close()
+		return nil, nil, nil, err
+	}
+	host.closeHosts = func() error { tokens.Close(); return hosts.close() }
 	if len(hosts.runtimes) > 0 {
 		host.bootstrap = &bootstrapReader{HostBootstrapHash{hosts}}
 	}
@@ -101,7 +108,8 @@ func withCodingModule(ctx context.Context, mods []module.Module, cfg Config, dep
 		Secrets: func(ctx context.Context, in domain.SecretContext, ref string) (string, error) {
 			return secrets.ResolveRef(ctx, resolver, in, ref)
 		},
-		Logger: logger,
+		GitTokens: tokens,
+		Logger:    logger,
 		// the remote path: what the flags and the environment's settings turn on
 		Provisioners: hosts.provisioners, HostToken: hosts.token, Bootstrap: hosts.bootstrap, ProvisionDeadline: pick(hosts.deadline, cfg.CodingHostDeadline),
 		ReconcileEvery: cfg.CodingHostReconcile, ProcessPollEvery: cfg.CodingHostPoll, IdleStop: cfg.CodingHostIdleStop,
@@ -538,4 +546,36 @@ type bootstrapReader struct{ HostBootstrapHash }
 func (b *bootstrapReader) Hash(ctx context.Context, runtime string) (httpapi.HostBootstrapView, error) {
 	v, err := b.HostBootstrapHash.Hash(ctx, runtime)
 	return httpapi.HostBootstrapView(v), err
+}
+
+// newGitTokens is the node's minter of GitHub App installation tokens
+// (credentials/githubapp, docs/2026-12-15-design-remote-workspaces.md §6): the
+// github_app recipes of the catalog, the App's private key resolved through
+// the node's secret chain at each mint and never kept or sent, and the node's
+// address guard on its requests (--http-allow; the node's own address refused).
+func newGitTokens(cfg Config, deps Deps, stores Stores, clock domain.Clock, logger *slog.Logger) (*githubapp.Minter, error) {
+	var self []string
+	if cfg.Listen != "" {
+		self = append(self, cfg.Listen)
+	}
+	guard, err := egress.New(cfg.HTTPAllow, self)
+	if err != nil {
+		return nil, domain.Invalid("--http-allow takes CIDRs and host:port pairs", domain.FieldDetail("http_allow", "format", err.Error()))
+	}
+	var resolver egress.Resolver
+	if deps.HTTPResolver != nil {
+		resolver = deps.HTTPResolver
+	}
+	timeout := cfg.HTTPMaxTimeout
+	if timeout <= 0 || timeout > 30*time.Second {
+		timeout = 30 * time.Second
+	}
+	secretResolver := deps.Secrets
+	return githubapp.New(githubapp.Config{
+		Recipes: stores.Catalog.GetConnectionRecipe,
+		Secrets: func(ctx context.Context, in domain.SecretContext, ref string) (string, error) {
+			return secrets.ResolveRef(ctx, secretResolver, in, ref)
+		},
+		HTTP: oidc.GuardedClient(guard, resolver, timeout), Clock: clock, Random: deps.Random, Logger: logger,
+	}), nil
 }

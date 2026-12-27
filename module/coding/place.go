@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/workspace/engine"
@@ -124,7 +125,12 @@ type opening struct {
 // GitCredential is a repository's credential as one call carries it: the
 // value the module resolved on the node, which prints, formats and logs
 // without it.
-type GitCredential struct{ token string }
+type GitCredential struct {
+	token string
+	// expires is when the token ends, as its minter says; zero for a stored
+	// secret, which the module declares good for credentialLife.
+	expires time.Time
+}
 
 func (c GitCredential) String() string   { return "GitCredential{[redacted]}" }
 func (c GitCredential) GoString() string { return c.String() }

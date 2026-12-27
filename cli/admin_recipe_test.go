@@ -63,3 +63,18 @@ func TestRecipeRegister(t *testing.T) {
 	assert.Equal(t, providerCall{Method: "POST", Path: "/v1/admin/recipes/jira-mcp/register", Body: map[string]any{}}, (*calls)[0])
 	assert.Equal(t, providerCall{Method: "POST", Path: "/v1/admin/recipes/jira-mcp/register", Body: map[string]any{"client_id": "by-hand"}}, (*calls)[1])
 }
+
+// A github_app recipe is set from flags, a flag left out keeps the field, and a
+// literal private key is refused before anything is sent.
+func TestRecipeSetGitHubAppMergesAndRefusesALiteralKey(t *testing.T) {
+	srv, calls := providerServer(t, `{"name":"ghapp","kind":"github_app","app_id":"12345","installation_id":"678","private_key":"secret:ghapp_key","complete":true}`)
+	require.NoError(t, runAdmin(t, srv, "recipe", "set", "ghapp", "--installation-id", "999"))
+	require.Len(t, *calls, 2)
+	assert.Equal(t, providerCall{Method: "PUT", Path: "/v1/admin/recipes/ghapp", Body: map[string]any{
+		"kind": "github_app", "app_id": "12345", "installation_id": "999", "private_key": "secret:ghapp_key"}}, (*calls)[1])
+
+	err := runAdmin(t, srv, "recipe", "set", "ghapp", "--private-key", "-----BEGIN RSA PRIVATE KEY-----")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "BEGIN")
+	assert.Len(t, *calls, 2, "nothing sent")
+}

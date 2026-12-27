@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/module"
@@ -59,7 +60,7 @@ const UnconfinedReason = "coding.sandbox is none and the repository carries a cr
 // git beside commands under no sandbox. A repository with no auth under
 // none works: there is no token to take.
 func unconfined(p Policy) error {
-	if p.Sandbox != SandboxNone || strings.TrimSpace(p.Repo.Auth) == "" {
+	if p.Sandbox != SandboxNone || !p.Repo.HasAuth() {
 		return nil
 	}
 	return domain.New(CodeUnconfined, UnconfinedReason).WithRetryable(false).
@@ -81,7 +82,7 @@ func unconfined(p Policy) error {
 // right) beside the settings' own pairing, which stays auth.forbidden.
 func nodeUnconfined(node *sandbox.Node, p Policy) error {
 	var held []domain.Detail
-	if strings.TrimSpace(p.Repo.Auth) != "" {
+	if p.Repo.HasAuth() {
 		held = append(held, domain.FieldDetail("coding.repo.auth", "conflict", "a credential, on a node whose --coding-sandbox allows none or is unknown"))
 	}
 	for _, name := range slices.Sorted(maps.Keys(p.Env)) {
@@ -337,21 +338,93 @@ func gitMissing(reason string) error {
 	return domain.New(engine.CodeGitUnavailable, reason).WithRetryable(false)
 }
 
-// credential resolves the repository's auth for its clone, in the
-// workspace's app and partition: a value, handed to the placing.
-func (m *Module) credential(ctx context.Context, w Workspace, p Policy) (gitws.Credential, error) {
+// repoCredential is a repository's credential as the node resolved it for one
+// operation: the token and, for a minted one, when it ends (zero for a stored
+// secret, whose end the module declares itself, credentialLife).
+type repoCredential struct {
+	Secret  string
+	Expires time.Time
+}
+
+// credential resolves the repository's credential for an operation, in the
+// workspace's app and partition: a stored secret's value, or a token minted
+// for this repository alone and for what access needs (a connection). A value
+// handed to the call that needs it and kept nowhere.
+func (m *Module) credential(ctx context.Context, w Workspace, p Policy, access domain.GitAccess) (repoCredential, error) {
+	if name := strings.TrimSpace(p.Repo.Connection); name != "" {
+		return m.mintCredential(ctx, w, p, name, access)
+	}
 	ref := strings.TrimSpace(p.Repo.Auth)
 	if ref == "" {
-		return gitws.Credential{}, nil
+		return repoCredential{}, nil
 	}
 	if m.d.Secrets == nil {
-		return gitws.Credential{}, domain.New(CodeCredential, "the repository's credential cannot be resolved on this node").WithRetryable(false)
+		return repoCredential{}, domain.New(CodeCredential, "the repository's credential cannot be resolved on this node").WithRetryable(false)
 	}
 	v, err := m.d.Secrets(ctx, domain.SecretContext{App: w.App, Partition: w.Partition}, ref)
 	if err != nil {
-		return gitws.Credential{}, domain.New(CodeCredential, "the repository's credential "+ref+" does not resolve: "+err.Error()).WithRetryable(false)
+		return repoCredential{}, domain.New(CodeCredential, "the repository's credential "+ref+" does not resolve: "+err.Error()).WithRetryable(false)
 	}
-	return gitws.Credential{Secret: v}, nil
+	return repoCredential{Secret: v}, nil
+}
+
+// mintCredential is an installation token of connection name for w's
+// repository, which the minter caches and refreshes: the same token serves
+// each operation until it nears its end, and its expiry is its own.
+func (m *Module) mintCredential(ctx context.Context, w Workspace, p Policy, name string, access domain.GitAccess) (repoCredential, error) {
+	if m.d.GitTokens == nil {
+		return repoCredential{}, domain.New(CodeCredential, "this node mints no GitHub App tokens: the repository's connection "+name+" cannot be used").WithRetryable(false)
+	}
+	remote := w.Remote
+	if remote == "" {
+		remote = p.Repo.URL
+	}
+	t, err := m.d.GitTokens.GitToken(ctx, domain.GitTokenRequest{Connection: name, Context: domain.SecretContext{App: w.App, Partition: w.Partition}, Remote: remote, Access: access})
+	if err != nil {
+		if domain.IsRetryable(err) {
+			return repoCredential{}, domain.New(CodeCredential, "the repository's connection "+name+" could not mint a token now: "+err.Error()).WithRetryable(true)
+		}
+		return repoCredential{}, domain.New(CodeCredential, "the repository's connection "+name+" could not mint a token: "+err.Error()).WithRetryable(false)
+	}
+	return repoCredential{Secret: t.Value, Expires: t.ExpiresAt}, nil
+}
+
+// credentialEnd is the expiry a credential is declared with to a host: the
+// minted token's own, never later; a stored secret's, credentialLife from now.
+func (m *Module) credentialEnd(expires time.Time) time.Time {
+	if expires.IsZero() {
+		return m.d.Clock.Now().Add(credentialLife)
+	}
+	return expires
+}
+
+// localCredential is the credential for the clone this node places: a read.
+func (m *Module) localCredential(ctx context.Context, w Workspace, p Policy) (gitws.Credential, error) {
+	c, err := m.credential(ctx, w, p, domain.GitRead)
+	return gitws.Credential{Secret: c.Secret}, err
+}
+
+// engineSecret is the engine's resolver of a reference the policy gives it:
+// the node's secret chain, and for "connection:<name>" a token minted for this
+// workspace's repository (write when its policy lets it push, else read; the
+// engine takes one credential for its fetches and its push).
+func (m *Module) engineSecret(w Workspace) func(ctx context.Context, ref string) (string, error) {
+	in := domain.SecretContext{App: w.App, Partition: w.Partition}
+	return func(ctx context.Context, ref string) (string, error) {
+		if name, ok := strings.CutPrefix(ref, ConnectionAuthPrefix); ok {
+			p := PolicyOf(w)
+			access := domain.GitRead
+			if p.Repo.PushOf() == PushBranch {
+				access = domain.GitWrite
+			}
+			c, err := m.mintCredential(ctx, w, p, name, access)
+			return c.Secret, err
+		}
+		if m.d.Secrets == nil {
+			return "", domain.New(CodeCredential, "this node resolves no secret references").WithRetryable(false)
+		}
+		return m.d.Secrets(ctx, in, ref)
+	}
 }
 
 // callOf is the call as the engine takes it.

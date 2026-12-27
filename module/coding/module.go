@@ -176,6 +176,10 @@ type Deps struct {
 	// git call that needs it, in the workspace's session's context (its
 	// app and partition: the node's chain finds the most specific record).
 	Secrets func(ctx context.Context, in domain.SecretContext, ref string) (string, error)
+	// GitTokens mints the installation token of a repository whose
+	// coding.repo.<alias>.connection names a github_app recipe (nil: such a
+	// repository's operations are refused, CodeCredential).
+	GitTokens domain.GitTokens
 	// PruneEvery is how often Run looks for trees to prune (0:
 	// DefaultPruneEvery); After the timer it waits on (nil: time.After).
 	PruneEvery time.Duration

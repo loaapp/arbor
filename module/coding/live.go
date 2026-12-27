@@ -251,9 +251,8 @@ func (m *Module) engineConfig(w Workspace, s *slot) engine.Config {
 			return m.w.Wake(ctx, e, hostRef(w), w.Actor, m.post)
 		}
 	}
-	if d.Secrets != nil {
-		in := domain.SecretContext{App: w.App, Partition: w.Partition}
-		c.Secrets = func(ctx context.Context, ref string) (string, error) { return d.Secrets(ctx, in, ref) }
+	if d.Secrets != nil || d.GitTokens != nil {
+		c.Secrets = m.engineSecret(w)
 	}
 	return c
 }

@@ -1088,6 +1088,13 @@
                 "type": "string",
                 "x-arbor-secret": true
               },
+              "connection": {
+                "description": "the name of a connection recipe of the github_app kind (arbor admin recipe set <name> --kind github_app --app-id … --installation-id … --private-key secret:<name>), in place of auth: each git call that needs a credential gets a GitHub App installation token minted on the node, narrowed to this one repository and to the operation (contents read to clone and fetch, contents write to push and save), cached and refreshed before it ends, and a remote workspace's host is told the token's own expiry; the App's private key never leaves the node. Not with auth. Leave the App's Workflows permission off",
+                "examples": [
+                  "github-app"
+                ],
+                "type": "string"
+              },
               "push": {
                 "default": "branch",
                 "description": "what ws_push may do: branch pushes the workspace's own branch (a person approves each push); none refuses every push",
