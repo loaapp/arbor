@@ -502,6 +502,8 @@ func (s Send) Audience() EntryFor {
 // carries, which the pump appends to the stream (StreamBacklog: those not
 // yet appended; with StreamQuery.Delivered, those appended too).
 type StreamEntry struct {
+	// Content is the scope the row's content is sealed under, read with it.
+	Content      ContentOwner `json:"-"`
 	Binding      string
 	SessionID    string
 	Stream       string // the stream's actor (BindingTarget.Stream)

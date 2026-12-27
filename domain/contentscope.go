@@ -37,6 +37,20 @@ func (o ContentOwner) Scope() ScopeKey {
 	return AppScope(o.App)
 }
 
+// ContentOwnerOfScope is the owner a scope key names: the key
+// ContentOwner.Scope makes, read back. The zero owner for a key that is
+// neither an app's nor a partition's. A store keeps a row's scope as the
+// key's text and reads it back through this.
+func ContentOwnerOfScope(k ScopeKey) ContentOwner {
+	switch k.Kind() {
+	case ScopeApp:
+		return ContentOwner{App: k.App()}
+	case ScopePartition:
+		return ContentOwner{App: k.App(), Partition: k.Holder()}
+	}
+	return ContentOwner{}
+}
+
 // ContentOwnerOf is the owner of a session's content, whose Scope is
 // ContentScope(s).
 func ContentOwnerOf(s Session) ContentOwner {

@@ -97,7 +97,7 @@ func SuccessorCallOf(s Session, outcome json.RawMessage) (LifecycleCall, bool) {
 	if err != nil {
 		return LifecycleCall{}, false
 	}
-	return LifecycleCall{Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Call: KernelSessionSuccessor, Successor: raw}, true
+	return LifecycleCall{Content: ContentOwnerOf(s), Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Call: KernelSessionSuccessor, Successor: raw}, true
 }
 
 // SuccessorSpecOf reads an owed successor row's request.

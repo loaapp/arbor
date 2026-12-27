@@ -151,14 +151,16 @@ func ValidSecretName(name string) bool { return secretNameRE.MatchString(name) }
 
 // NodeSecretNames are the names the node keeps secrets under for itself in
 // the plane (the fleet's private keys, fleet-key.<kid> and fleet-key.active;
-// the coding host's key, coding-host-key). An entry that ends in "." is a
+// the coding host's key, coding-host-key; the environment's content mode, content-mode). An entry that ends in "." is a
 // prefix, a name starting with it is reserved; any other entry is a name,
 // and it and the names under it ("coding-host-key.v2") are reserved. They
 // are a record kind of their own, never a secret a reference reads: no
 // reference names one and no secret is written under one, at any scope.
 // A function, so no caller changes the set; a new reserved name is added
 // here and nowhere else.
-func NodeSecretNames() []string { return []string{"fleet-key.", "coding-host-key"} }
+func NodeSecretNames() []string {
+	return []string{"fleet-key.", "coding-host-key", NodeContentModeName}
+}
 
 // NodeOwnedSecretName reports whether name is one the node keeps for
 // itself (NodeSecretNames): a reference to it is refused, and no secret

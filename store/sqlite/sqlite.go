@@ -201,7 +201,7 @@ func placementColumns(schema string) string {
 // named (INDEXED BY needs a table, not a view).
 const (
 	outboxReadSelect = `SELECT o.pos, o.agent_id, o.epoch, o.kind, b.body AS payload, o.trace_context, o.created_at, o.pumped_at, o.for_whom, o.speaker, o.uncarried,
-       CASE WHEN o.pos <= s.fork_end THEN s.fork_ids END AS rekey
+       CASE WHEN o.pos <= s.fork_end THEN s.fork_ids END AS rekey, o.content_scope
   FROM outbox_event o`
 	outboxReadJoins = `
   LEFT JOIN ledger_blob b ON b.sha = o.payload_ref
@@ -292,6 +292,10 @@ CREATE TABLE IF NOT EXISTS agent (
     -- who the actor acts for (domain.Agent.Principal): its kind and, for a
     -- participant, the participant's id; set at creation, never changed
     principal_kind TEXT NOT NULL DEFAULT '', principal_participant TEXT NOT NULL DEFAULT '',
+    -- the scope its sealed content is under (domain.ContentScope of its
+    -- session), written by the store from the session's row, read back as
+    -- Agent.Content; '' for a session that names none
+    content_scope TEXT NOT NULL DEFAULT '',
     -- the session's placement (domain.PlacementOf), derived from its id
     placement TEXT GENERATED ALWAYS AS (PLACEMENT_OF(session_id)) STORED
 );
@@ -313,6 +317,8 @@ CREATE TABLE IF NOT EXISTS message (
     -- the withdrawing commit's, and the ledger reads the row at
     -- processed_pos as withdrawn, not processed
     withdrawn INTEGER NOT NULL DEFAULT 0,
+    -- the scope its payload is sealed under (see agent.content_scope)
+    content_scope TEXT NOT NULL DEFAULT '',
     -- the session's placement (domain.PlacementOf), derived from its id
     placement TEXT GENERATED ALWAYS AS (PLACEMENT_OF(session_id)) STORED
 );
@@ -358,6 +364,8 @@ CREATE TABLE IF NOT EXISTS turn_step (
     notes TEXT NOT NULL DEFAULT '[]',
     -- the projection the step returned (domain.TurnStep.Projection); NULL for none
     projection TEXT NULL,
+    -- the scope its content is sealed under (see agent.content_scope)
+    content_scope TEXT NOT NULL DEFAULT '',
     -- the placement its agent's id carries (domain.PlacementOf)
     placement TEXT GENERATED ALWAYS AS (PLACEMENT_OF(agent_id)) STORED,
     PRIMARY KEY (agent_id, epoch, step)
@@ -395,6 +403,8 @@ CREATE TABLE IF NOT EXISTS outbox_event (
     -- the emitting turn's speaker (domain.OutboxEvent.Speaker), what a
     -- binding's delivery of the row carries; NULL for none
     speaker TEXT,
+    -- the scope its payload is sealed under (see agent.content_scope)
+    content_scope TEXT NOT NULL DEFAULT '',
     -- the placement its agent's id carries (domain.PlacementOf)
     placement TEXT GENERATED ALWAYS AS (PLACEMENT_OF(agent_id)) STORED
 );
@@ -426,7 +436,7 @@ CREATE INDEX IF NOT EXISTS outbox_unpumped_pos_idx ON outbox_event (pos) WHERE p
 -- reader applies (domain.ForkRekey); NULL for a row read as stored
 CREATE VIEW IF NOT EXISTS turn_step_read AS
 SELECT t.agent_id, t.epoch, t.step, t.pos, t.session_step, b.body AS entries, t.processed, t.meter, t.final, t.committed_at, t.notes, t.projection,
-       CASE WHEN t.pos <= s.fork_end THEN s.fork_ids END AS rekey, t.session_id
+       CASE WHEN t.pos <= s.fork_end THEN s.fork_ids END AS rekey, t.session_id, t.content_scope
   FROM turn_step t
   LEFT JOIN ledger_blob b ON b.sha = t.entries_ref
   LEFT JOIN session s ON s.id = t.session_id;
@@ -435,6 +445,8 @@ CREATE VIEW IF NOT EXISTS outbox_read AS
 CREATE TABLE IF NOT EXISTS ledger_event (
     pos INTEGER PRIMARY KEY, session_id TEXT NOT NULL, agent_id TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
     kind TEXT NOT NULL, payload TEXT, created_at INTEGER NOT NULL,
+    -- the scope its payload is sealed under (see agent.content_scope)
+    content_scope TEXT NOT NULL DEFAULT '',
     -- the session's placement (domain.PlacementOf), derived from its id
     placement TEXT GENERATED ALWAYS AS (PLACEMENT_OF(session_id)) STORED
 );
@@ -492,6 +504,9 @@ CREATE TABLE IF NOT EXISTS lifecycle_call (
     -- its last failed attempt (domain.LifecycleCall.AttemptedAt, unix ns,
     -- NULL = never): the owed list puts it behind the calls never attempted
     attempted_at INTEGER,
+    -- the scope its sealed members (successor, export) are under: the
+    -- session's, kept so a call outlives the session's row
+    content_scope TEXT NOT NULL DEFAULT '',
     -- the session's placement (domain.PlacementOf), derived from its id
     placement TEXT GENERATED ALWAYS AS (PLACEMENT_OF(session_id)) STORED
 );
@@ -678,9 +693,31 @@ func jsonText(raw json.RawMessage) any {
 	return string(raw)
 }
 
-// putBlob stores raw once (ledger_blob) and is its ref, NULL for none.
-func (t *tx) putBlob(raw json.RawMessage) (any, error) {
+// scopeOfSession is the SQL for the scope a session's content is sealed
+// under (domain.ContentOwnerOf(session).Scope(), "" for none), of the
+// session whose id the expression idExpr is: what every content row is
+// written with, from the session row, never from what the caller stated.
+func scopeOfSession(idExpr string) string { return scopeSQL + idExpr + `)` }
+
+// scopeSQL is scopeOfSession up to the session's id.
+const scopeSQL = `(SELECT CASE WHEN origin_app <> '' THEN 'app/' || origin_app || CASE WHEN origin_partition <> '' THEN '/partition/' || origin_partition ELSE '' END
+		WHEN app = '' AND partition = '' THEN ''
+		ELSE 'app/' || app || CASE WHEN partition <> '' THEN '/partition/' || partition ELSE '' END END FROM session WHERE id = `
+
+// contentOf is the owner a row's content_scope column names.
+func contentOf(scope string) domain.ContentOwner {
+	return domain.ContentOwnerOfScope(domain.ScopeKey(scope))
+}
+
+// putBlob stores raw once (ledger_blob) and is its ref, NULL for none. The
+// blob is named by digest when the writer gave one (a sealing codec's keyed
+// digest of the plaintext, so equal content shares a row whatever the
+// random ciphertext), else by the SHA-256 of the bytes (domain.BlobRef).
+func (t *tx) putBlob(raw json.RawMessage, digest string) (any, error) {
 	ref := domain.BlobRef(raw)
+	if ref != "" && digest != "" {
+		ref = digest
+	}
 	if ref == "" {
 		return nil, nil
 	}

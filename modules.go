@@ -638,7 +638,7 @@ func lifecycleCall(ctx context.Context, m module.Module, c domain.LifecycleCall)
 func (h *moduleHost) recordFailure(ctx context.Context, c domain.LifecycleCall, err error) {
 	f := domain.ModuleFailure{Module: c.Module, Call: c.Call, Error: err.Error(), From: c.From, At: c.At}
 	raw, _ := json.Marshal(f)
-	if aerr := h.coord.AppendEvents(ctx, c.Session, []domain.LedgerEvent{{Kind: domain.LedgerEventModuleFailed, Payload: raw}}, h.clock.Now()); aerr != nil {
+	if aerr := h.coord.AppendEvents(ctx, c.Session, []domain.LedgerEvent{{Content: c.Content, Kind: domain.LedgerEventModuleFailed, Payload: raw}}, h.clock.Now()); aerr != nil {
 		h.log.WarnContext(ctx, "module lifecycle: the failure could not be recorded on the session", slog.String(string(telemetry.KeySessionID), c.Session), slog.Any("error", aerr))
 	}
 }

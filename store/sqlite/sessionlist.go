@@ -39,12 +39,12 @@ const (
 		WHEN s.status = 'closing' THEN 'idle'
 		WHEN EXISTS (SELECT 1 FROM agent a INDEXED BY agent_session_idx WHERE a.session_id = s.id AND a.parent_id = '' AND a.status = 'parked') THEN 'parked'
 		WHEN EXISTS (SELECT 1 FROM agent a INDEXED BY agent_session_idx WHERE a.session_id = s.id AND a.lease_holder <> '' AND a.lease_expires_at > ? AND a.epoch > a.final_epoch) THEN 'running'
-		WHEN EXISTS (SELECT 1 FROM agent a INDEXED BY agent_session_idx WHERE a.session_id = s.id AND coalesce(json_array_length(a.projection, '$.held'), 0) > 0) THEN 'waiting'
+		WHEN EXISTS (SELECT 1 FROM agent a INDEXED BY agent_session_idx WHERE a.session_id = s.id AND coalesce(json_array_length(a.projection, '$.held'), json_extract(a.projection, '$.held_n'), 0) > 0) THEN 'waiting'
 		ELSE 'idle' END`
 	// needsMeSQL is domain.SessionNeedsMe: an open session with an agent that
 	// holds a call or is parked.
 	needsMeSQL = `(s.status NOT IN ('closed', 'archived') AND EXISTS (SELECT 1 FROM agent a INDEXED BY agent_session_idx WHERE a.session_id = s.id
-		AND (a.status = 'parked' OR coalesce(json_array_length(a.projection, '$.held'), 0) > 0)))`
+		AND (a.status = 'parked' OR coalesce(json_array_length(a.projection, '$.held'), json_extract(a.projection, '$.held_n'), 0) > 0)))`
 	// outcomeSQL is the outcome status a tally groups a session under
 	// (domain.OutcomeOfSession).
 	outcomeSQL = `CASE WHEN s.status IN ('closed', 'archived') THEN coalesce(json_extract(s.outcome, '$.status'), '') ELSE '' END`

@@ -103,10 +103,10 @@ func TestARootKeyTurnsTheEnvelopeCipherOn(t *testing.T) {
 	assert.Contains(t, logs.String(), "secrets are stored in clear")
 }
 
-// WithContentKeySource and WithContentCipher (docs/2026-12-26-design-content-encryption.md,
-// wave C1) only keep the choice: the node seals nothing through them yet,
-// so it still runs plain and its secret plane's cipher is untouched.
-func TestTheContentOptionsKeepTheChoiceAndSealNothingYet(t *testing.T) {
+// WithContentKeySource and WithContentCipher (docs/2026-12-26-design-content-encryption.md)
+// keep the choice and seal the kernel's content through it (C3), and leave
+// the secret plane's cipher alone: that one is WithCipher's.
+func TestTheContentOptionsKeepTheChoiceAndLeaveTheSecretPlaneAlone(t *testing.T) {
 	ctx := context.Background()
 	plain, err := arbor.New(ctx, arbor.Config{InMemory: true, Behavior: "echo", Secret: "test", NodeID: "plain"})
 	require.NoError(t, err)
@@ -123,4 +123,31 @@ func TestTheContentOptionsKeepTheChoiceAndSealNothingYet(t *testing.T) {
 	assert.Same(t, own, wired.ContentCipher)
 	assert.Equal(t, domain.IdentityCipher{}, wired.Cipher, "the secret plane's cipher is WithCipher's alone")
 	assert.Zero(t, src.Calls(), "nothing asked the key source for a key")
+}
+
+// The environment keeps its content mode (docs/2026-12-26-design-content-
+// encryption.md, "The first boot"): the first node to open a database records
+// plain or sealed, and a node of the other mode refuses the database,
+// conflict.content_mode, rather than read clear rows as sealed or the reverse.
+func TestADatabaseKeepsTheContentModeItWasMadeIn(t *testing.T) {
+	ctx := context.Background()
+	clock := ciphertest.NewClock(time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC))
+	sealing := func() arbor.Option { return arbor.WithContentKeySource(ciphertest.NewFake(clock)) }
+	for name, c := range map[string]struct{ first, second []arbor.Option }{
+		"plain then sealed": {nil, []arbor.Option{sealing()}},
+		"sealed then plain": {[]arbor.Option{sealing()}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := arbor.Config{Store: "sqlite", Ephemeral: "memory", DataDir: t.TempDir(), Secret: "test", NodeID: "mode", Behavior: "echo"}
+			first, err := arbor.New(ctx, cfg, c.first...)
+			require.NoError(t, err)
+			require.NoError(t, first.Stores.Close(ctx))
+			again, err := arbor.New(ctx, cfg, c.first...)
+			require.NoError(t, err, "the mode it was made in opens it")
+			require.NoError(t, again.Stores.Close(ctx))
+			_, err = arbor.New(ctx, cfg, c.second...)
+			require.Error(t, err)
+			assert.True(t, domain.HasCode(err, domain.CodeContentMode), "the other mode is refused: %v", err)
+		})
+	}
 }

@@ -768,11 +768,21 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		addresses = cfg.storeAddresses()
 	}
 	// the content codec over the kernel's store (docs/2026-12-26-design-
-	// content-encryption.md §9), where a content cipher or key source is given
-	// (a test configuration until C9): the codec is the identity until the
-	// wave that seals, so a node with neither runs on the store as opened
-	if deps.ContentCipher != nil || deps.ContentKeySource != nil {
-		stores.Coord = contentkernel.Wrap(stores.Coord)
+	// content-encryption.md §9): it seals every content field on the way in
+	// and opens it on the way out where a content cipher or key source is
+	// given (a test configuration until C9), and a node with neither runs on
+	// the store as opened
+	// sealed is the node's content mode: a content cipher or key source is
+	// given (a test configuration until C9). The environment keeps the mode
+	// it was made in (checkContentMode), and a node of the other refuses it.
+	contentSealed := deps.ContentCipher != nil || deps.ContentKeySource != nil
+	database := cfg.storeAddresses()[domain.StoreCoordination]
+	if err := checkContentMode(ctx, secretPlane, contentSealed, database, logger); err != nil {
+		_ = stores.Close(ctx)
+		return nil, err
+	}
+	if contentSealed {
+		stores.Coord = contentkernel.Seal(stores.Coord, deps.sealingCipher(clock))
 	}
 	var chaos *Chaos
 	var kernelFaults domain.KernelFaults

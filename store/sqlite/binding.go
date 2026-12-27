@@ -147,6 +147,8 @@ func (t *tx) checkBindings(sessionID string, bindings []domain.Binding, known fu
 type boundEntry struct {
 	domain.BoundEntry
 	session string
+	// scope is the row's content_scope, as a stream read selects it
+	scope string
 }
 
 // entriesAfter is every entry past position after, in position order:
@@ -381,7 +383,7 @@ func (s *Store) StreamBacklog(ctx context.Context, q domain.StreamQuery) ([]doma
 				return false, err
 			}
 			last[b.ID] = e.Pos
-			out = append(out, domain.StreamEntry{Binding: b.ID, SessionID: b.Session, Stream: b.Target.Stream, Pos: e.Pos, Kind: e.Type,
+			out = append(out, domain.StreamEntry{Content: contentOf(e.scope), Binding: b.ID, SessionID: b.Session, Stream: b.Target.Stream, Pos: e.Pos, Kind: e.Type,
 				Payload: e.Body, For: e.For, TraceContext: e.Trace, CreatedAt: e.At, Prev: prev})
 			return q.Limit > 0 && len(out) >= q.Limit, nil
 		}
@@ -535,7 +537,7 @@ func streamWhere(q domain.StreamQuery) (string, []any) {
 
 // streamRowCols is what a stream read selects of an outbox row (from
 // outbox_read e joined to its agent a).
-const streamRowCols = `e.pos, e.agent_id, a.session_id, e.kind, e.payload, e.for_whom, e.trace_context, e.created_at, e.rekey`
+const streamRowCols = `e.pos, e.agent_id, a.session_id, e.kind, e.payload, e.for_whom, e.trace_context, e.created_at, e.rekey, e.content_scope`
 
 // streamRows reads outbox rows selected as streamRowCols into matchable
 // entries, the payload rekeyed as every read does.
@@ -551,7 +553,7 @@ func (t *tx) streamRows(query string, args ...any) ([]boundEntry, error) {
 		var payload, rekey sql.NullString
 		var forWhom string
 		var at int64
-		if err := rows.Scan(&e.Pos, &e.Source, &e.session, &e.Type, &payload, &forWhom, &e.Trace, &at, &rekey); err != nil {
+		if err := rows.Scan(&e.Pos, &e.Source, &e.session, &e.Type, &payload, &forWhom, &e.Trace, &at, &rekey, &e.scope); err != nil {
 			return nil, err
 		}
 		body, err := rekeyed(rawOf(payload), rekey)
@@ -794,7 +796,7 @@ func (s *Store) OutsideSince(ctx context.Context, sessionID string, afterPos int
 // (for_whom <> '@none'), by what the statement says and not by the value
 // SQLite happens to see bound at prepare. The literal is domain.ForNone, a
 // constant of the domain and never input, so building it into the text is safe.
-const outsideSinceQuery = `SELECT e.pos, e.agent_id, e.kind, e.payload, e.for_whom, e.created_at, e.rekey
+const outsideSinceQuery = `SELECT e.pos, e.agent_id, e.kind, e.payload, e.for_whom, e.created_at, e.rekey, e.content_scope
 			FROM outbox_read e JOIN agent a ON a.id = e.agent_id
 			WHERE a.session_id = ? AND e.pos > ? AND e.for_whom <> '` + string(domain.ForNone) + `' ORDER BY e.pos`
 
@@ -826,12 +828,13 @@ func (t *tx) outsideSince(sessionID string, afterPos int64, limit int) ([]domain
 				return err
 			}
 			var entries []domain.BoundEntry
+			scopes := map[int64]string{}
 			for rows.Next() {
 				var e domain.BoundEntry
 				var payload, rekey sql.NullString
-				var forWhom string
+				var forWhom, scope string
 				var at int64
-				if err := rows.Scan(&e.Pos, &e.Source, &e.Type, &payload, &forWhom, &at, &rekey); err != nil {
+				if err := rows.Scan(&e.Pos, &e.Source, &e.Type, &payload, &forWhom, &at, &rekey, &scope); err != nil {
 					rows.Close()
 					return err
 				}
@@ -841,6 +844,7 @@ func (t *tx) outsideSince(sessionID string, afterPos int64, limit int) ([]domain
 					return err
 				}
 				e.Entry, e.Body, e.For, e.At = domain.BoundOutbox, body, domain.EntryFor(forWhom), fromNS(at)
+				scopes[e.Pos] = scope
 				entries = append(entries, e)
 			}
 			rows.Close()
@@ -858,7 +862,7 @@ func (t *tx) outsideSince(sessionID string, afterPos int64, limit int) ([]domain
 				}
 				for _, b := range gs { // by id: the first that matches
 					if _, ok := domain.MatchBinding(*b, e, src, root); ok {
-						out = append(out, domain.OutsideEntry{Pos: e.Pos, Entry: domain.OutsideEmitted, Agent: e.Source, Kind: e.Type,
+						out = append(out, domain.OutsideEntry{Content: contentOf(scopes[e.Pos]), Pos: e.Pos, Entry: domain.OutsideEmitted, Agent: e.Source, Kind: e.Type,
 							Payload: e.Body, For: e.For, At: e.At})
 						emitted++
 						break
@@ -876,7 +880,7 @@ func (t *tx) outsideSince(sessionID string, afterPos int64, limit int) ([]domain
 			return err
 		}
 		for _, m := range msgs {
-			out = append(out, domain.OutsideEntry{Pos: m.Seq, Entry: domain.OutsidePosted, Agent: m.ToAgent, Kind: string(m.Kind),
+			out = append(out, domain.OutsideEntry{Content: m.Content, Pos: m.Seq, Entry: domain.OutsidePosted, Agent: m.ToAgent, Kind: string(m.Kind),
 				Payload: append(json.RawMessage(nil), m.Payload...), At: m.CreatedAt, Speaker: domain.CloneSpeaker(m.Speaker), MessageID: m.ID})
 		}
 		facts, err := t.eventRowsKinds(sessionID, domain.SessionFactTypes(), afterPos, limit)
@@ -887,7 +891,7 @@ func (t *tx) outsideSince(sessionID string, afterPos int64, limit int) ([]domain
 			if f.FromAgent != "" {
 				continue
 			}
-			out = append(out, domain.OutsideEntry{Pos: f.Pos, Entry: domain.OutsideFact, Kind: f.Kind, Payload: f.Payload, At: f.At})
+			out = append(out, domain.OutsideEntry{Content: f.Content, Pos: f.Pos, Entry: domain.OutsideFact, Kind: f.Kind, Payload: f.Payload, At: f.At})
 		}
 		// by position alone: a session's message seq, outbox pos and ledger_event pos
 		// come from the one ledger position (nextPos), so no two rows of the three

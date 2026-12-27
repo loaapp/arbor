@@ -117,7 +117,7 @@ func importRows(plan domain.ForkPlan, calls []domain.LifecycleCall) (importArgs,
 			notes = []domain.Note{}
 		}
 		steps = append(steps, map[string]any{
-			"agent_id": st.AgentID, "epoch": st.Epoch, "step": st.Step, "pos": st.Pos, "session_step": st.SessionStep, "entries": opaqueArg(st.Entries),
+			"agent_id": st.AgentID, "epoch": st.Epoch, "step": st.Step, "pos": st.Pos, "session_step": st.SessionStep, "entries": opaqueArg(st.Entries), "digest": st.EntriesDigest,
 			"processed": processed, "final": st.Final, "committed_at": usec(st.CommittedAt.UTC()), "meter": orNoMeter(st.Meter), "notes": notes, "projection": rawOrNull(st.Projection),
 		})
 	}
@@ -133,7 +133,7 @@ func importRows(plan domain.ForkPlan, calls []domain.LifecycleCall) (importArgs,
 		row := map[string]any{
 			"pos": e.Pos, "agent_id": e.AgentID, "epoch": e.Epoch, "idx": idx[e.Pos], "kind": e.Kind,
 			"trace_context": e.TraceContext, "created_at": usec(e.CreatedAt.UTC()), "pumped_at": utcp(e.PumpedAt), "for_whom": string(e.For), "uncarried": e.Uncarried,
-			"speaker": e.Speaker,
+			"speaker": e.Speaker, "digest": e.PayloadDigest,
 		}
 		withPayload(row, e.Payload)
 		outbox = append(outbox, row)

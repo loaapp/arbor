@@ -267,7 +267,9 @@ func TestSchemaDefs_TheGuardSeesWhatItGuards(t *testing.T) {
 }
 
 // uncomparedObjects is what the schema check does not read, in the live
-// schema's database: a trigger (not a constraint's), a type of its own (enum,
+// schema's database: a trigger (not a constraint's) other than the ones of
+// 002_procs.sql's functions, which the check compares (schema_check.go:
+// readTriggers), a type of its own (enum,
 // domain, composite, range, multirange), an extension (plpgsql's aside), an
 // unlogged table, a table with storage options, an exclusion constraint,
 // row-level security and its policies, a rule beside a view's own, extended
@@ -283,6 +285,7 @@ func uncomparedObjects(t *testing.T, ctx context.Context, pool *pgxpool.Pool) []
 	rows, err := pool.Query(ctx, `
 SELECT 'trigger ' || tg.tgname FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid
  WHERE NOT tg.tgisinternal AND c.relnamespace = `+ns+`
+   AND NOT (tg.tgfoid = ANY (SELECT oid FROM pg_proc WHERE pronamespace = `+ns+` AND proname = ANY ($1)))
 UNION ALL
 SELECT 'type ' || t.typname FROM pg_type t
  WHERE t.typnamespace = `+ns+`

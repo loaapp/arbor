@@ -157,7 +157,7 @@ func (t *tx) getSession(id string) (domain.Session, bool, error) {
 const agentCols = "id, session_id, parent_id, path, definition_urn, modules, status, state, epoch, lease_holder, lease_expires_at, " +
 	"last_turn_at, turn_count, failed_turns, meter, idle_nanos, max_lifetime_at, created_at, closed_at, granted, caps, subtree, " +
 	"name, state_release, instance_key, ledger_head, projection, closed_pos, final_epoch, principal_kind, principal_participant, " +
-	"spawned_session_step, last_session_step, initial_projection"
+	"spawned_session_step, last_session_step, initial_projection, content_scope"
 
 func scanAgent(r scanner) (domain.Agent, error) {
 	var a domain.Agent
@@ -165,11 +165,11 @@ func scanAgent(r scanner) (domain.Agent, error) {
 	var state, projection, initialProjection sql.NullString
 	var leaseExp, lastTurn, closed sql.NullInt64
 	var idle, maxLife, created int64
-	var granted, meter, caps, subtree, principalKind string
+	var granted, meter, caps, subtree, principalKind, scope string
 	if err := r.Scan(&a.ID, &a.SessionID, &a.ParentID, &a.Path, &a.DefinitionURN, &modules, &status, &state, &a.Epoch, &a.LeaseHolder, &leaseExp,
 		&lastTurn, &a.TurnCount, &a.FailedTurns, &meter, &idle, &maxLife, &created, &closed, &granted, &caps, &subtree,
 		&a.Name, &a.StateRelease, &a.InstanceKey, &a.LedgerHead, &projection, &a.ClosedPos, &a.FinalEpoch, &principalKind, &a.Principal.Participant,
-		&a.SpawnedSessionStep, &a.LastSessionStep, &initialProjection); err != nil {
+		&a.SpawnedSessionStep, &a.LastSessionStep, &initialProjection, &scope); err != nil {
 		return domain.Agent{}, err
 	}
 	var err error
@@ -190,6 +190,7 @@ func scanAgent(r scanner) (domain.Agent, error) {
 	if len(a.Granted) == 0 {
 		a.Granted = nil
 	}
+	a.Content = contentOf(scope)
 	a.State = rawOf(state)
 	a.Projection = rawOf(projection)
 	a.InitialProjection = rawOf(initialProjection)
@@ -210,11 +211,11 @@ func (t *tx) insertAgent(a domain.Agent) error {
 	if a.Status == "" {
 		a.Status = domain.AgentInitializing
 	}
-	_, err := t.Exec(`INSERT INTO agent (`+agentCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := t.Exec(`INSERT INTO agent (`+agentCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+scopeOfSession("?")+`)`,
 		a.ID, a.SessionID, a.ParentID, a.Path, a.DefinitionURN, mustJSON(modules), string(a.Status), jsonText(a.State), a.Epoch, a.LeaseHolder, nsp(a.LeaseExpiresAt),
 		nsp(a.LastTurnAt), a.TurnCount, a.FailedTurns, meterText(a.Meter), int64(a.Idle), ns(a.MaxLifetimeAt), ns(a.CreatedAt), nsp(a.ClosedAt), mustJSON(orNoAddresses(a.Granted)), capsText(a.Caps), meterText(a.Subtree),
 		a.Name, a.StateRelease, a.InstanceKey, a.LedgerHead, jsonText(a.Projection), a.ClosedPos, a.FinalEpoch, string(a.Principal.Kind), a.Principal.Participant,
-		a.SpawnedSessionStep, a.LastSessionStep, jsonText(a.InitialProjection))
+		a.SpawnedSessionStep, a.LastSessionStep, jsonText(a.InitialProjection), a.SessionID)
 	return err
 }
 
@@ -298,7 +299,7 @@ func (t *tx) subtree(root *domain.Agent) ([]*domain.Agent, error) {
 
 // ---- messages -------------------------------------------------------------
 
-const messageCols = "seq, message_id, session_id, to_agent, from_agent, kind, payload, deliver_at, trace_context, created_at, processed_at, processed_epoch, processed_pos, via, speaker, withdrawn"
+const messageCols = "seq, message_id, session_id, to_agent, from_agent, kind, payload, deliver_at, trace_context, created_at, processed_at, processed_epoch, processed_pos, via, speaker, withdrawn, content_scope"
 
 func scanMessage(r scanner) (domain.Message, error) {
 	var m domain.Message
@@ -308,7 +309,8 @@ func scanMessage(r scanner) (domain.Message, error) {
 	var processed sql.NullInt64
 	var via, speaker sql.NullString
 	var withdrawn int
-	if err := r.Scan(&m.Seq, &m.ID, &m.SessionID, &m.ToAgent, &m.FromAgent, &kind, &payload, &deliver, &m.TraceContext, &created, &processed, &m.ProcessedEpoch, &m.ProcessedPos, &via, &speaker, &withdrawn); err != nil {
+	var scope string
+	if err := r.Scan(&m.Seq, &m.ID, &m.SessionID, &m.ToAgent, &m.FromAgent, &kind, &payload, &deliver, &m.TraceContext, &created, &processed, &m.ProcessedEpoch, &m.ProcessedPos, &via, &speaker, &withdrawn, &scope); err != nil {
 		return domain.Message{}, err
 	}
 	var err error
@@ -322,6 +324,7 @@ func scanMessage(r scanner) (domain.Message, error) {
 		}
 		m.Via = &d
 	}
+	m.Content = contentOf(scope)
 	m.Kind = domain.MessageKind(kind)
 	m.Payload = rawOf(payload)
 	m.DeliverAt = fromNS(deliver)
@@ -343,8 +346,8 @@ func (t *tx) insertMessage(m domain.Message, now time.Time) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	_, err = t.Exec(`INSERT INTO message (`+messageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, ?, ?, 0)`,
-		seq, m.ID, m.SessionID, m.ToAgent, m.FromAgent, string(m.Kind), jsonText(m.Payload), ns(m.DeliverAt), m.TraceContext, ns(m.CreatedAt), viaText(m.Via), speakerText(m.Speaker))
+	_, err = t.Exec(`INSERT INTO message (`+messageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, ?, ?, 0, `+scopeOfSession("?")+`)`,
+		seq, m.ID, m.SessionID, m.ToAgent, m.FromAgent, string(m.Kind), jsonText(m.Payload), ns(m.DeliverAt), m.TraceContext, ns(m.CreatedAt), viaText(m.Via), speakerText(m.Speaker), m.SessionID)
 	return seq, err
 }
 
@@ -431,18 +434,25 @@ func (t *tx) due(agentID string, now time.Time) ([]domain.Message, error) {
 // fork's rekey last); stepInsert writes one, its entries a ref, its session
 // its agent's (the agent's row written first).
 const (
-	stepCols   = "agent_id, epoch, step, pos, session_step, entries, processed, meter, final, committed_at, notes, projection, rekey"
-	stepInsert = `INSERT INTO turn_step (agent_id, session_id, epoch, step, pos, session_step, entries_ref, processed, meter, final, committed_at, notes, projection)
-		VALUES (?1, (SELECT session_id FROM agent WHERE id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`
+	stepCols   = "agent_id, epoch, step, pos, session_step, entries, processed, meter, final, committed_at, notes, projection, rekey, session_id, content_scope"
+	stepInsert = `INSERT INTO turn_step (agent_id, session_id, epoch, step, pos, session_step, entries_ref, processed, meter, final, committed_at, notes, projection, content_scope)
+		VALUES (?1, (SELECT session_id FROM agent WHERE id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ` + stepScope + `)`
+)
+
+// stepScope and outboxScope are the content scope of the session of the
+// row's agent (?1 in stepInsert and outboxInsert).
+const (
+	stepScope   = scopeSQL + `(SELECT session_id FROM agent WHERE id = ?1))`
+	outboxScope = stepScope
 )
 
 func scanStep(r scanner) (domain.TurnStep, error) {
 	var st domain.TurnStep
 	var entries, meter, notes, projection, rekey sql.NullString
-	var processed string
+	var processed, scope string
 	var final int
 	var committed int64
-	if err := r.Scan(&st.AgentID, &st.Epoch, &st.Step, &st.Pos, &st.SessionStep, &entries, &processed, &meter, &final, &committed, &notes, &projection, &rekey); err != nil {
+	if err := r.Scan(&st.AgentID, &st.Epoch, &st.Step, &st.Pos, &st.SessionStep, &entries, &processed, &meter, &final, &committed, &notes, &projection, &rekey, &st.SessionID, &scope); err != nil {
 		return domain.TurnStep{}, err
 	}
 	var err error
@@ -461,6 +471,7 @@ func scanStep(r scanner) (domain.TurnStep, error) {
 	if st.Notes, err = decodeNotes(notes); err != nil {
 		return domain.TurnStep{}, err
 	}
+	st.Content = contentOf(scope)
 	st.Projection = rawOf(projection)
 	st.Final = final != 0
 	st.CommittedAt = fromNS(committed)
@@ -530,9 +541,9 @@ func (t *tx) querySteps(query string, args ...any) ([]domain.TurnStep, error) {
 // the fork's rekey last); outboxInsert writes one, its payload a ref, its
 // session its agent's (the agent's row written first).
 const (
-	outboxCols   = "agent_id, epoch, pos, kind, payload, trace_context, created_at, pumped_at, for_whom, speaker, uncarried, rekey"
-	outboxInsert = `INSERT INTO outbox_event (agent_id, session_id, epoch, pos, kind, payload_ref, trace_context, created_at, pumped_at, for_whom, speaker, uncarried)
-		VALUES (?1, (SELECT session_id FROM agent WHERE id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`
+	outboxCols   = "agent_id, epoch, pos, kind, payload, trace_context, created_at, pumped_at, for_whom, speaker, uncarried, rekey, content_scope"
+	outboxInsert = `INSERT INTO outbox_event (agent_id, session_id, epoch, pos, kind, payload_ref, trace_context, created_at, pumped_at, for_whom, speaker, uncarried, content_scope)
+		VALUES (?1, (SELECT session_id FROM agent WHERE id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ` + outboxScope + `)`
 )
 
 func scanOutbox(r scanner) (domain.OutboxEvent, error) {
@@ -540,9 +551,9 @@ func scanOutbox(r scanner) (domain.OutboxEvent, error) {
 	var payload, speaker, rekey sql.NullString
 	var created int64
 	var pumped sql.NullInt64
-	var forWhom string
+	var forWhom, scope string
 	var uncarried int
-	if err := r.Scan(&e.AgentID, &e.Epoch, &e.Pos, &e.Kind, &payload, &e.TraceContext, &created, &pumped, &forWhom, &speaker, &uncarried, &rekey); err != nil {
+	if err := r.Scan(&e.AgentID, &e.Epoch, &e.Pos, &e.Kind, &payload, &e.TraceContext, &created, &pumped, &forWhom, &speaker, &uncarried, &rekey, &scope); err != nil {
 		return domain.OutboxEvent{}, err
 	}
 	var err error
@@ -552,6 +563,7 @@ func scanOutbox(r scanner) (domain.OutboxEvent, error) {
 	if e.Payload, err = rekeyed(rawOf(payload), rekey); err != nil {
 		return domain.OutboxEvent{}, err
 	}
+	e.Content = contentOf(scope)
 	e.CreatedAt = fromNS(created)
 	e.PumpedAt = fromNSP(pumped)
 	e.For = domain.EntryFor(forWhom)
@@ -561,7 +573,7 @@ func scanOutbox(r scanner) (domain.OutboxEvent, error) {
 
 // insertOutbox writes outbox row e, its payload stored once (putBlob).
 func (t *tx) insertOutbox(e domain.OutboxEvent) error {
-	ref, err := t.putBlob(e.Payload)
+	ref, err := t.putBlob(e.Payload, e.PayloadDigest)
 	if err != nil {
 		return err
 	}
@@ -625,8 +637,8 @@ func (t *tx) insertEventAt(sessionID, agentID string, epoch int64, kind string, 
 	if err != nil {
 		return 0, err
 	}
-	_, err = t.Exec(`INSERT INTO ledger_event (pos, session_id, agent_id, epoch, kind, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		pos, sessionID, agentID, epoch, kind, jsonText(payload), ns(now))
+	_, err = t.Exec(`INSERT INTO ledger_event (pos, session_id, agent_id, epoch, kind, payload, created_at, content_scope) VALUES (?, ?, ?, ?, ?, ?, ?, `+scopeOfSession("?")+`)`,
+		pos, sessionID, agentID, epoch, kind, jsonText(payload), ns(now), sessionID)
 	return pos, err
 }
 
@@ -634,7 +646,7 @@ func (t *tx) insertEventAt(sessionID, agentID string, epoch int64, kind string, 
 // it cannot plan the database-wide range of positions (docs/bugs.md K-79).
 const eventRowsQuery = eventRowsSelect + ` INDEXED BY ledger_event_session_idx WHERE session_id = ? AND pos > ? ORDER BY pos`
 
-const eventRowsSelect = `SELECT pos, agent_id, epoch, kind, payload, created_at FROM ledger_event`
+const eventRowsSelect = `SELECT pos, agent_id, epoch, kind, payload, created_at, content_scope FROM ledger_event`
 
 // eventRows reads a session's ledger events past a position.
 func (t *tx) eventRows(sessionID string, afterPos int64) ([]domain.LedgerEntry, error) {
@@ -657,9 +669,11 @@ func (t *tx) eventEntries(q string, args ...any) ([]domain.LedgerEntry, error) {
 		var e domain.LedgerEntry
 		var payload sql.NullString
 		var created int64
-		if err := rows.Scan(&e.Pos, &e.FromAgent, &e.Epoch, &e.Kind, &payload, &created); err != nil {
+		var scope string
+		if err := rows.Scan(&e.Pos, &e.FromAgent, &e.Epoch, &e.Kind, &payload, &created, &scope); err != nil {
 			return nil, err
 		}
+		e.Content = contentOf(scope)
 		e.Entry = domain.EntryEvent
 		e.Payload = rawOf(payload)
 		e.At = fromNS(created)
@@ -672,7 +686,7 @@ func (t *tx) eventEntries(q string, args ...any) ([]domain.LedgerEntry, error) {
 // limited, for LedgerEvents: a reader that only wants specific event kinds
 // is not made to read every event of the session, let alone every row.
 func (t *tx) eventRowsKinds(sessionID string, kinds []string, afterPos int64, limit int) ([]domain.LedgerEntry, error) {
-	q := `SELECT pos, agent_id, epoch, kind, payload, created_at FROM ledger_event WHERE session_id = ? AND pos > ?`
+	q := `SELECT pos, agent_id, epoch, kind, payload, created_at, content_scope FROM ledger_event WHERE session_id = ? AND pos > ?`
 	args := []any{sessionID, afterPos}
 	if len(kinds) > 0 {
 		q += ` AND kind IN (` + strings.TrimSuffix(strings.Repeat("?,", len(kinds)), ",") + `)`
@@ -695,9 +709,11 @@ func (t *tx) eventRowsKinds(sessionID string, kinds []string, afterPos int64, li
 		var e domain.LedgerEntry
 		var payload sql.NullString
 		var created int64
-		if err := rows.Scan(&e.Pos, &e.FromAgent, &e.Epoch, &e.Kind, &payload, &created); err != nil {
+		var scope string
+		if err := rows.Scan(&e.Pos, &e.FromAgent, &e.Epoch, &e.Kind, &payload, &created, &scope); err != nil {
 			return nil, err
 		}
+		e.Content = contentOf(scope)
 		e.Entry = domain.EntryEvent
 		e.Payload = rawOf(payload)
 		e.At = fromNS(created)
@@ -735,7 +751,7 @@ func (t *tx) stepEntries(q string, args ...any) ([]domain.LedgerEntry, error) {
 			return nil, err
 		}
 		stp := st
-		out = append(out, domain.LedgerEntry{Pos: st.Pos, Entry: domain.EntryStep, FromAgent: st.AgentID, At: st.CommittedAt, Epoch: st.Epoch, Step: &stp})
+		out = append(out, domain.LedgerEntry{Content: st.Content, Pos: st.Pos, Entry: domain.EntryStep, FromAgent: st.AgentID, At: st.CommittedAt, Epoch: st.Epoch, Step: &stp})
 	}
 	return out, rows.Err()
 }

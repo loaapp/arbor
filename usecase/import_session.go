@@ -294,6 +294,7 @@ func (u ImportSession) Do(ctx context.Context, cmd ImportSessionCmd) (ImportSess
 		return ImportSessionResult{}, err
 	}
 	disarm := armKernel(u.Faults, ic.NewID, cmd.Intercepts)
+	ic.Content = domain.ImportContentOwner(ic) // the scope the imported content is sealed under: the origin's (a session's content never changes scope)
 	ses, err := u.Coord.ImportSession(ctx, ic, u.Clock.Now())
 	if err != nil {
 		disarm()
