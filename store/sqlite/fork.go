@@ -193,8 +193,8 @@ func (t *tx) writeFork(plan domain.ForkPlan) error {
 		}
 	}
 	oe := plan.OriginEvent
-	if _, err := t.Exec(`INSERT INTO ledger_event (pos, session_id, agent_id, epoch, kind, payload, created_at) VALUES (?, ?, '', 0, ?, ?, ?)`,
-		oe.Pos, plan.Session.ForkedFrom.Session, oe.Kind, jsonText(oe.Payload), ns(oe.At)); err != nil {
+	if _, err := t.Exec(`INSERT INTO ledger_event (pos, session_id, agent_id, epoch, kind, payload, created_at, content_scope) VALUES (?, ?, '', 0, ?, ?, ?, `+scopeOfSession("?")+`)`,
+		oe.Pos, plan.Session.ForkedFrom.Session, oe.Kind, jsonText(oe.Payload), ns(oe.At), plan.Session.ForkedFrom.Session); err != nil {
 		return err
 	}
 	// the origin's write is its fork event
@@ -217,9 +217,9 @@ func (t *tx) writePlan(plan domain.ForkPlan, own bool) error {
 		}
 	}
 	for _, m := range plan.Messages {
-		if _, err := t.Exec(`INSERT INTO message (`+messageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		if _, err := t.Exec(`INSERT INTO message (`+messageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+scopeOfSession("?")+`)`,
 			m.Seq, m.ID, m.SessionID, m.ToAgent, m.FromAgent, string(m.Kind), jsonText(m.Payload), ns(m.DeliverAt), m.TraceContext, ns(m.CreatedAt),
-			nsp(m.ProcessedAt), m.ProcessedEpoch, m.ProcessedPos, viaText(m.Via), speakerText(m.Speaker), m.Withdrawn); err != nil {
+			nsp(m.ProcessedAt), m.ProcessedEpoch, m.ProcessedPos, viaText(m.Via), speakerText(m.Speaker), m.Withdrawn, m.SessionID); err != nil {
 			return err
 		}
 	}
@@ -229,7 +229,7 @@ func (t *tx) writePlan(plan domain.ForkPlan, own bool) error {
 			processed = []int64{}
 		}
 		if own {
-			ref, err := t.putBlob(st.Entries)
+			ref, err := t.putBlob(st.Entries, st.EntriesDigest)
 			if err != nil {
 				return err
 			}
@@ -239,8 +239,8 @@ func (t *tx) writePlan(plan domain.ForkPlan, own bool) error {
 			continue
 		}
 		// the origin's blob, shared: the fork reads it with plan.Rekey
-		if _, err := t.Exec(`INSERT INTO turn_step (agent_id, session_id, epoch, step, pos, session_step, entries_ref, processed, meter, final, committed_at, notes, projection)
-			VALUES (?1, (SELECT session_id FROM agent WHERE id = ?1), ?2, ?3, ?4, ?11, (SELECT entries_ref FROM turn_step WHERE pos = ?5), ?6, ?7, ?8, ?9, ?10, ?12)`,
+		if _, err := t.Exec(`INSERT INTO turn_step (agent_id, session_id, epoch, step, pos, session_step, entries_ref, processed, meter, final, committed_at, notes, projection, content_scope)
+			VALUES (?1, (SELECT session_id FROM agent WHERE id = ?1), ?2, ?3, ?4, ?11, (SELECT entries_ref FROM turn_step WHERE pos = ?5), ?6, ?7, ?8, ?9, ?10, ?12, `+stepScope+`)`,
 			st.AgentID, st.Epoch, st.Step, st.Pos, plan.OriginPos[st.Pos], mustJSON(processed), meterText(st.Meter), boolInt(st.Final), ns(st.CommittedAt), notesText(st.Notes), st.SessionStep, jsonText(st.Projection)); err != nil {
 			return err
 		}
@@ -277,8 +277,8 @@ func (t *tx) writePlan(plan domain.ForkPlan, own bool) error {
 		}
 	}
 	for _, ev := range plan.Events {
-		if _, err := t.Exec(`INSERT INTO ledger_event (pos, session_id, agent_id, epoch, kind, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			ev.Pos, plan.Session.ID, ev.AgentID, ev.Epoch, ev.Kind, jsonText(ev.Payload), ns(ev.At)); err != nil {
+		if _, err := t.Exec(`INSERT INTO ledger_event (pos, session_id, agent_id, epoch, kind, payload, created_at, content_scope) VALUES (?, ?, ?, ?, ?, ?, ?, `+scopeOfSession("?")+`)`,
+			ev.Pos, plan.Session.ID, ev.AgentID, ev.Epoch, ev.Kind, jsonText(ev.Payload), ns(ev.At), plan.Session.ID); err != nil {
 			return err
 		}
 	}

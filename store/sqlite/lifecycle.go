@@ -36,8 +36,8 @@ func (t *tx) oweCalls(calls []domain.LifecycleCall) error {
 		if c.Actors != nil {
 			renames = mustJSON(c.Actors)
 		}
-		if _, err := t.Exec(`INSERT INTO lifecycle_call (session_id, app, partition, revision, module_name, call_name, from_session, at_pos, actors, as_of, export)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.Session, c.App, c.Partition, c.Revision, c.Module, c.Call, c.From, c.At, renames, ns(c.AsOf), jsonText(c.Export)); err != nil {
+		if _, err := t.Exec(`INSERT INTO lifecycle_call (session_id, app, partition, revision, module_name, call_name, from_session, at_pos, actors, as_of, export, content_scope)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.Session, c.App, c.Partition, c.Revision, c.Module, c.Call, c.From, c.At, renames, ns(c.AsOf), jsonText(c.Export), callScope(c)); err != nil {
 			return err
 		}
 	}
@@ -48,7 +48,7 @@ func (t *tx) oweCalls(calls []domain.LifecycleCall) error {
 // K-31): a session's calls seek lifecycle_call_session_idx, every session's
 // are read in order. The same rows, order and limit (<= 0: all) in both.
 func owedLifecycleQuery(sessionID string, limit int) (string, []any) {
-	q := `SELECT id, session_id, app, partition, revision, module_name, call_name, from_session, at_pos, actors, as_of, successor, export, attempted_at
+	q := `SELECT id, session_id, app, partition, revision, module_name, call_name, from_session, at_pos, actors, as_of, successor, export, attempted_at, content_scope
 		FROM lifecycle_call`
 	var args []any
 	if sessionID != "" {
@@ -78,9 +78,11 @@ func (s *Store) OwedLifecycleCalls(ctx context.Context, sessionID string, limit 
 			var actors, successor, export sql.NullString
 			var asOf int64
 			var attempted sql.NullInt64
-			if err := rows.Scan(&c.ID, &c.Session, &c.App, &c.Partition, &c.Revision, &c.Module, &c.Call, &c.From, &c.At, &actors, &asOf, &successor, &export, &attempted); err != nil {
+			var scope string
+			if err := rows.Scan(&c.ID, &c.Session, &c.App, &c.Partition, &c.Revision, &c.Module, &c.Call, &c.From, &c.At, &actors, &asOf, &successor, &export, &attempted, &scope); err != nil {
 				return err
 			}
+			c.Content = contentOf(scope)
 			c.AttemptedAt = fromNSP(attempted)
 			c.Successor, c.Export = rawOf(successor), rawOf(export)
 			c.AsOf = fromNS(asOf)
@@ -114,4 +116,14 @@ func (s *Store) AckLifecycleCall(ctx context.Context, sessionID string, id int64
 		_, err := t.Exec(`DELETE FROM lifecycle_call WHERE id = ? AND session_id = ?`, id, sessionID)
 		return err
 	})
+}
+
+// callScope is the scope an owed call's sealed members are under: the one
+// its builder took from the session (domain.LifecycleCall.Content), kept on
+// the row so the call outlives the session's.
+func callScope(c domain.LifecycleCall) string {
+	if c.Content.IsZero() {
+		return ""
+	}
+	return string(c.Content.Scope())
 }

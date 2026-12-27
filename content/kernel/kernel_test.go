@@ -44,6 +44,18 @@ func TestSealedMemoryStoreKeepsTheContract(t *testing.T) {
 	}, sealedSkips())
 }
 
+// The sealing codec over SQLite passes the same suite as over memory.
+func TestSealedSQLiteStoreKeepsTheContract(t *testing.T) {
+	skip := sealedSkips()
+	skip["Bindings/StreamPrevIsTheDefinitionsOnGeneratedSessions"] = "run by the store's integration run (store/sqlite/streamprev_full_test.go)"
+	coordtest.RunSkipping(t, func(t *testing.T) domain.CoordinationStore {
+		st, err := sqlite.Open(filepath.Join(t.TempDir(), "arbor.db"))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = st.Close() })
+		return coordtest.Stating(kernel.Seal(st, realCipher()))
+	}, skip)
+}
+
 func TestWrappedSQLiteStoreKeepsTheContract(t *testing.T) {
 	// the generated case of a stream's prev costs seconds on SQLite under the
 	// race detector and runs in the store's own integration run, as in its
