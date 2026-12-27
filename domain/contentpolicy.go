@@ -36,10 +36,16 @@ type PayloadRule struct {
 	// rest sealed. Empty with Clear false: the payload is sealed whole, as
 	// one JSON string, and not parsed at all.
 	Head []string
+	// InPlace are members (dotted for a nested one) a procedure copies
+	// whole into another row without reading them (an outcome's
+	// successor.params into the owed successor call): each is sealed where
+	// it stands, on top of the whole payload being sealed beside the head,
+	// so the copy carries it sealed.
+	InPlace []string
 }
 
 // Sealed reports whether the rule seals the whole payload unparsed.
-func (r PayloadRule) Sealed() bool { return !r.Clear && len(r.Head) == 0 }
+func (r PayloadRule) Sealed() bool { return !r.Clear && len(r.Head) == 0 && len(r.InPlace) == 0 }
 
 var (
 	ruleSealed = PayloadRule{}
@@ -47,6 +53,9 @@ var (
 	// agent_id where present: the rest of an event about an actor is text
 	ruleAgent = PayloadRule{Head: []string{"agent_id"}}
 	ruleFact  = PayloadRule{Head: []string{"type", "participant", "role", "subject", "audience"}}
+	// a child's transition to its parent (ChildEvent): who, what, how it
+	// ended and what it cost are control; the error text is not
+	ruleChildEvent = PayloadRule{Head: []string{"child", "template", "event", "status", "exit_reason", "spent_micros", "hold"}}
 )
 
 // controlEventKinds are the platform events whose payload is all control
@@ -85,9 +94,14 @@ func PayloadPolicy(record PayloadRecord, kind string) PayloadRule {
 		case TypeHeard:
 			return PayloadRule{Head: []string{"type"}}
 		case KindOutcome:
-			return PayloadRule{Head: []string{"status", "end_reason", "successor.labels"}}
+			return PayloadRule{Head: []string{"status", "end_reason", "successor.labels"}, InPlace: []string{"successor.params"}}
 		case LedgerEventParticipantJoined, LedgerEventParticipantLeft, LedgerEventParticipantIdentified:
 			return ruleFact
+		case string(KindChildEvent):
+			// the kernel writes a child's close itself, in clear (ids, a
+			// status, an exit code); a child's own event may add an error
+			// text, which is sealed
+			return ruleChildEvent
 		}
 		if record == RecordEvent {
 			if controlEventKinds[kind] {

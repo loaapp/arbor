@@ -21,8 +21,13 @@ const (
 // Agent is a durable, addressable, message-driven unit: a row, optionally
 // with a resident goroutine while a lease is held.
 type Agent struct {
-	ID            string                     `content:"clear"`
-	SessionID     string                     `content:"clear"`
+	ID        string `content:"clear"`
+	SessionID string `content:"clear"`
+	// Content is the scope the row's content is sealed under, written with
+	// the row (from the session row, never from the caller) and read back
+	// with it, so a read knows its key without a join. Never part of the
+	// agent's wire form.
+	Content       ContentOwner               `json:"-" content:"clear"`
 	ParentID      string                     `content:"clear"` // empty for roots
 	Path          string                     `content:"clear"` // materialized path "/{root}/.../{self}", set by the store
 	DefinitionURN string                     `content:"clear"` // app:name:version
@@ -196,11 +201,16 @@ type TurnStep struct {
 	// per session). A fork copies steps whole and keeps their numbers, so
 	// the session's counter continues from the last it carries. It is the
 	// stored row's, not Step's: what a behavior returns does not name it.
-	SessionStep int64           `content:"clear"`
-	Entries     json.RawMessage `content:"seal"`  // what the step recorded (Step.Recorded): transcript entries; placeholders, never blobs
-	Processed   []int64         `content:"clear"` // inbox seqs consumed by this step (Step.Consumed)
-	Meter       Meter           `content:"clear"` // what the step added to the counters (Step.Meter and CounterSteps)
-	Final       bool            `content:"clear"` // the step ended its turn (Step.Done)
+	SessionStep int64 `content:"clear"`
+	// EntriesDigest is the keyed digest of the entries' plaintext, the
+	// ledger blob's name (D2): given by a sealing decorator with the sealed
+	// Entries, the store's own SHA-256 of Entries when empty (a node that
+	// seals nothing). A stored row's fact; a read leaves it empty.
+	EntriesDigest string          `json:"-" content:"clear"`
+	Entries       json.RawMessage `content:"seal"`  // what the step recorded (Step.Recorded): transcript entries; placeholders, never blobs
+	Processed     []int64         `content:"clear"` // inbox seqs consumed by this step (Step.Consumed)
+	Meter         Meter           `content:"clear"` // what the step added to the counters (Step.Meter and CounterSteps)
+	Final         bool            `content:"clear"` // the step ended its turn (Step.Done)
 	// Notes are the behavior's own typed records of the step
 	// (Step.Notes), beside Entries; the kernel ignores them.
 	Notes []Note `content:"head"`
@@ -231,15 +241,21 @@ func ProjectionAsOf(agentID string, initial json.RawMessage, steps []TurnStep, a
 // PumpedAt is when its stream appended it (set at once for an entry no
 // stream delivers: For none, or an actor with no stream).
 type OutboxEvent struct {
-	AgentID      string          `content:"clear"`
-	Epoch        int64           `content:"clear"`
-	Pos          int64           `content:"clear"`
-	For          EntryFor        `content:"clear"`
-	Kind         string          `content:"clear"`
-	Payload      json.RawMessage `content:"head"`
-	TraceContext string          `content:"clear"`
-	CreatedAt    time.Time       `content:"clear"`
-	PumpedAt     *time.Time      `content:"clear"`
+	// Content is the scope the row's content is sealed under, written with
+	// the row (from the session row) and read back with it.
+	Content ContentOwner    `json:"-" content:"clear"`
+	AgentID string          `content:"clear"`
+	Epoch   int64           `content:"clear"`
+	Pos     int64           `content:"clear"`
+	For     EntryFor        `content:"clear"`
+	Kind    string          `content:"clear"`
+	Payload json.RawMessage `content:"head"`
+	// PayloadDigest is the keyed digest of the payload's plaintext, the
+	// ledger blob's name (D2), as TurnStep.EntriesDigest is for the entries.
+	PayloadDigest string     `json:"-" content:"clear"`
+	TraceContext  string     `content:"clear"`
+	CreatedAt     time.Time  `content:"clear"`
+	PumpedAt      *time.Time `content:"clear"`
 	// Speaker is the speaker of the turn that emitted the entry
 	// (Send.Speaker): not part of what the outside reads, but what a
 	// binding's delivery of the entry carries (BoundEntry.Speaker), so a

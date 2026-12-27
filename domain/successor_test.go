@@ -60,7 +60,7 @@ func TestSuccessorCallOf(t *testing.T) {
 	s := domain.Session{ID: "p", Definition: domain.Definition{App: "care", Partition: "acme", Revision: 3, PartitionMode: domain.PartitionOne}}
 	c, ok := domain.SuccessorCallOf(s, json.RawMessage(`{"status": "succeeded", "end_reason": "resolved", "successor": {"params": {"level": 2}}}`))
 	require.True(t, ok)
-	assert.Equal(t, domain.LifecycleCall{Session: "p", App: "care", Partition: "acme", Revision: 3, Call: domain.KernelSessionSuccessor,
+	assert.Equal(t, domain.LifecycleCall{Content: domain.ContentOwner{App: "care", Partition: "acme"}, Session: "p", App: "care", Partition: "acme", Revision: 3, Call: domain.KernelSessionSuccessor,
 		Successor: json.RawMessage(`{"params":{"level":2}}`)}, c)
 
 	_, ok = domain.SuccessorCallOf(s, json.RawMessage(`{"status": "succeeded"}`))

@@ -33,6 +33,8 @@ const (
 // OutsideEntry is one entry of a session's exchange with the outside, at
 // its ledger position.
 type OutsideEntry struct {
+	// Content is the scope the row's content is sealed under, read with it.
+	Content ContentOwner `json:"-"`
 	Pos     int64
 	Entry   string // OutsideEmitted | OutsidePosted | OutsideFact
 	Agent   string

@@ -41,6 +41,10 @@ import (
 // module removed the session's rows would bring them back). So a session
 // has at most one owed row per (module, call).
 type LifecycleCall struct {
+	// Content is the scope the call's sealed members (Successor, Export)
+	// are under: the session's content scope as it was when the call was
+	// owed, kept on the row so it can be read after the session is gone.
+	Content ContentOwner `json:"-" content:"clear"`
 	// ID is the store's, increasing in the order the calls were owed (the
 	// list's order, oldest first); an id is never reused.
 	ID int64 `content:"clear"`
@@ -81,7 +85,7 @@ type LifecycleCall struct {
 // session's app uses. Every store writes it in DeleteSession's transaction,
 // after the deleted rows, for a session whose app uses no module too.
 func PurgedCallOf(s Session) LifecycleCall {
-	return LifecycleCall{Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Call: ModuleSessionPurged}
+	return LifecycleCall{Content: ContentOwnerOf(s), Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Call: ModuleSessionPurged}
 }
 
 // LifecycleCallsOf is the calls a lifecycle change owes for session s: one
@@ -103,7 +107,7 @@ func LifecycleCallsOf(s Session, call string, actors map[string]string) []Lifecy
 	sort.Strings(names)
 	out := make([]LifecycleCall, 0, len(names))
 	for _, n := range names {
-		c := LifecycleCall{Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Module: n, Call: call}
+		c := LifecycleCall{Content: ContentOwnerOf(s), Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Module: n, Call: call}
 		if call == ModuleSessionForked || call == ModuleSessionImported {
 			c.Actors = CloneActorMap(actors)
 		}

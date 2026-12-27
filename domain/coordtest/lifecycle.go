@@ -58,6 +58,7 @@ func withoutIDs(t *testing.T, cs []domain.LifecycleCall) []domain.LifecycleCall 
 			require.Greater(t, c.ID, cs[i-1].ID, "oldest first, by id")
 		}
 		c.ID = 0
+		c.Content = domain.ContentOwner{} // the scope the row's sealed members are under: the store's, not the contract's
 		out = append(out, c)
 	}
 	return out

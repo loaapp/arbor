@@ -43,7 +43,7 @@ func SessionStateOf(s Session, agents []Agent, now time.Time) string {
 		if a.ParentID == "" && a.Status == AgentParked {
 			return "parked"
 		}
-		if len(Shown(a).Held) > 0 {
+		if Shown(a).HeldCount() > 0 {
 			held = true
 		}
 		if Receiving(a, now) {
@@ -77,7 +77,7 @@ func SessionNeedsMe(s Session, agents []Agent) bool {
 		return false
 	}
 	for _, a := range agents {
-		if len(Shown(a).Held) > 0 || a.Status == AgentParked {
+		if Shown(a).HeldCount() > 0 || a.Status == AgentParked {
 			return true
 		}
 	}

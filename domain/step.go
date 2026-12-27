@@ -351,6 +351,11 @@ type Send struct {
 	// send to an actor or an outbox (never by the behavior's code): the
 	// message's (Message.Speaker) or the outbox row's (OutboxEvent.Speaker).
 	Speaker *Speaker
+	// Digest is the keyed digest (D2) of the plaintext of Body, the name
+	// of the blob an outside send's body is stored in; set by a sealing
+	// decorator beside the sealed Body, never by a behavior. "" names the
+	// blob by the SHA-256 of the stored bytes.
+	Digest string `json:"-"`
 }
 
 // ChildSpec is the child a spawn send creates: its row, the types its
@@ -379,11 +384,17 @@ type StepCommit struct {
 	// checked, and a sealing decorator refuses it.
 	SessionID string       `json:"-"`
 	Content   ContentOwner `json:"-"`
-	AgentID   string
-	Epoch     int64
-	Step      int    // 1-based, must be the previous step + 1 within the epoch
-	Node      string // committing node; becomes the hint on spawn notices
-	Out       Step
+	// EntriesDigest is the keyed digest (D2) of the plaintext of the step's
+	// entries, the name of the blob that holds them (each outside send's is
+	// Send.Digest). A sealing decorator sets it beside the sealed bytes; a
+	// store names a blob by the digest when given and by the SHA-256 of the
+	// stored bytes when not (a node that seals nothing).
+	EntriesDigest string `json:"-"`
+	AgentID       string
+	Epoch         int64
+	Step          int    // 1-based, must be the previous step + 1 within the epoch
+	Node          string // committing node; becomes the hint on spawn notices
+	Out           Step
 }
 
 // CommittedStep is the step row a store keeps for c, committed at now
@@ -391,7 +402,7 @@ type StepCommit struct {
 // does not learn: the step's entries, the seqs it consumed, what it added to
 // the counters (Step.Committed), whether it ended its turn, its notes.
 func CommittedStep(c StepCommit, now time.Time) TurnStep {
-	st := TurnStep{SessionID: c.SessionID, Content: c.Content, AgentID: c.AgentID, Epoch: c.Epoch, Step: c.Step, Meter: c.Out.Committed(), Final: c.Out.Done, CommittedAt: now}
+	st := TurnStep{SessionID: c.SessionID, Content: c.Content, EntriesDigest: c.EntriesDigest, AgentID: c.AgentID, Epoch: c.Epoch, Step: c.Step, Meter: c.Out.Committed(), Final: c.Out.Done, CommittedAt: now}
 	if len(c.Out.Recorded) > 0 {
 		st.Entries = append(json.RawMessage(nil), c.Out.Recorded...)
 	}

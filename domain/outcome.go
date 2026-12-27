@@ -24,6 +24,12 @@ type Outcome struct {
 	// successor"): opened by the kernel once this one has closed, in the
 	// same partition. nil for none.
 	Successor *SuccessorSpec `json:"successor,omitempty" content:"head"`
+	// Enc is the sealed text of the whole outcome as a sealing decorator
+	// stored it (the head above stays clear beside it, docs/2026-12-26-design-
+	// content-encryption.md §3.2): a store keeps and returns it as it keeps
+	// the rest, and the decorator opens it. Empty on a node that seals
+	// nothing and on every outcome a decorator returns.
+	Enc string `json:"$enc,omitempty" content:"clear"`
 }
 
 // Clone is a copy that shares nothing with o: its artifacts and its

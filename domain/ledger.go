@@ -62,8 +62,10 @@ func ActorEntryKindOf(entry string) ActorEntryKind {
 
 // ActorEntry is one entry of an agent's own ledger.
 type ActorEntry struct {
-	Index int64          // the agent's own sequence, from 1
-	Kind  ActorEntryKind // received | recorded | withdrawn | sent
+	// Content is the scope the row's content is sealed under, read with it.
+	Content ContentOwner   `json:"-"`
+	Index   int64          // the agent's own sequence, from 1
+	Kind    ActorEntryKind // received | recorded | withdrawn | sent
 	// Entry is the session ledger row it is (LedgerEntry.Entry): processed,
 	// step, message, outbox or event.
 	Entry string

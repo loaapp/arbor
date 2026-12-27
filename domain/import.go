@@ -346,7 +346,7 @@ func ForkSourceOf(a Archive) ForkSource {
 				}
 			}
 			src.Outbox = append(src.Outbox, OutboxEvent{AgentID: e.FromAgent, Epoch: e.Epoch, Pos: e.Pos, For: f, Kind: e.Kind,
-				Payload: e.Payload, TraceContext: e.TraceContext, CreatedAt: e.At, Speaker: CloneSpeaker(e.Speaker), Uncarried: e.Uncarried})
+				Payload: e.Payload, PayloadDigest: e.PayloadDigest, TraceContext: e.TraceContext, CreatedAt: e.At, Speaker: CloneSpeaker(e.Speaker), Uncarried: e.Uncarried})
 		case EntryEvent:
 			src.Events = append(src.Events, ForkEventRow{Pos: e.Pos, AgentID: e.FromAgent, Epoch: e.Epoch, Kind: e.Kind, Payload: e.Payload, At: e.At})
 		case EntryStep:
@@ -707,4 +707,21 @@ func (a Archive) Prefix(head int64) (Archive, error) {
 		}
 	}
 	return out, nil
+}
+
+// ImportContentOwner is the owner of the content an import writes: the
+// first origin's partition when the archive names one (destroying that
+// partition's key shreds its imports too), else the app the import is a
+// session of. It is ContentOwnerOf the session PlanImport makes, which a
+// caller states on the command (ImportCmd.Content) before the store is
+// asked.
+func ImportContentOwner(cmd ImportCmd) ContentOwner {
+	if o := ImportOriginOf(cmd.Archive.Session); o.Partition != "" {
+		return ContentOwner{App: o.App, Partition: o.Partition}
+	}
+	app := cmd.App
+	if app == "" {
+		app = cmd.Archive.Session.App
+	}
+	return ContentOwner{App: app}
 }
