@@ -172,7 +172,7 @@ func testBindingCreatedOfAForkAndAnImport(t *testing.T, s SessionsStore) {
 	assert.Equal(t, want, forkedEarly.Created, "a fork's binding: the copy's position")
 
 	arc := archiveFrom(t, s, s1ID)
-	prefix, err := arc.Prefix(at)
+	prefix, err := arc.Prefix(ctxOf(), domain.PlainDigester{}, at)
 	require.NoError(t, err)
 	cmd := importCmd(prefix)
 	_, err = s.ImportSession(ctx, cmd, T0().Add(time.Hour))

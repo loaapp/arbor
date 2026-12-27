@@ -169,7 +169,7 @@ func CheckSnapshot(ctx context.Context, snap SessionSnapshot, acc *CheckAcc, las
 		}
 		// the state documents are every actor's, judged in round 0
 		if ch, ok := StateChangeOf(st.Notes); ok && has != nil && first {
-			for _, h := range []string{ch.Before, ch.SHA256} {
+			for _, h := range []string{ch.Before, ch.Digest} {
 				ref := StateRef(h)
 				if h == "" || seen[ref] {
 					continue

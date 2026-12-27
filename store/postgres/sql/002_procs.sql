@@ -317,18 +317,18 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
 $$;
 
 -- _fork_rekey_state_note is a step's note with, for an arbor.state note, the
--- hashes it names (sha256, and before when it has one) renamed by p_hashes
+-- hashes it names (digest, and before when it has one) renamed by p_hashes
 -- (old hash to the hash of the document re-keyed to the fork's ids,
 -- domain.RekeyStateNote); a hash absent from it, a NULL or an empty p_hashes,
--- a note with no sha256 (missing or empty: no state change), and any other
+-- a note with no digest (missing or empty: no state change), and any other
 -- note, are as they were.
 CREATE OR REPLACE FUNCTION _fork_rekey_state_note(p_note jsonb, p_hashes jsonb)
 RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
     SELECT CASE WHEN p_hashes IS NOT NULL AND p_note ->> 'type' = 'arbor.state' AND jsonb_typeof(p_note -> 'body') = 'object'
-                     AND coalesce(p_note #>> ARRAY['body', 'sha256'], '') <> ''
+                     AND coalesce(p_note #>> ARRAY['body', 'digest'], '') <> ''
                 THEN jsonb_set(p_note, '{body}', (p_note -> 'body') ||
                          coalesce((SELECT jsonb_object_agg(k, to_jsonb(coalesce(p_hashes ->> (p_note #>> ARRAY['body', k]), p_note #>> ARRAY['body', k])))
-                                     FROM unnest(ARRAY['sha256', 'before']) k
+                                     FROM unnest(ARRAY['digest', 'before']) k
                                     WHERE jsonb_typeof(p_note #> ARRAY['body', k]) = 'string'), '{}'::jsonb))
                 ELSE p_note END;
 $$;

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/usecase"
 )
 
@@ -21,11 +22,11 @@ func TestALedgerRowSaysWhatTheStepDid(t *testing.T) {
 	f := newJournalFixture()
 	a, b := json.RawMessage(`{"n":1}`), json.RawMessage(`{"n":2}`)
 	bound := []domain.Bound{{Binding: "scout-1:spawn", Address: "scout-1", Actor: "front-1", Types: []string{"reply"}, Op: domain.BoundSpawn}}
-	f.rows[4].Step.Notes = []domain.Note{domain.StateNoteAfter(b, domain.StateHash(a)), domain.BoundNote(bound)}
+	f.rows[4].Step.Notes = []domain.Note{statetest.Note(b, statetest.Hash(a)), domain.BoundNote(bound)}
 	// front's first write remembers a note (a fact of its call, in its write)
 	f.rows[5] = domain.LedgerEntry{Pos: 6, Entry: domain.EntryEvent, Kind: "memory.note", FromAgent: "front-1", Payload: json.RawMessage(`{"key":"pet","op":"remember","scope":"session/actor"}`), At: f.rows[5].At}
 	// its last step wrote the state it had, and closed it
-	f.rows[13].Step.Notes = []domain.Note{domain.StateNoteAfter(b, domain.StateHash(b))}
+	f.rows[13].Step.Notes = []domain.Note{statetest.Note(b, statetest.Hash(b))}
 	f.agents[0].ClosedPos = 14
 	v, err := f.views().Ledger(context.Background(), domain.SessionCaller(employee, f.session), usecase.LedgerViewQuery{})
 	require.NoError(t, err)

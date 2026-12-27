@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/store/memory"
 	"github.com/loaapp/arbor/usecase"
 )
@@ -213,7 +214,7 @@ func TestCheck_AMissingStateBlobIsAWarningAndAMissingArchiveFileAnError(t *testi
 	tamper := &tamperedCoord{CoordinationStore: e.coord, mutate: func(_ int, snap *domain.SessionSnapshot) {
 		// a step that names a state document the blob store does not have
 		snap.Entries = append(snap.Entries, domain.LedgerEntry{Pos: snap.Head + 1, Entry: domain.EntryStep, Step: &domain.TurnStep{
-			AgentID: snap.Agents[0].ID, Pos: snap.Head + 1, SessionStep: 1, Notes: []domain.Note{{Type: domain.NoteState, Body: []byte(`{"sha256":"ab"}`)}}}})
+			AgentID: snap.Agents[0].ID, Pos: snap.Head + 1, SessionStep: 1, Notes: []domain.Note{{Type: domain.NoteState, Body: []byte(`{"digest":"ab"}`)}}}})
 		snap.Head++
 	}}
 	got, err := e.checker(tamper).Do(ctx, usecase.CheckCmd{Checks: []string{usecase.CheckNameBlobs}})
@@ -252,11 +253,11 @@ func TestCheck_AForksStateDocumentsAreLookedForInItsOwnHome(t *testing.T) {
 	fork, _ := e.closedCare(t)
 	origin, _ := e.closedCare(t)
 	doc := []byte(`{"n":1}`)
-	sha := domain.StateHash(doc)
+	sha := statetest.Hash(doc)
 	kept, err := e.blobs.Put(ctx, origin.ID, domain.StateMIME, domain.StateDocument(doc), domain.StateDocCreatedBy, e.clock.Now())
 	require.NoError(t, err)
 	require.Equal(t, domain.StateRef(sha), kept.Ref)
-	body := []byte(`{"sha256":"` + sha + `"}`)
+	body := []byte(`{"digest":"` + sha + `"}`)
 	tamper := &tamperedCoord{CoordinationStore: e.coord, mutate: func(_ int, snap *domain.SessionSnapshot) {
 		if snap.Session.ID != fork.ID {
 			return
@@ -960,7 +961,7 @@ func TestCheck_AFailingBlobProbeIsOneFindingForTheSession(t *testing.T) {
 	tamper := &tamperedCoord{CoordinationStore: e.coord, mutate: func(_ int, snap *domain.SessionSnapshot) {
 		for i, sha := range []string{"aa", "bb", "cc"} {
 			pos := snap.Head + int64(i) + 1
-			body := []byte(`{"sha256":"` + sha + `"}`)
+			body := []byte(`{"digest":"` + sha + `"}`)
 			snap.Entries = append(snap.Entries, domain.LedgerEntry{Pos: pos, Entry: domain.EntryStep, Step: &domain.TurnStep{
 				AgentID: snap.Agents[0].ID, Pos: pos, SessionStep: int64(i + 1), Notes: []domain.Note{{Type: domain.NoteState, Body: body}}}})
 		}

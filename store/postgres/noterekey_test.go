@@ -40,7 +40,7 @@ func TestForkRekeyNoteRekeysEveryNoteThatNamesAnId(t *testing.T) {
 		"a binding id that is an agent id": {`{"type":"arbor.bound","body":[{"binding":"c","address":"c","actor":"a","op":"bind"}]}`,
 			`{"type":"arbor.bound","body":[{"binding":"c-bound","address":"c-bound","actor":"a~f1","op":"bind"}]}`},
 		"a foreign note": {`{"type":"test.names_an_agent","body":{"told":"a"}}`, `{"type":"test.names_an_agent","body":{"told":"a"}}`},
-		"the state note": {`{"type":"arbor.state","body":{"sha256":"a"}}`, `{"type":"arbor.state","body":{"sha256":"a"}}`},
+		"the state note": {`{"type":"arbor.state","body":{"digest":"a"}}`, `{"type":"arbor.state","body":{"digest":"a"}}`},
 	} {
 		bd := bids
 		if name == "a binding id that is an agent id" {

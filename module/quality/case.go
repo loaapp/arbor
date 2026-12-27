@@ -562,13 +562,16 @@ func (m *Module) capture(ctx context.Context, app, session string, at int64) (st
 	if len(got.Data) == 0 {
 		return "", Captured{}, domain.Internal("quality: the archive of "+session+" is empty", nil)
 	}
-	digest := Digest(got.Data)
 	art, err := m.d.Blobs.Put(ctx, Home(app), domain.ArchiveMime, got.Data, "quality", m.d.Clock.Now().UTC())
 	if err != nil {
 		return "", Captured{}, err
 	}
-	if art.Ref != blobRef(digest) {
-		return "", Captured{}, domain.Internal("quality: the blob store named the prefix "+art.Ref+", not by its digest "+digest, nil)
+	// a prefix is named by the digest the blob store gave it (keyed under
+	// the app's scope on a sealing node, the SHA-256 otherwise): the ref is
+	// the store's to make, so the case keeps what it said
+	digest, ok := strings.CutPrefix(art.Ref, "art_")
+	if !ok || digest == "" {
+		return "", Captured{}, domain.Internal("quality: the blob store named the prefix "+art.Ref+", which is not an art_ ref", nil)
 	}
 	return digest, got, nil
 }

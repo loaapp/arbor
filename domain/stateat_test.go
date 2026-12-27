@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 )
 
 // stepWith is a step row of agent at pos whose state became after, from
@@ -16,10 +17,10 @@ import (
 func stepWith(agent string, pos int64, after, before json.RawMessage) domain.LedgerEntry {
 	b := ""
 	if len(before) > 0 {
-		b = domain.StateHash(before)
+		b = statetest.Hash(before)
 	}
 	return domain.LedgerEntry{Pos: pos, Entry: domain.EntryStep, ForkPoint: true,
-		Step: &domain.TurnStep{AgentID: agent, Pos: pos, Notes: []domain.Note{domain.StateNoteAfter(after, b)}}}
+		Step: &domain.TurnStep{AgentID: agent, Pos: pos, Notes: []domain.Note{statetest.Note(after, b)}}}
 }
 
 // An actor's state at a point: its last noted state at or before it, else
@@ -35,9 +36,9 @@ func TestAnActorsStateAtAPointIsReadFromItsNotes(t *testing.T) {
 		{Pos: 8, Entry: domain.EntryStep, ForkPoint: true, Step: &domain.TurnStep{AgentID: "d", Pos: 8}}, // d never noted a state
 	}
 	got := domain.StatesAt(rows, 4)
-	assert.Equal(t, domain.StateAt{SHA256: domain.StateHash(two), Told: true, Later: true}, got["a"], "its last noted state at or before the point")
-	assert.Equal(t, domain.StateAt{SHA256: domain.StateHash(boot), Told: true, Later: true}, got["b"], "the state its first step after the point changed from: its boot state")
-	assert.Equal(t, domain.StateAt{SHA256: "", Told: true, Later: true}, got["c"], "no state then")
+	assert.Equal(t, domain.StateAt{Digest: statetest.Hash(two), Told: true, Later: true}, got["a"], "its last noted state at or before the point")
+	assert.Equal(t, domain.StateAt{Digest: statetest.Hash(boot), Told: true, Later: true}, got["b"], "the state its first step after the point changed from: its boot state")
+	assert.Equal(t, domain.StateAt{Digest: "", Told: true, Later: true}, got["c"], "no state then")
 	_, told := got["d"]
 	assert.False(t, told, "no note: its state now is its state then")
 }
@@ -52,29 +53,29 @@ func TestStatesForAForkRefuseALostDocumentAndPassAFailedRead(t *testing.T) {
 	// the state at the point (4) is two; a later step made it three, which
 	// it is now: only a document gives two
 	ledger := fixedLedger{"a": {
-		{Index: 1, Kind: domain.ActorRecorded, Pos: 4, Recorded: &domain.TurnStep{AgentID: "a", Pos: 4, Notes: []domain.Note{domain.StateNoteAfter(two, "")}}},
-		{Index: 2, Kind: domain.ActorRecorded, Pos: 6, Recorded: &domain.TurnStep{AgentID: "a", Pos: 6, Notes: []domain.Note{domain.StateNoteAfter(three, domain.StateHash(two))}}},
+		{Index: 1, Kind: domain.ActorRecorded, Pos: 4, Recorded: &domain.TurnStep{AgentID: "a", Pos: 4, Notes: []domain.Note{statetest.Note(two, "")}}},
+		{Index: 2, Kind: domain.ActorRecorded, Pos: 6, Recorded: &domain.TurnStep{AgentID: "a", Pos: 6, Notes: []domain.Note{statetest.Note(three, statetest.Hash(two))}}},
 	}}
 	agents := []domain.Agent{{ID: "a", State: three}}
 
-	_, err := domain.StatesForFork(ctx, ledger, "s", agents, 4, func(string) (json.RawMessage, bool, error) { return nil, false, nil })
+	_, err := domain.StatesForFork(ctx, statetest.Hasher(), ledger, "s", agents, 4, func(string) (json.RawMessage, bool, error) { return nil, false, nil })
 	require.Error(t, err)
 	assert.Equal(t, "not_found.state", domain.CodeOf(err))
 	var values []string
 	for _, d := range domain.As(err).Details {
 		values = append(values, d.Value)
 	}
-	assert.ElementsMatch(t, []string{"a", domain.StateHash(two)}, values)
+	assert.ElementsMatch(t, []string{"a", statetest.Hash(two)}, values)
 
-	_, err = domain.StatesForFork(ctx, ledger, "s", agents, 4, func(string) (json.RawMessage, bool, error) {
+	_, err = domain.StatesForFork(ctx, statetest.Hasher(), ledger, "s", agents, 4, func(string) (json.RawMessage, bool, error) {
 		return nil, false, domain.Unavailable("the blob store is down", nil)
 	})
 	require.Error(t, err)
 	assert.True(t, domain.HasCode(err, domain.CodeUnavailable), "the read's own error: %v", err)
 	assert.True(t, domain.IsRetryable(err))
 
-	states, err := domain.StatesForFork(ctx, ledger, "s", agents, 4, func(h string) (json.RawMessage, bool, error) {
-		return two, h == domain.StateHash(two), nil
+	states, err := domain.StatesForFork(ctx, statetest.Hasher(), ledger, "s", agents, 4, func(h string) (json.RawMessage, bool, error) {
+		return two, h == statetest.Hash(two), nil
 	})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"n":2}`, string(states["a"]))
@@ -100,24 +101,24 @@ func (l fixedLedger) ActorLedger(_ context.Context, _, agentID string, from int6
 func TestAStateWrittenOutsideAStepIsRefused(t *testing.T) {
 	ctx := context.Background()
 	two := json.RawMessage(`{"n":2}`)
-	ledger := fixedLedger{"a": {{Index: 1, Kind: domain.ActorRecorded, Pos: 4, Recorded: &domain.TurnStep{AgentID: "a", Pos: 4, Notes: []domain.Note{domain.StateNoteAfter(two, "")}}}}}
+	ledger := fixedLedger{"a": {{Index: 1, Kind: domain.ActorRecorded, Pos: 4, Recorded: &domain.TurnStep{AgentID: "a", Pos: 4, Notes: []domain.Note{statetest.Note(two, "")}}}}}
 	read := func(h string) (json.RawMessage, bool, error) { return two, true, nil }
 
-	_, err := domain.StatesForFork(ctx, ledger, "s", []domain.Agent{{ID: "a", State: two}}, 4, read)
+	_, err := domain.StatesForFork(ctx, statetest.Hasher(), ledger, "s", []domain.Agent{{ID: "a", State: two}}, 4, read)
 	require.NoError(t, err, "its state now is the noted one")
-	_, err = domain.StatesForFork(ctx, ledger, "s", []domain.Agent{{ID: "a", State: json.RawMessage(`{"n":9}`)}}, 4, read)
+	_, err = domain.StatesForFork(ctx, statetest.Hasher(), ledger, "s", []domain.Agent{{ID: "a", State: json.RawMessage(`{"n":9}`)}}, 4, read)
 	require.Error(t, err)
 	assert.Equal(t, domain.CodeInternal, domain.CodeOf(err))
 	var values []string
 	for _, d := range domain.As(err).Details {
 		values = append(values, d.Value)
 	}
-	assert.ElementsMatch(t, []string{"a", domain.StateHash(two), domain.StateHash(json.RawMessage(`{"n":9}`))}, values)
+	assert.ElementsMatch(t, []string{"a", statetest.Hash(two), statetest.Hash(json.RawMessage(`{"n":9}`))}, values)
 
 	arc := domain.Archive{Head: 6, Actors: []domain.Agent{{ID: "a", State: json.RawMessage(`{"n":9}`)}},
 		Entries: []domain.LedgerEntry{stepWith("a", 4, two, nil), {Pos: 6, Entry: domain.EntryEvent, Kind: "x.y", ForkPoint: true}},
-		States:  []domain.StateDoc{{SHA256: domain.StateHash(two), Document: two}}}
-	_, err = arc.Prefix(4)
+		States:  []domain.StateDoc{{Digest: statetest.Hash(two), Document: two}}}
+	_, err = arc.Prefix(context.Background(), domain.PlainDigester{}, 4)
 	assert.Equal(t, domain.CodeInternal, domain.CodeOf(err), "a prefix holds the same rule")
 }
 
@@ -126,8 +127,8 @@ func TestAStateWrittenOutsideAStepIsRefused(t *testing.T) {
 func TestAStateAtThePointIsTheStateNowWhenItHasItsHash(t *testing.T) {
 	ctx := context.Background()
 	empty := json.RawMessage(`{}`)
-	ledger := fixedLedger{"a": {{Index: 1, Kind: domain.ActorRecorded, Pos: 4, Recorded: &domain.TurnStep{AgentID: "a", Pos: 4, Notes: []domain.Note{domain.StateNoteAfter(empty, domain.StateHash(empty))}}}}}
-	states, err := domain.StatesForFork(ctx, ledger, "s", []domain.Agent{{ID: "a", State: empty}}, 4, func(string) (json.RawMessage, bool, error) { return nil, false, nil })
+	ledger := fixedLedger{"a": {{Index: 1, Kind: domain.ActorRecorded, Pos: 4, Recorded: &domain.TurnStep{AgentID: "a", Pos: 4, Notes: []domain.Note{statetest.Note(empty, statetest.Hash(empty))}}}}}
+	states, err := domain.StatesForFork(ctx, statetest.Hasher(), ledger, "s", []domain.Agent{{ID: "a", State: empty}}, 4, func(string) (json.RawMessage, bool, error) { return nil, false, nil })
 	require.NoError(t, err, "no home kept it, and none needs to")
 	assert.JSONEq(t, `{}`, string(states["a"]))
 }

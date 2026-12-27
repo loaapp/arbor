@@ -56,10 +56,11 @@ type Cipher struct {
 	// (DefaultSegmentSize when 0); a stream carries its own in its header.
 	SegmentSize int
 
-	mu   sync.RWMutex
-	cur  map[domain.ScopeKey]*held
-	byID map[string]*held
-	subs map[subKey]sub
+	mu    sync.RWMutex
+	cur   map[domain.ScopeKey]*held
+	byID  map[string]*held
+	subs  map[subKey]sub
+	dkeys map[domain.ScopeKey]sub // the current digest key by scope
 }
 
 type held struct {
@@ -85,7 +86,7 @@ var _ domain.ContentCipher = (*Cipher)(nil)
 // New is the content cipher over source, its caches bounded by clock.
 func New(source domain.KeySource, clock domain.Clock) *Cipher {
 	return &Cipher{source: source, clock: clock,
-		cur: map[domain.ScopeKey]*held{}, byID: map[string]*held{}, subs: map[subKey]sub{}}
+		cur: map[domain.ScopeKey]*held{}, byID: map[string]*held{}, subs: map[subKey]sub{}, dkeys: map[domain.ScopeKey]sub{}}
 }
 
 func (c *Cipher) entropy() io.Reader {
@@ -211,6 +212,29 @@ func (c *Cipher) subkey(ctx context.Context, scope domain.ScopeKey, version int,
 	return key, nil
 }
 
+// digestKey is the scope's current digest key, cached.
+func (c *Cipher) digestKey(ctx context.Context, scope domain.ScopeKey) ([]byte, error) {
+	now := c.clock.Now()
+	c.mu.RLock()
+	d, ok := c.dkeys[scope]
+	c.mu.RUnlock()
+	if ok && now.Before(d.expires) {
+		return d.key, nil
+	}
+	dk, err := c.source.DigestKey(ctx, scope, 0)
+	if err != nil {
+		return nil, fail(err)
+	}
+	exp := dk.Expires
+	if exp.IsZero() {
+		exp = now.Add(DefaultKeyTTL)
+	}
+	c.mu.Lock()
+	c.dkeys[scope] = sub{key: dk.Key, expires: exp}
+	c.mu.Unlock()
+	return dk.Key, nil
+}
+
 // drop forgets every key at and below scope.
 func (c *Cipher) drop(scope domain.ScopeKey) {
 	c.mu.Lock()
@@ -228,6 +252,11 @@ func (c *Cipher) drop(scope domain.ScopeKey) {
 	for k := range c.subs {
 		if scope.Covers(k.scope) {
 			delete(c.subs, k)
+		}
+	}
+	for s := range c.dkeys {
+		if scope.Covers(s) {
+			delete(c.dkeys, s)
 		}
 	}
 }
@@ -296,17 +325,15 @@ func (c *Cipher) Open(ctx context.Context, scope domain.ScopeKey, class, sealed 
 }
 
 // Digest implements domain.Digester: HMAC-SHA-256 of data under the
-// scope's digest subkey, lowercase hex. The subkey is that of version
-// domain.DigestKeyVersion, so a rotation does not move a digest.
+// scope's current digest key, lowercase hex. The digest key is a lineage
+// of its own (domain.DigestKey), so a rotation of the data key does not
+// move a digest; only a replacement of the digest key (the recrypt
+// command's full re-hash) does.
 func (c *Cipher) Digest(ctx context.Context, scope domain.ScopeKey, data []byte) (string, error) {
 	if err := entered(ctx, scope); err != nil {
 		return "", err
 	}
-	// the scope's first key is made by its first use, a digest's included
-	if _, err := c.current(ctx, scope); err != nil {
-		return "", err
-	}
-	key, err := c.subkey(ctx, scope, domain.DigestKeyVersion, domain.PurposeDigest)
+	key, err := c.digestKey(ctx, scope)
 	if err != nil {
 		return "", err
 	}

@@ -6,6 +6,8 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"io"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,8 +20,8 @@ import (
 
 // Subkey is the key of a purpose derived from the scope's key at a version
 // (0 = the current): HKDF-SHA-256 of the key under the scope and the
-// purpose (domain.DeriveKey), so the digest and the stream keys differ
-// from the seal's and from each other.
+// purpose (domain.DeriveKey), so the stream keys differ from the seal's
+// and from each other. The digest key is not one of them (DigestKey).
 func (c *EnvelopeCipher) Subkey(ctx context.Context, scope domain.ScopeKey, version int, purpose string) ([]byte, error) {
 	k, err := c.keyAt(ctx, scope, version)
 	if err != nil {
@@ -230,6 +232,172 @@ func (c *SourceCipher) drop(scope domain.ScopeKey) {
 	for id := range c.byID {
 		if s, _, ok := parseKeyID(id); ok && scope.Covers(s) {
 			delete(c.byID, id)
+		}
+	}
+}
+
+// The digest key's lineage (decision D15): a key record of the scope's own,
+// named "d<generation>" beside the data key's "v<version>", 32 random bytes
+// wrapped by the parent's current data key like any key record (a rotation
+// of the parent rewraps it, a destroy of the scope deletes it with the data
+// keys). A rotation of the data key makes no new generation: only
+// ReplaceDigestKey does.
+
+func digestName(generation int) string { return "d" + strconv.Itoa(generation) }
+
+func digestID(scope domain.ScopeKey, generation int) string {
+	return domain.DigestKeyIDOf(scope, generation)
+}
+
+// newestDigest is the scope's newest digest key record, ok false when it
+// has none.
+func (c *EnvelopeCipher) newestDigest(ctx context.Context, scope domain.ScopeKey) (Record, int, bool, error) {
+	rs, err := c.store.List(ctx, Filter{Scope: scope, Kind: KindKey})
+	if err != nil {
+		return Record{}, 0, false, err
+	}
+	best, bestG := Record{}, 0
+	for _, r := range rs {
+		if !strings.HasPrefix(r.Name, "d") {
+			continue
+		}
+		if g, err := strconv.Atoi(r.Name[1:]); err == nil && g > bestG {
+			best, bestG = r, g
+		}
+	}
+	return best, bestG, bestG > 0, nil
+}
+
+// makeDigest writes scope's digest generation g, a new random key;
+// CodeVersion when the generation exists.
+func (c *EnvelopeCipher) makeDigest(ctx context.Context, scope domain.ScopeKey, g int) ([]byte, error) {
+	key := make([]byte, RootKeyBytes)
+	if _, err := io.ReadFull(c.entropy(), key); err != nil {
+		return nil, domain.Internal("the envelope cipher has no entropy", err)
+	}
+	env, err := c.wrap(ctx, scope, digestName(g), key)
+	if err != nil {
+		return nil, err
+	}
+	rec := Record{Scope: scope, Kind: KindKey, Name: digestName(g), Envelope: env, Version: 1, CreatedAt: c.clock.Now().UTC()}
+	if err := c.store.Write(ctx, rec, 0); err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
+// DigestKey implements domain.KeySource for the cipher's digest keys.
+func (c *EnvelopeCipher) DigestKey(ctx context.Context, scope domain.ScopeKey, generation int) (domain.DigestKey, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.DigestKey{}, domain.Unavailable("the key was not read: context done", err)
+	}
+	if err := scope.Check("scope"); err != nil {
+		return domain.DigestKey{}, err
+	}
+	now := c.clock.Now()
+	c.mu.Lock()
+	h, ok := c.dkeys[heldDigestKey{scope, generation}]
+	c.mu.Unlock()
+	if ok && now.Sub(h.at) < c.ttl() {
+		return h.out(c.ttl()), nil
+	}
+	if generation > 0 {
+		rec, err := c.store.Get(ctx, scope, KindKey, digestName(generation))
+		if domain.HasCode(err, domain.CodeSecretNotFound) {
+			c.forgetDigests(scope)
+			return domain.DigestKey{}, gone("key " + digestID(scope, generation) + " is destroyed, or was never made")
+		}
+		if err != nil {
+			return domain.DigestKey{}, err
+		}
+		key, err := c.openKey(ctx, rec)
+		if err != nil {
+			return domain.DigestKey{}, err
+		}
+		return c.holdDigest(scope, generation, 0, key, now).out(c.ttl()), nil
+	}
+	for range writeAttempts {
+		rec, g, found, err := c.newestDigest(ctx, scope)
+		if err != nil {
+			return domain.DigestKey{}, err
+		}
+		if found {
+			key, err := c.openKey(ctx, rec)
+			if err != nil {
+				return domain.DigestKey{}, err
+			}
+			return c.holdDigest(scope, g, 0, key, now).out(c.ttl()), nil
+		}
+		key, err := c.makeDigest(ctx, scope, 1)
+		if domain.HasCode(err, CodeVersion) {
+			continue // another node made it first
+		}
+		if err != nil {
+			return domain.DigestKey{}, err
+		}
+		return c.holdDigest(scope, 1, 0, key, now).out(c.ttl()), nil
+	}
+	return domain.DigestKey{}, domain.Conflict(CodeVersion, "the digest key of "+string(scope)+" is being made elsewhere; try again")
+}
+
+// ReplaceDigestKey implements domain.KeySource: the next generation.
+func (c *EnvelopeCipher) ReplaceDigestKey(ctx context.Context, scope domain.ScopeKey) (int, error) {
+	if _, err := c.DigestKey(ctx, scope, 0); err != nil {
+		return 0, err
+	}
+	for range writeAttempts {
+		_, g, _, err := c.newestDigest(ctx, scope)
+		if err != nil {
+			return 0, err
+		}
+		key, err := c.makeDigest(ctx, scope, g+1)
+		if domain.HasCode(err, CodeVersion) {
+			continue // another node replaced it at once: the next is ours
+		}
+		if err != nil {
+			return 0, err
+		}
+		c.holdDigest(scope, g+1, 0, key, c.clock.Now())
+		return g + 1, nil
+	}
+	return 0, domain.Conflict(CodeVersion, "the digest key of "+string(scope)+" is being replaced elsewhere; try again")
+}
+
+type heldDigestKey struct {
+	scope      domain.ScopeKey
+	generation int // 0: the current
+}
+
+type heldDigest struct {
+	generation int
+	key        []byte
+	at         time.Time
+	scope      domain.ScopeKey
+}
+
+func (h heldDigest) out(ttl time.Duration) domain.DigestKey {
+	return domain.DigestKey{ID: digestID(h.scope, h.generation), Generation: h.generation, Key: append([]byte(nil), h.key...), Expires: h.at.Add(ttl)}
+}
+
+// holdDigest keeps a generation (as itself, and as the current when it is
+// the newest known: asked for as 0, or just made).
+func (c *EnvelopeCipher) holdDigest(scope domain.ScopeKey, generation, asked int, key []byte, now time.Time) heldDigest {
+	h := heldDigest{scope: scope, generation: generation, key: key, at: now}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.dkeys[heldDigestKey{scope, generation}] = h
+	if asked == 0 && (c.dkeys[heldDigestKey{scope, 0}].generation <= generation) {
+		c.dkeys[heldDigestKey{scope, 0}] = h
+	}
+	return h
+}
+
+func (c *EnvelopeCipher) forgetDigests(scope domain.ScopeKey) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k := range c.dkeys {
+		if scope.Covers(k.scope) {
+			delete(c.dkeys, k)
 		}
 	}
 }

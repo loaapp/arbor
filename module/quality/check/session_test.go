@@ -11,6 +11,7 @@ import (
 
 	"github.com/loaapp/arbor/arbortest"
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/model"
 	"github.com/loaapp/arbor/model/scripted"
 	"github.com/loaapp/arbor/module/quality/check"
@@ -54,7 +55,9 @@ func supportSide(t *testing.T, n *arbortest.Node, app, order string) (check.Side
 	n.WaitQuiet(sid)
 	snap, err := domain.SessionSnapshotOf(n.Ctx, n.App.Stores.Coord, domain.SnapshotQuery{SessionIDs: []string{sid}, Ledger: true, Outside: true})
 	require.NoError(t, err)
-	return check.SideOf(snap, 0), snap
+	side, err := check.SideOf(snap, 0).WithDigests(n.Ctx, statetest.Hasher())
+	require.NoError(t, err)
+	return side, snap
 }
 
 // A real session read through SideOf: a check of every slot, a not, an na,

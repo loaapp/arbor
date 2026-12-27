@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/store/memory"
 	"github.com/loaapp/arbor/usecase"
 )
@@ -19,7 +20,7 @@ func keepDoc(t *testing.T, blobs *memory.ArtifactStore, session string, state js
 	t.Helper()
 	_, err := blobs.Put(context.Background(), session, domain.StateMIME, domain.StateDocument(state), domain.StateDocCreatedBy, time.Time{})
 	require.NoError(t, err)
-	return domain.StateHash(state)
+	return statetest.Hash(state)
 }
 
 // The step's drawer gives the state the step left for any step, not only
@@ -33,7 +34,7 @@ func TestTheStepDrawerGivesTheStateBeforeAndAfterWithADiff(t *testing.T) {
 	after := json.RawMessage(`{"hp":7,"bag":["rope","lamp"]}`)
 	b := keepDoc(t, blobs, f.session.ID, before)
 	keepDoc(t, blobs, f.session.ID, after)
-	f.rows[4].Step.Notes = []domain.Note{domain.StateNoteAfter(after, b)}
+	f.rows[4].Step.Notes = []domain.Note{statetest.Note(after, b)}
 	views := f.views()
 	views.States = usecase.StateDocs{Artifacts: blobs}.Read
 
@@ -41,10 +42,10 @@ func TestTheStepDrawerGivesTheStateBeforeAndAfterWithADiff(t *testing.T) {
 	require.NoError(t, err)
 	st := v.State
 	assert.True(t, st.Changed)
-	assert.Equal(t, domain.StateHash(after), st.SHA256)
+	assert.Equal(t, statetest.Hash(after), st.Digest)
 	assert.JSONEq(t, string(after), string(st.Document), "an older step's document, though the actor's state moved on")
 	require.NotNil(t, st.Before)
-	assert.Equal(t, b, st.Before.SHA256)
+	assert.Equal(t, b, st.Before.Digest)
 	assert.JSONEq(t, string(before), string(st.Before.Document))
 	assert.JSONEq(t, `{"hp":7,"bag":["rope","lamp"],"seen":null}`, string(st.Diff))
 	assert.True(t, st.DiffExact)
@@ -54,7 +55,7 @@ func TestTheStepDrawerGivesTheStateBeforeAndAfterWithADiff(t *testing.T) {
 	// a document past the cap is given; its diff is not computed
 	big := json.RawMessage(`{"text":"` + strings.Repeat("x", usecase.StateDiffMax) + `"}`)
 	keepDoc(t, blobs, f.session.ID, big)
-	f.rows[4].Step.Notes = []domain.Note{domain.StateNoteAfter(big, b)}
+	f.rows[4].Step.Notes = []domain.Note{statetest.Note(big, b)}
 	v, err = views.Step(context.Background(), domain.SessionCaller(employee, f.session), 1)
 	require.NoError(t, err)
 	assert.NotEmpty(t, v.State.Document)
@@ -63,7 +64,7 @@ func TestTheStepDrawerGivesTheStateBeforeAndAfterWithADiff(t *testing.T) {
 	assert.Equal(t, "too_large", v.State.DiffOmitted)
 
 	// a step that wrote the state it had says it changed nothing, and gives no diff
-	f.rows[4].Step.Notes = []domain.Note{domain.StateNoteAfter(before, b)}
+	f.rows[4].Step.Notes = []domain.Note{statetest.Note(before, b)}
 	v, err = views.Step(context.Background(), domain.SessionCaller(employee, f.session), 1)
 	require.NoError(t, err)
 	assert.False(t, v.State.Changed)

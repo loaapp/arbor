@@ -29,7 +29,7 @@ func TestTheActivityNoteIsRekeyedAsDomainRekeysIt(t *testing.T) {
 		TurnOpen: true}
 	body, err := json.Marshal(note)
 	require.NoError(t, err)
-	state := domain.Note{Type: "arbor.state", Body: json.RawMessage(`{"sha256":"alpha-1"}`)}
+	state := domain.Note{Type: "arbor.state", Body: json.RawMessage(`{"digest":"alpha-1"}`)}
 	notes := []domain.Note{state, {Type: domain.NoteActivity, Body: body}}
 
 	// the first fork's ids hold the old as tokens; the second's the first's

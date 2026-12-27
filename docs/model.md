@@ -2408,8 +2408,8 @@ definition and order (the n-th step of a definition's actors against the n-th), 
 by the four slots a step commits in canonical form: the messages it consumed, its recorded
 calls and results, what its write sent (a withdrawal among it, `withdrawn wake ...`; a
 fork's own bookkeeping, `fork_replayed`, `replay_branched`, aside), and the state's hash. The runtime keeps that hash as a note on
-every step that writes the state (`domain.StateNoteAfter`, `arbor.state`: `{sha256, before?}`,
-the hash it became and the hash the actor had, so whether a step changed its state is read
+every step that writes the state (`domain.StateNoteOf`, `arbor.state`: `{digest, before?}`,
+the digest it became and the digest the actor had, so whether a step changed its state is read
 off the step), and, the same way, the labels a step set (`domain.LabelsNote`, `arbor.labels`:
 the session row keeps only each label's latest value; an eval's `label_set` reads the note,
 2026-11-08) and the bindings it wrote (`domain.BoundNote`, `arbor.bound`: `[{binding,
@@ -2447,7 +2447,7 @@ the document it left once per distinct hash, in the session's home in the blob s
 the exchange records: a step whose hash differs from the actor's previous one puts the
 state's canonical JSON (`domain.StateDocument`, media type
 `application/vnd.arbor.state+json`, created by `arbor.state`) under `domain.StateRef(hash)`
-(`art_<sha256>`, the ArtifactStore's own content address) before its commit, and the
+(`art_<digest>`, the ArtifactStore's own content address: the SHA-256 on a node that seals nothing, the keyed digest of the session's scope on one that does, `domain.StateHasher`) before its commit, and the
 turn's first such put also keeps the state the turn was claimed with (an open's, a
 spawn's, a fork's or an import's, which no step wrote). One state write is one blob put of
 the document (a file on `store/localfs`, an object on S3; nothing on the kernel's store),
@@ -2523,7 +2523,7 @@ audience and stream are not in the ledger's rows), and one line per module the a
 pin by reference: its build digest, app, release and revision, what an import runs and
 checks a revision against; a session row that leaves its definition out (a transcript
 written outside) reads it from there. A reader refuses a version it does not know.
-This node reads version 23 (`archive.Version`, whose comment lists what each version
+This node reads version 24 (`archive.Version`, whose comment lists what each version
 added; 21: a step row's session step, an actor row's two session steps, an outbox row's
 uncarried mark), and a transcript written outside carries 21 in its header like any
 archive. An import of a file of another version is refused, `req.invalid.archive`, and a

@@ -274,6 +274,12 @@ type Deps struct {
 	// by the hash the step's note records; a put that fails fails the step
 	// as a refused commit does. Nil keeps none.
 	States StateDocs
+	// Digester names a state by its digest (domain.StateHasher, under the
+	// session's content scope): the hash a step's note records and the ref
+	// of its document in the session's home, which a store that names blobs
+	// by the same Digester agrees with. Nil is domain.PlainDigester, the
+	// SHA-256 of a node that seals nothing.
+	Digester domain.Digester
 	// Unparked is told when an operator's unpark returns an actor of app to
 	// service (a message's unpark is not): the composition releases the
 	// model gateway's budget holds for the app on this node, so a topped-up
@@ -510,6 +516,9 @@ func New(cfg Config, d Deps) *Node {
 	}
 	if d.Policy == nil {
 		d.Policy = DefaultPolicy{}
+	}
+	if d.Digester == nil {
+		d.Digester = domain.PlainDigester{}
 	}
 	if d.Timers == nil {
 		d.Timers = RealTimers()

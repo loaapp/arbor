@@ -1,6 +1,7 @@
 package check_test
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/module/quality/check"
 )
 
@@ -85,6 +87,14 @@ func TestParseRefusesWithFieldDetails(t *testing.T) {
 // side is a hand-built reading: front (the entry root) with a child,
 // helper, and a second root, back that never stepped past the point.
 func side(state string, steps ...domain.CanonicalStep) check.Side {
+	out, err := rawSide(state, steps...).WithDigests(context.Background(), statetest.Hasher())
+	if err != nil {
+		panic(err)
+	}
+	return out
+}
+
+func rawSide(state string, steps ...domain.CanonicalStep) check.Side {
 	return check.Side{
 		Entry: "/front:front:",
 		Actors: []check.Actor{
@@ -235,7 +245,7 @@ func TestVerdictCarriesExpectedAndSeen(t *testing.T) {
 		{"state path absent", `{"slot":"state","path":"$.nope","equals":1}`, nil,
 			"$.nope = 1", "absent"},
 		{"state hash", `{"slot":"state","hash":"baseline"}`, &base,
-			"the baseline's state hash " + short(domain.StateHash(base.Actors[0].State)), "state hash " + short(domain.StateHash(replay.Actors[0].State))},
+			"the baseline's state hash " + short(base.Actors[0].StateDigest), "state hash " + short(replay.Actors[0].StateDigest)},
 		{"meter", `{"slot":"meter","counter":"cost_micros","max":749}`, nil,
 			"cost_micros <= 749", "750"},
 		{"recovered, never faulted", `{"slot":"recovered"}`, nil,

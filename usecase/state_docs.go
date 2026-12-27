@@ -19,13 +19,13 @@ type StateDocs struct {
 	Artifacts domain.ArtifactStore
 }
 
-// Read is the document of hash sha256 for session s; ok false when its home
+// Read is the document of digest for session s; ok false when its home
 // holds none (a session of a node that keeps none, a document lost).
-func (d StateDocs) Read(ctx context.Context, s domain.Session, sha256 string) (json.RawMessage, bool, error) {
-	if d.Artifacts == nil || sha256 == "" {
+func (d StateDocs) Read(ctx context.Context, s domain.Session, digest string) (json.RawMessage, bool, error) {
+	if d.Artifacts == nil || digest == "" {
 		return nil, false, nil
 	}
-	_, data, err := d.Artifacts.Get(ctx, s.ID, domain.StateRef(sha256))
+	_, data, err := d.Artifacts.Get(ctx, s.ID, domain.StateRef(digest))
 	switch {
 	case err == nil:
 		return data, true, nil
@@ -33,6 +33,15 @@ func (d StateDocs) Read(ctx context.Context, s domain.Session, sha256 string) (j
 		return nil, false, nil
 	}
 	return nil, false, err
+}
+
+// digesterOf is d, or the plain SHA-256 Digester of a node that seals
+// nothing when none was given.
+func digesterOf(d domain.Digester) domain.Digester {
+	if d == nil {
+		return domain.PlainDigester{}
+	}
+	return d
 }
 
 // StateDiffMax is the largest state document (either side) the step's

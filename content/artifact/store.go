@@ -14,8 +14,8 @@
 // internal.content_unsealed, never returned as it is.
 //
 // Copy inside one scope copies the sealed bytes inside the store (a fork's
-// case, the quality case-keeping's); across scopes it reads, opens, seals
-// under the destination's scope and writes. An upload may be sealed under
+// case, the quality case-keeping's); across scopes it is refused, since a
+// ref is the keyed digest under its own scope. An upload may be sealed under
 // its uploader's participant scope (PutUnder, the app's uploads.seal_under):
 // the stream names its scope, a read tries the home's scope, then the
 // creator's participant scope in the home's app, and a participant whose key
@@ -268,8 +268,10 @@ func (s *Store) List(ctx context.Context, home string) ([]domain.Artifact, error
 // ---- writes -----------------------------------------------------------------
 
 // Put seals the blob under its home's scope and stores it under the ref of
-// its plaintext (domain.ArtifactRef until the keyed digest of wave C6). The
-// same bytes put again return the stored artifact and store nothing.
+// its plaintext: "art_" and the keyed digest under the scope it is sealed
+// under (RefOf), so two scopes hold one document under two refs and the
+// name of an object says nothing to a holder of the file. The same bytes
+// put again in the scope return the stored artifact and store nothing.
 func (s *Store) Put(ctx context.Context, home, mime string, data []byte, createdBy string, now time.Time) (domain.Artifact, error) {
 	if err := domain.ValidateArtifactPut(home, mime, data); err != nil {
 		return domain.Artifact{}, err
@@ -300,40 +302,49 @@ func (s *Store) PutUnder(ctx context.Context, scope domain.ScopeKey, home, mime 
 	return s.put(ctx, scope, homeScope, home, mime, data, createdBy, now)
 }
 
+// RefOf is the ref of data sealed under scope: "art_" and its keyed digest.
+func (s *Store) RefOf(ctx context.Context, scope domain.ScopeKey, data []byte) (string, error) {
+	d, err := s.cipher.Digest(ctx, scope, data)
+	if err != nil {
+		return "", err
+	}
+	return "art_" + d, nil
+}
+
 func (s *Store) put(ctx context.Context, scope, homeScope domain.ScopeKey, home, mime string, data []byte, createdBy string, now time.Time) (domain.Artifact, error) {
-	ref := domain.ArtifactRef(data)
+	ref, err := s.RefOf(ctx, scope, data)
+	if err != nil {
+		return domain.Artifact{}, err
+	}
 	switch rec, err := s.inner.Stat(ctx, home, ref); {
 	case err == nil:
-		// the same plaintext is stored: kept if it is sealed under the key
-		// asked for (until refs are keyed per scope, one plaintext in one
-		// home has one seal)
-		src, err := newRanger(ctx, s.inner, home, ref)
-		if err != nil {
-			return domain.Artifact{}, err
-		}
-		if _, err := s.cipher.OpenAt(ctx, scope, ClassBlob, ref, src, src.total); err != nil {
-			if domain.HasCode(err, domain.CodeContentScope) {
-				return domain.Artifact{}, domain.Conflict("conflict.content_scope", "the same bytes are stored in "+home+" sealed under another key than "+string(scope))
-			}
-			return domain.Artifact{}, err
-		}
+		// the same plaintext in the same scope is stored: its record is kept
 		return s.openDescription(ctx, homeScope, rec)
 	case !domain.HasCode(err, "not_found"):
 		return domain.Artifact{}, err
 	}
+	return s.store(ctx, scope, homeScope, domain.Artifact{Ref: ref, SessionID: home, Mime: mime, Bytes: int64(len(data)), CreatedBy: createdBy, CreatedAt: now}, data)
+}
+
+// store seals data under scope and writes it as a, whose ref the caller
+// has made sure is data's.
+func (s *Store) store(ctx context.Context, scope, homeScope domain.ScopeKey, a domain.Artifact, data []byte) (domain.Artifact, error) {
 	var buf bytes.Buffer
-	if err := s.cipher.SealStream(ctx, scope, ClassBlob, ref, bytes.NewReader(data), &buf); err != nil {
+	if err := s.cipher.SealStream(ctx, scope, ClassBlob, a.Ref, bytes.NewReader(data), &buf); err != nil {
 		return domain.Artifact{}, err
 	}
-	rec, err := s.inner.PutNamed(ctx, domain.Artifact{Ref: ref, SessionID: home, Mime: mime, Bytes: int64(len(data)), CreatedBy: createdBy, CreatedAt: now}, buf.Bytes())
+	rec, err := s.inner.PutNamed(ctx, a, buf.Bytes())
 	if err != nil {
 		return domain.Artifact{}, err
 	}
 	return s.openDescription(ctx, homeScope, rec)
 }
 
-// PutNamed seals the data under the artifact's ref, as a caller that named
-// the ref would have it: a.Bytes is the plaintext's length.
+// PutNamed stores data under the artifact's ref as a caller that computed
+// the ref would have it, but only when the ref is the one the store itself
+// would name the data by (RefOf under the home's scope): a sealing store
+// never trusts a caller's ref (conflict.content_ref). a.Bytes is the
+// plaintext's length.
 func (s *Store) PutNamed(ctx context.Context, a domain.Artifact, data []byte) (domain.Artifact, error) {
 	if err := domain.ValidateArtifactNamed(a, data); err != nil {
 		return domain.Artifact{}, err
@@ -351,20 +362,19 @@ func (s *Store) PutNamed(ctx context.Context, a domain.Artifact, data []byte) (d
 	if a.Bytes != int64(len(data)) {
 		return domain.Artifact{}, domain.Invalid("invalid artifact", domain.FieldDetail("bytes", "mismatch", "a sealed store is handed the plaintext: its length is the record's"))
 	}
+	want, err := s.RefOf(ctx, scope, data)
+	if err != nil {
+		return domain.Artifact{}, err
+	}
+	if a.Ref != want {
+		return domain.Artifact{}, domain.Conflict(domain.CodeContentRef, "the ref "+a.Ref+" is not the one a sealed store names these bytes by in "+a.SessionID+": put them with Put, which names them")
+	}
 	if a.Description != "" {
 		if a.Description, err = s.cipher.Seal(ctx, scope, descriptionClass(a.Ref), []byte(a.Description)); err != nil {
 			return domain.Artifact{}, err
 		}
 	}
-	var buf bytes.Buffer
-	if err := s.cipher.SealStream(ctx, scope, ClassBlob, a.Ref, bytes.NewReader(data), &buf); err != nil {
-		return domain.Artifact{}, err
-	}
-	rec, err := s.inner.PutNamed(ctx, a, buf.Bytes())
-	if err != nil {
-		return domain.Artifact{}, err
-	}
-	return s.openDescription(ctx, scope, rec)
+	return s.store(ctx, scope, scope, a, data)
 }
 
 // SetDescription seals the description in place.
@@ -384,9 +394,9 @@ func (s *Store) SetDescription(ctx context.Context, home, ref, description strin
 }
 
 // Copy copies the sealed bytes inside the store when both homes are placed
-// on one scope (the blob's seal names no home); across scopes it reads the
-// blob, opens it and seals it under the destination's scope. A copy between
-// a home that seals and one that does not is refused.
+// on one scope (the blob's seal names no home). Across scopes it is
+// refused: the ref, a digest keyed per scope, would change. A copy between
+// a home that seals and one that does not is refused too.
 func (s *Store) Copy(ctx context.Context, from, to, ref string) error {
 	if err := domain.ValidateArtifactCopy(from, to); err != nil {
 		return err
@@ -408,15 +418,13 @@ func (s *Store) Copy(ctx context.Context, from, to, ref string) error {
 	case !fSealed || fs == ts:
 		return s.inner.Copy(ctx, from, to, ref)
 	}
-	rec, data, err := s.Get(ctx, from, ref)
-	if err != nil {
+	// a ref is the keyed digest under its own scope: the destination's
+	// scope would name these bytes differently, so a copy that keeps the
+	// ref cannot be made. The caller reads and Puts, and takes the new ref.
+	if _, err := s.inner.Stat(ctx, from, ref); err != nil {
 		return err
 	}
-	rec.SessionID = to
-	if _, err := s.PutNamed(ctx, rec, data); err != nil {
-		return err
-	}
-	return nil
+	return domain.Conflict("conflict.content_scope", "a blob is not copied from "+from+" (sealed under "+string(fs)+") to "+to+" ("+string(ts)+"): its ref is the keyed digest under its own scope; read it and Put it in the destination")
 }
 
 // Delete and DeleteSession touch no content: they pass through.

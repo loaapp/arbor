@@ -171,7 +171,18 @@ func (r *run) resultOutput(ctx context.Context, c domain.Item, text string) (jou
 	switch {
 	case c.Name == recallToolName:
 		ph.Kind = "recall"
-		ph.Ref = domain.ArtifactRef([]byte(text))
+		// the artifact the entry it names holds, as the store named it (a
+		// ref is the store's to make: keyed per scope on a sealing node)
+		var in struct {
+			Key string `json:"key"`
+		}
+		_ = json.Unmarshal([]byte(c.Arguments), &in)
+		for _, e := range r.memoryEntries() {
+			if e.Key == strings.TrimSpace(in.Key) {
+				ph.Ref = e.Ref
+				break
+			}
+		}
 	case r.e.cfg.Artifacts != nil:
 		art, err := r.e.cfg.Artifacts.Put(ctx, r.agent.SessionID, "text/plain", []byte(text), r.agent.ID, r.e.cfg.Clock.Now())
 		if err != nil {

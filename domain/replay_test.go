@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 )
 
 // Two sessions' documents compare equal when only their ids, timestamps and
@@ -26,11 +27,11 @@ func TestCanonicalIgnoresIdsTimestampsAndDroppedKeys(t *testing.T) {
 }
 
 func TestStateHashIsOfTheCanonicalState(t *testing.T) {
-	assert.Equal(t, domain.StateHash(json.RawMessage(`{"a":1,"b":[2]}`)), domain.StateHash(json.RawMessage(`{ "b":[2], "a":1 }`)))
-	assert.NotEqual(t, domain.StateHash(json.RawMessage(`{"a":1}`)), domain.StateHash(json.RawMessage(`{"a":2}`)))
-	n := domain.StateNote(json.RawMessage(`{"a":1}`))
+	assert.Equal(t, statetest.Hash(json.RawMessage(`{"a":1,"b":[2]}`)), statetest.Hash(json.RawMessage(`{ "b":[2], "a":1 }`)))
+	assert.NotEqual(t, statetest.Hash(json.RawMessage(`{"a":1}`)), statetest.Hash(json.RawMessage(`{"a":2}`)))
+	n := statetest.Note(json.RawMessage(`{"a":1}`), "")
 	assert.Equal(t, domain.NoteState, n.Type)
-	assert.Equal(t, domain.StateHash(json.RawMessage(`{"a":1}`)), domain.StateHashOf([]domain.Note{{Type: "loop.x"}, n}))
+	assert.Equal(t, statetest.Hash(json.RawMessage(`{"a":1}`)), domain.StateHashOf([]domain.Note{{Type: "loop.x"}, n}))
 	assert.Empty(t, domain.StateHashOf(nil), "a step that left the state unchanged has none")
 }
 

@@ -58,5 +58,5 @@ func TestAStepsNotesSayExactlyWhatItDid(t *testing.T) {
 	require.True(t, ok)
 	c3, ok := domain.StateChangeOf(st[2].Notes)
 	require.True(t, ok)
-	assert.Equal(t, c1.SHA256, c3.Before, "the state step 1 wrote is what step 3 replaced, a stateless step between")
+	assert.Equal(t, c1.Digest, c3.Before, "the state step 1 wrote is what step 3 replaced, a stateless step between")
 }
