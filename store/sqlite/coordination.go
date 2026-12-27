@@ -1472,7 +1472,7 @@ func (s *Store) CommitStep(ctx context.Context, c domain.StepCommit, now time.Ti
 		if processed == nil {
 			processed = []int64{}
 		}
-		ref, err := t.putBlob(c.Out.Recorded)
+		ref, err := t.putBlob(c.Out.Recorded, c.EntriesDigest)
 		if err != nil {
 			return err
 		}
@@ -1555,7 +1555,7 @@ func (s *Store) CommitStep(ctx context.Context, c domain.StepCommit, now time.Ti
 					return err
 				}
 				e := domain.OutboxEvent{AgentID: x.To.OutsideActor(a.ID), Epoch: c.Epoch, Pos: pos, Kind: x.Type,
-					Payload: x.Body, TraceContext: x.Trace, CreatedAt: now, For: x.For, Speaker: x.Speaker}
+					Payload: x.Body, PayloadDigest: x.Digest, TraceContext: x.Trace, CreatedAt: now, For: x.For, Speaker: x.Speaker}
 				if e.AgentID != a.ID {
 					root, err := t.getAgent(e.AgentID)
 					if err != nil {
@@ -1802,9 +1802,9 @@ func (t *tx) transitionAt(a *domain.Agent, to domain.AgentStatus, now time.Time,
 		// the child publishes its close in the same write (§7.3a): its spawn
 		// binding delivers it to the parent
 		if a.ParentID != "" {
-			if _, err := t.Exec(`INSERT INTO ledger_event (pos, session_id, agent_id, epoch, kind, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			if _, err := t.Exec(`INSERT INTO ledger_event (pos, session_id, agent_id, epoch, kind, payload, created_at, content_scope) VALUES (?, ?, ?, ?, ?, ?, ?, `+scopeOfSession("?")+`)`,
 				a.ClosedPos, a.SessionID, a.ID, a.Epoch, string(domain.KindChildEvent),
-				jsonText(domain.ChildEventPayload(*a, domain.ChildEvent{Event: domain.ChildEventClosed})), ns(now)); err != nil {
+				jsonText(domain.ChildEventPayload(*a, domain.ChildEvent{Event: domain.ChildEventClosed})), ns(now), a.SessionID); err != nil {
 				return err
 			}
 		}
@@ -1920,8 +1920,8 @@ func (t *tx) oweSuccessor(ses domain.Session) error {
 	if !ok {
 		return nil
 	}
-	_, err = t.Exec(`INSERT INTO lifecycle_call (session_id, app, partition, revision, module_name, call_name, successor) VALUES (?, ?, ?, ?, '', ?, ?)`,
-		c.Session, c.App, c.Partition, c.Revision, c.Call, string(c.Successor))
+	_, err = t.Exec(`INSERT INTO lifecycle_call (session_id, app, partition, revision, module_name, call_name, successor, content_scope) VALUES (?, ?, ?, ?, '', ?, ?, ?)`,
+		c.Session, c.App, c.Partition, c.Revision, c.Call, string(c.Successor), callScope(c))
 	return err
 }
 
@@ -2445,17 +2445,17 @@ func (t *tx) ledgerSince(sessionID string, afterPos int64, limit int) ([]domain.
 		t.fetched.Add(int64(len(msgs) + len(outbox) + len(events) + len(steps)))
 		for _, m := range msgs {
 			if m.Seq > afterPos {
-				out = append(out, domain.LedgerEntry{Pos: m.Seq, Entry: "message", Kind: string(m.Kind), FromAgent: m.FromAgent, ToAgent: m.ToAgent, Seq: m.Seq,
+				out = append(out, domain.LedgerEntry{Content: m.Content, Pos: m.Seq, Entry: "message", Kind: string(m.Kind), FromAgent: m.FromAgent, ToAgent: m.ToAgent, Seq: m.Seq,
 					Payload: append(json.RawMessage(nil), m.Payload...), At: m.CreatedAt, Epoch: m.ProcessedEpoch, TraceContext: m.TraceContext, Speaker: m.Speaker,
 					DeliverAt: domain.DueLater(m.DeliverAt, m.CreatedAt)})
 			}
 			if m.ProcessedPos > afterPos && m.ProcessedAt != nil {
-				out = append(out, domain.LedgerEntry{Pos: m.ProcessedPos, Entry: domain.ProcessedEntry(*m), Kind: string(m.Kind), FromAgent: m.FromAgent, ToAgent: m.ToAgent, Seq: m.Seq,
+				out = append(out, domain.LedgerEntry{Content: m.Content, Pos: m.ProcessedPos, Entry: domain.ProcessedEntry(*m), Kind: string(m.Kind), FromAgent: m.FromAgent, ToAgent: m.ToAgent, Seq: m.Seq,
 					Payload: append(json.RawMessage(nil), m.Payload...), At: *m.ProcessedAt, Epoch: m.ProcessedEpoch, TraceContext: m.TraceContext})
 			}
 		}
 		for _, e := range outbox {
-			out = append(out, domain.LedgerEntry{Pos: e.Pos, Entry: "outbox", Kind: e.Kind, FromAgent: e.AgentID,
+			out = append(out, domain.LedgerEntry{Content: e.Content, Pos: e.Pos, Entry: "outbox", Kind: e.Kind, FromAgent: e.AgentID,
 				Payload: append(json.RawMessage(nil), e.Payload...), At: e.CreatedAt, Epoch: e.Epoch, TraceContext: e.TraceContext, Speaker: e.Speaker, For: e.For, Uncarried: e.Uncarried})
 		}
 		out = append(out, events...)
@@ -2684,7 +2684,7 @@ type sessionEvent struct {
 func eventsOfQuery(ids, kinds []string) (string, []any) {
 	in, args := inList(ids)
 	ks, kargs := inList(kinds)
-	return `SELECT e.session_id, e.pos, e.agent_id, e.epoch, e.kind, e.payload, e.created_at, coalesce(lo.origin_pos, 0), we.pos IS NOT NULL
+	return `SELECT e.session_id, e.pos, e.agent_id, e.epoch, e.kind, e.payload, e.created_at, coalesce(lo.origin_pos, 0), we.pos IS NOT NULL, e.content_scope
 		  FROM ledger_event e
 		  LEFT JOIN ledger_origin lo ON lo.pos = e.pos
 		  LEFT JOIN write_end we ON we.session_id = e.session_id AND we.pos = e.pos
@@ -2703,10 +2703,12 @@ func (t *tx) eventsOf(ids, kinds []string) ([]sessionEvent, error) {
 		var ev sessionEvent
 		var payload sql.NullString
 		var created int64
+		var scope string
 		e := &ev.entry
-		if err := rows.Scan(&ev.session, &e.Pos, &e.FromAgent, &e.Epoch, &e.Kind, &payload, &created, &e.OriginPos, &e.ForkPoint); err != nil {
+		if err := rows.Scan(&ev.session, &e.Pos, &e.FromAgent, &e.Epoch, &e.Kind, &payload, &created, &e.OriginPos, &e.ForkPoint, &scope); err != nil {
 			return nil, err
 		}
+		e.Content = contentOf(scope)
 		e.Entry = domain.EntryEvent
 		e.Payload = rawOf(payload)
 		e.At = fromNS(created)
