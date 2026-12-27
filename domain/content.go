@@ -34,6 +34,10 @@ const (
 	// CodeContentScope refuses a sealed value whose scope is not the
 	// scope the row it sits in carries.
 	CodeContentScope = "internal.content_scope"
+	// CodeContentHome refuses a blob home no scope is placed on: a home
+	// the sealing blob store does not know the kind of (it never guesses
+	// a key).
+	CodeContentHome = "internal.content_home"
 	// CodeContentMode is a database opened by a node of the other content
 	// mode than the one that made it (sealed, plain): the database is
 	// deleted, never converted. A sibling of conflict.schema_outdated.

@@ -16,6 +16,9 @@ import (
 type Blobs struct {
 	Artifacts domain.ArtifactStore
 	Clock     domain.Clock
+	// Settings reads an app's live configuration, for uploads.seal_under;
+	// nil: the partition's key seals every upload.
+	Settings func(ctx context.Context, app string) (domain.AppSettings, error)
 }
 
 // Put stores data as a blob of the caller's session, by the caller's
@@ -27,6 +30,19 @@ func (u Blobs) Put(ctx context.Context, c domain.Caller, mime string, data []byt
 	}
 	if !c.May(domain.ActionUpload) {
 		return domain.Artifact{}, c.Refuse("no session.upload grant on this session")
+	}
+	// a store that seals content takes the key an upload is sealed under:
+	// the partition's, as all of the session's content, unless the app's
+	// uploads.seal_under says the uploader's own (docs/2026-12-26-design-
+	// content-encryption.md §11, D6); a store that seals nothing has none
+	if sealer, ok := u.Artifacts.(domain.ArtifactSealer); ok && u.Settings != nil && c.Identity.Subject != "" {
+		settings, err := u.Settings(ctx, session.App)
+		if err != nil {
+			return domain.Artifact{}, err
+		}
+		if settings.Uploads.SealUnderOrDefault() == domain.UploadSealParticipant {
+			return sealer.PutUnder(ctx, domain.ParticipantScope(session.App, c.Identity.Subject), session.ID, mime, data, c.Identity.Subject, u.Clock.Now())
+		}
 	}
 	return u.Artifacts.Put(ctx, session.ID, mime, data, c.Identity.Subject, u.Clock.Now())
 }

@@ -443,6 +443,13 @@ func (s chaosArtifacts) Put(ctx context.Context, sessionID, mime string, data []
 	return s.ArtifactStore.Put(ctx, sessionID, mime, data, createdBy, now)
 }
 
+func (s chaosArtifacts) PutNamed(ctx context.Context, a domain.Artifact, data []byte) (domain.Artifact, error) {
+	if err := s.fault(a.SessionID, a.CreatedBy); err != nil {
+		return domain.Artifact{}, err
+	}
+	return s.ArtifactStore.PutNamed(ctx, a, data)
+}
+
 func (s chaosArtifacts) SetDescription(ctx context.Context, sessionID, ref, description string) error {
 	if err := s.fault(sessionID, ""); err != nil {
 		return err

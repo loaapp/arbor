@@ -114,6 +114,12 @@ func settingsText() []fieldText {
 				{Path: "http.*.timeout", Description: "the endpoint's default timeout, over the bundle's (at most the node's --http-max-timeout)", Example: "15s"},
 			},
 		},
+		{
+			Path: "uploads", Description: "how the app keeps what its participants upload (a node that seals its content: content encryption)",
+			Fields: []fieldText{
+				{Path: "uploads.seal_under", Default: domain.UploadSealPartition, Enum: []string{domain.UploadSealPartition, domain.UploadSealParticipant}, Description: "whose key seals an uploaded file: partition (the default) seals it under the partition's key like the session's other content, so the session's agents and forks read it and a participant's erase deletes it; participant seals it under the uploader's own key, so erasing the participant destroys the key and the file is gone wherever it was copied, backups included (a read then answers file removed). Text derived from the file stays sealed under the partition's key; a node that seals nothing ignores the key", Example: domain.UploadSealParticipant},
+			},
+		},
 		{Path: "version", Description: "optimistic concurrency; bumps on every put"},
 		{Path: "updated_at", Description: "stamped by the use case from its clock"},
 	}

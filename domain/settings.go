@@ -93,9 +93,12 @@ type AppSettings struct {
 	// creation pins it with the bundle's declarations (PinHTTP,
 	// SessionParams.HTTP) and the requirements read it, and neither may
 	// import a host module (docs/configuration-model.md §10, C2).
-	HTTP      map[string]HTTPEndpointSettings `json:"http,omitempty" arbor:""`
-	Version   int                             `json:"version" arbor:""`             // optimistic concurrency; bumps on every put
-	UpdatedAt time.Time                       `json:"updated_at,omitzero" arbor:""` // stamped by the use case from its clock
+	HTTP map[string]HTTPEndpointSettings `json:"http,omitempty" arbor:""`
+	// Uploads is how the app's uploads are kept (UploadSettings,
+	// uploads.*): whose key seals a file a participant uploads.
+	Uploads   *UploadSettings `json:"uploads,omitempty" arbor:""`
+	Version   int             `json:"version" arbor:""`             // optimistic concurrency; bumps on every put
+	UpdatedAt time.Time       `json:"updated_at,omitzero" arbor:""` // stamped by the use case from its clock
 	// Sections is the components' sections by name (docs/configuration-model.md
 	// §6: a resource module's own configuration, SettingsSection), each as
 	// its JSON: in the document's JSON form a member beside the kernel's
@@ -326,6 +329,9 @@ func settingsShapeDetails(s AppSettings, apis []string) []Detail {
 	details = append(details, capabilityDetails(s.Capabilities, apis)...)
 	details = append(details, ServerToolDetails(Manifest{}, s)...)
 	details = append(details, httpSettingsDetails(s.HTTP)...)
+	if s.Uploads != nil {
+		details = append(details, s.Uploads.details("uploads")...)
+	}
 	details = append(details, scheduleSettingsDetails(s.Schedules)...)
 	details = append(details, settingsCredentialPlaceDetails(s)...)
 	details = append(details, appWideDetails(s.AppWideSettings, apis)...)
@@ -969,4 +975,36 @@ func SettingsDigest(s AppSettings) string {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// Whose key seals an upload (UploadSettings.SealUnder).
+const (
+	UploadSealPartition   = "partition"   // the partition's key, like all session content (the default)
+	UploadSealParticipant = "participant" // the uploader's own key
+)
+
+// UploadSettings is how the app keeps what its participants upload
+// (docs/2026-12-26-design-content-encryption.md §11, owner D6): a node that
+// seals its content seals an upload under the partition's key by default,
+// like all of the session's content, and under the uploader's participant
+// key when the app says so (erasing the participant then destroys the key
+// and the file is gone everywhere it was copied, backups included).
+type UploadSettings struct {
+	SealUnder string `json:"seal_under,omitempty" arbor:""` // "" = partition
+}
+
+// SealUnderOrDefault is the setting, the partition's when unset.
+func (u *UploadSettings) SealUnderOrDefault() string {
+	if u == nil || u.SealUnder == "" {
+		return UploadSealPartition
+	}
+	return u.SealUnder
+}
+
+func (u UploadSettings) details(prefix string) []Detail {
+	switch u.SealUnder {
+	case "", UploadSealPartition, UploadSealParticipant:
+		return nil
+	}
+	return []Detail{FieldDetail(prefix+".seal_under", "enum", fmt.Sprintf("unknown key %q; want partition or participant", u.SealUnder))}
 }

@@ -39,6 +39,8 @@ func Run(t *testing.T, f Factory) {
 		"Copy":                testCopy,
 		"CopyMissingSource":   testCopyMissing,
 		"CopyDoneContext":     testCopyDoneContext,
+		"PutNamed":            testPutNamed,
+		"GetRange":            testGetRange,
 	} {
 		t.Run(name, func(t *testing.T) { fn(t, f(t)) })
 	}
@@ -353,4 +355,101 @@ func testCopyDoneContext(t *testing.T, s domain.ArtifactStore) {
 	require.NoError(t, err)
 	assert.Empty(t, list)
 	assert.NoError(t, s.Copy(ctx, "o", "f", a.Ref), "and succeeds with a live one")
+}
+
+// PutNamed stores what it is given under the ref it is given, with the
+// record it is given; a ref the home holds is returned as it is. (A store
+// that holds the bytes as they are takes any stated length; one that seals
+// them takes the plaintext's, which is the data's: ExtraPutNamed.)
+func testPutNamed(t *testing.T, s domain.ArtifactStore) {
+	data := []byte("the bytes, named by a ref of the caller's")
+	want := domain.Artifact{Ref: domain.ArtifactRef([]byte("the plaintext")), SessionID: "s1", Mime: "text/plain", Bytes: int64(len(data)), CreatedBy: "u1", CreatedAt: t0}
+	got, err := s.PutNamed(ctx, want, data)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	st, err := s.Stat(ctx, "s1", want.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, want, st, "the record is the caller's")
+	_, b, err := s.Get(ctx, "s1", want.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, data, b)
+
+	again := want
+	again.CreatedBy = "u2"
+	got, err = s.PutNamed(ctx, again, []byte("THE BYTES, NAMED BY A REF OF THE CALLER'S"))
+	require.NoError(t, err)
+	assert.Equal(t, want, got, "a ref the home holds is returned unchanged")
+	_, b, err = s.Get(ctx, "s1", want.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, data, b)
+
+	zero := domain.Artifact{Ref: "art_zero", SessionID: "s1", Mime: "text/plain", CreatedAt: t0}
+	got, err = s.PutNamed(ctx, zero, []byte("12345"))
+	require.NoError(t, err)
+	assert.EqualValues(t, 5, got.Bytes, "no stated length is the data's")
+
+	for name, bad := range map[string]domain.Artifact{
+		"no ref":     {SessionID: "s1", Mime: "text/plain"},
+		"ref format": {Ref: "sha_x", SessionID: "s1", Mime: "text/plain"},
+		"no home":    {Ref: "art_x", Mime: "text/plain"},
+		"no mime":    {Ref: "art_x", SessionID: "s1"},
+		"bad length": {Ref: "art_x", SessionID: "s1", Mime: "text/plain", Bytes: -1},
+	} {
+		_, err = s.PutNamed(ctx, bad, []byte("x"))
+		assert.True(t, domain.HasCode(err, domain.CodeInvalidParams), "%s: %v", name, err)
+	}
+	_, err = s.PutNamed(ctx, want, nil)
+	assert.True(t, domain.HasCode(err, domain.CodeInvalidParams), "no data")
+}
+
+// GetRange reads the bytes of a range and says the whole length: a range
+// inside, across the end, at the end and past it, an empty one, and the
+// refusals.
+func testGetRange(t *testing.T, s domain.ArtifactStore) {
+	data := []byte("0123456789abcdef")
+	a, err := s.Put(ctx, "s1", "text/plain", data, "u", t0)
+	require.NoError(t, err)
+	for _, c := range []struct {
+		off, n int64
+		want   string
+	}{
+		{0, 4, "0123"},
+		{10, 3, "abc"},
+		{12, 100, "cdef"},
+		{0, 100, string(data)},
+		{16, 4, ""},
+		{99, 4, ""},
+		{3, 0, ""},
+	} {
+		r, err := s.GetRange(ctx, "s1", a.Ref, c.off, c.n)
+		require.NoError(t, err, "off %d n %d", c.off, c.n)
+		assert.Equal(t, c.want, string(r.Data), "off %d n %d", c.off, c.n)
+		assert.EqualValues(t, len(data), r.Total)
+		assert.Equal(t, a, r.Artifact)
+	}
+	_, err = s.GetRange(ctx, "s1", a.Ref, -1, 4)
+	assert.True(t, domain.HasCode(err, domain.CodeInvalidParams), "%v", err)
+	_, err = s.GetRange(ctx, "s1", a.Ref, 0, -4)
+	assert.True(t, domain.HasCode(err, domain.CodeInvalidParams), "%v", err)
+	_, err = s.GetRange(ctx, "s1", "art_nope", 0, 4)
+	assert.True(t, domain.HasCode(err, "not_found.artifact"), "%v", err)
+	_, err = s.GetRange(ctx, "s2", a.Ref, 0, 4)
+	assert.True(t, domain.HasCode(err, "not_found.artifact"), "another home: %v", err)
+}
+
+// ExtraPutNamed is what a store that holds its bytes as they are adds to
+// the contract: the length a caller states is recorded as stated (a
+// sealing decorator's blob is longer than the plaintext it stands for).
+func ExtraPutNamed(t *testing.T, s domain.ArtifactStore) {
+	data := []byte("sealed bytes, longer than the plaintext they stand for")
+	want := domain.Artifact{Ref: domain.ArtifactRef([]byte("the plaintext")), SessionID: "s1", Mime: "text/plain", Bytes: 13, CreatedBy: "u1", CreatedAt: t0}
+	got, err := s.PutNamed(ctx, want, data)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	st, err := s.Stat(ctx, "s1", want.Ref)
+	require.NoError(t, err)
+	assert.EqualValues(t, 13, st.Bytes, "the length stated, not the data's")
+	r, err := s.GetRange(ctx, "s1", want.Ref, 0, 1000)
+	require.NoError(t, err)
+	assert.EqualValues(t, len(data), r.Total, "the range's total is the store's own")
 }

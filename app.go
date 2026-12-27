@@ -19,6 +19,7 @@ import (
 	"github.com/loaapp/arbor/archive"
 	"github.com/loaapp/arbor/auth"
 	"github.com/loaapp/arbor/catalog"
+	contentartifact "github.com/loaapp/arbor/content/artifact"
 	contentkernel "github.com/loaapp/arbor/content/kernel"
 	"github.com/loaapp/arbor/credentials/awsfed"
 	"github.com/loaapp/arbor/directory"
@@ -782,7 +783,14 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		return nil, err
 	}
 	if contentSealed {
-		stores.Coord = contentkernel.Seal(stores.Coord, deps.sealingCipher(clock))
+		sealing := deps.sealingCipher(clock)
+		stores.Coord = contentkernel.Seal(stores.Coord, sealing)
+		// the blobs, sealed under the scope their home is placed on (a
+		// session's home by the session's row, which the sealed kernel
+		// store reads)
+		if stores.Artifacts != nil {
+			stores.Artifacts = contentartifact.Seal(stores.Artifacts, sealing, contentartifact.HomeScopes(stores.Coord))
+		}
 	}
 	var chaos *Chaos
 	var kernelFaults domain.KernelFaults
@@ -846,7 +854,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	a.PostMessage = usecase.PostMessage{Coord: stores.Coord, Artifacts: stores.Artifacts, Clock: clock, IDs: ids, Dev: cfg.Dev}
 	a.Roots = usecase.Roots{Coord: stores.Coord, Clock: clock, IDs: ids}
 	a.Tail = usecase.Tail{Coord: stores.Coord, Ephemeral: stores.Ephemeral, Clock: clock}
-	a.Blobs = usecase.Blobs{Artifacts: stores.Artifacts, Clock: clock}
+	a.Blobs = usecase.Blobs{Artifacts: stores.Artifacts, Clock: clock, Settings: usecase.ReadLiveSettings{Catalog: stores.Catalog}.Do}
 	a.JoinParticipant = usecase.JoinParticipant{Coord: stores.Coord, Clock: clock, IDs: ids}
 	a.LeaveParticipant = usecase.LeaveParticipant{Coord: stores.Coord, Clock: clock, IDs: ids}
 	a.IdentifyParticipant = usecase.IdentifyParticipant{Coord: stores.Coord, Clock: clock, IDs: ids}
