@@ -768,8 +768,8 @@ func (s *CoordinationStore) ForkSession(ctx context.Context, cmd domain.ForkCmd,
 		at := cmd.AsOf.UTC()
 		asOf = &at
 	}
-	ses, err := scanSession(s.pool.QueryRow(ctx, `SELECT `+sessionCols+` FROM fork_session($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10::jsonb, $11::text, $12, $13::jsonb, $14::jsonb, $15::text)`,
-		cmd.From, cmd.At, cmd.NewID, mustJSON(agents), mustJSON(binds), mustJSON(states), jsonArg(cmd.Params), cmd.By, now, def, string(cmd.Kind.OrLive()), asOf, mustJSON(orNoCaps(cmd.Caps)), stateHashesArg(cmd.StateHashes), scopeArg(cmd.Content)))
+	ses, err := scanSession(s.pool.QueryRow(ctx, `SELECT `+sessionCols+` FROM fork_session($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10::jsonb, $11::text, $12, $13::jsonb, $14::jsonb, $15::text, $16::jsonb)`,
+		cmd.From, cmd.At, cmd.NewID, mustJSON(agents), mustJSON(binds), mustJSON(states), jsonArg(cmd.Params), cmd.By, now, def, string(cmd.Kind.OrLive()), asOf, mustJSON(orNoCaps(cmd.Caps)), stateHashesArg(cmd.StateHashes), scopeArg(cmd.Content), rewritesArg(cmd.Rewrites)))
 	if err != nil {
 		if near, ok := forkPoints(err); ok {
 			return domain.Session{}, domain.ErrForkPosition(cmd.From, cmd.At, near.Before, near.After)
@@ -777,6 +777,15 @@ func (s *CoordinationStore) ForkSession(ctx context.Context, cmd domain.ForkCmd,
 		return domain.Session{}, mapErr(ctx, err)
 	}
 	return ses, nil
+}
+
+// rewritesArg is a sealed fork's rewrites as fork_session reads them (p_rewrites);
+// NULL for a node that seals nothing.
+func rewritesArg(rw *domain.ForkRewrites) any {
+	if rw == nil {
+		return nil
+	}
+	return mustJSON(rw)
 }
 
 // forkPoints reads the nearest write ends out of fork_session's refusal of

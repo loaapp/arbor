@@ -12,22 +12,33 @@ import (
 // states (cmd.Content: the first origin's partition, else the app), with
 // the keyed digest of each blob the rows name; the archive as given holds
 // plaintext (a node that reads its archive files through the decorators
-// reads them opened). The ids the import renames inside a sealed value are
-// C4's.
+// reads them opened). The ids the import renames are renamed in the
+// plaintext first, as a fork's are (rewrites): the store writes the sealed
+// values it is handed in place of the archive's renamed by itself, which it
+// cannot do inside a sealed value.
 func (s *Store) ImportSession(ctx context.Context, cmd domain.ImportCmd, now time.Time) (domain.Session, error) {
 	if !s.sealed {
 		return s.CoordinationStore.ImportSession(ctx, cmd, now)
 	}
-	if !s.forkSealed {
-		return domain.Session{}, forkRefused("an import")
-	}
-	return s.importIn(ctx, cmd, now)
-}
-
-// importIn is the sealing import C4 turns on (see fork).
-func (s *Store) importIn(ctx context.Context, cmd domain.ImportCmd, now time.Time) (domain.Session, error) {
 	scope, err := scopeOf(cmd.Content, "an import")
 	if err != nil {
+		return domain.Session{}, err
+	}
+	// an archive that holds no index has the store derive each actor's own
+	// ledger from its rows, which tells a binding's delivery by the bytes it
+	// repeats of the row it delivers; sealed, the same bytes differ, so the
+	// codec derives it here, in plaintext, and the store reads it as given
+	if len(cmd.Archive.Index) == 0 {
+		cmd.Archive.Index = domain.DeriveActorIndex(cmd.Archive.Entries, cmd.Archive.Head)
+	}
+	// planned over the plaintext archive: the rows the rename changes, and
+	// nothing else of the plan is used (the store plans over what it holds)
+	n := int64(0)
+	plan, src, err := domain.PlanImportRows(cmd, now, func() int64 { n++; return n })
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if cmd.Rewrites, err = s.k.sealChanges(ctx, scope, plan.Changes(src, cmd.AgentIDs)); err != nil {
 		return domain.Session{}, err
 	}
 	if err := s.k.sealArchive(ctx, cmd.Content, scope, &cmd); err != nil {
@@ -148,34 +159,24 @@ func (k codec) openSuccessorCall(ctx context.Context, scope domain.ScopeKey, raw
 }
 
 // sealForkCmd seals what a fork command carries in plaintext: its params
-// and the states it overrides.
-func (s *Store) sealForkCmd(ctx context.Context, cmd *domain.ForkCmd) error {
-	scope, err := scopeOf(cmd.Content, "a fork")
-	if err != nil {
-		return err
-	}
+// and definition's. The states it overrides are renamed and sealed with the
+// rest of the fork (sealChanges) and replace the command's.
+func (k codec) sealForkCmd(ctx context.Context, scope domain.ScopeKey, cmd *domain.ForkCmd) error {
+	var err error
 	if len(cmd.Params) > 0 {
-		if cmd.Params, err = s.k.sealHead(ctx, scope, classParams, cmd.Params, domain.FieldHead("Definition.Params"), nil, nil); err != nil {
+		if cmd.Params, err = k.sealHead(ctx, scope, classParams, cmd.Params, domain.FieldHead("Definition.Params"), nil, nil); err != nil {
 			return err
 		}
 	}
 	if cmd.Definition != nil {
 		d := *cmd.Definition
 		if len(d.Params) > 0 {
-			if d.Params, err = s.k.sealHead(ctx, scope, classParams, d.Params, domain.FieldHead("Definition.Params"), nil, nil); err != nil {
+			if d.Params, err = k.sealHead(ctx, scope, classParams, d.Params, domain.FieldHead("Definition.Params"), nil, nil); err != nil {
 				return err
 			}
 		}
 		cmd.Definition = &d
 	}
-	if len(cmd.States) > 0 {
-		states := make(map[string]json.RawMessage, len(cmd.States))
-		for id, st := range cmd.States {
-			if states[id], _, err = s.k.sealPlain(ctx, scope, classState, st, false); err != nil {
-				return err
-			}
-		}
-		cmd.States = states
-	}
+	cmd.States = nil
 	return nil
 }

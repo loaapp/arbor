@@ -132,6 +132,12 @@ type ForkCmd struct {
 	// fork calls (LifecycleCall.AsOf). Zero: the modules copy what they
 	// hold when told.
 	AsOf time.Time
+	// Rewrites are the sealed values a sealing codec wrote in place of the
+	// origin's, which renamed the ids inside them (wave C4, ForkRewrites);
+	// non-nil makes the fork a sealed one: the store renames only the
+	// clear head of a value, keeps no rekey-on-read and takes States from
+	// Rewrites. nil on a node that seals nothing.
+	Rewrites *ForkRewrites `json:"-"`
 }
 
 // Validate checks the command's shape; the store checks it against the
@@ -430,6 +436,13 @@ type ForkPlan struct {
 	// of the fork returns), but a store shares the origin's bytes by
 	// content address and re-keys them on read with Rekey.
 	Rekey ForkRekey
+	// OwnBlob is, for a sealed fork (ForkCmd.Rewrites), the fork positions
+	// of the steps and outbox rows whose entries or payload the codec wrote
+	// anew: the plan's bytes are the fork's own blob, not the origin's
+	// shared one.
+	OwnBlob map[int64]bool
+	// originAgent maps a fork agent's id to its origin's.
+	originAgent map[string]string
 }
 
 // ForkRekey is a fork's rekey-on-read (model.md §2.12 "Fork"): a fork copies
@@ -1006,6 +1019,13 @@ func PlanFork(src ForkSource, cmd ForkCmd, now time.Time, alloc func() int64) (F
 
 	fork, _ := json.Marshal(ForkPayload{Fork: cmd.NewID, At: at})
 	plan.OriginEvent = ForkEventRow{Pos: alloc(), Kind: LedgerEventFork, Payload: fork, At: now}
+
+	// a sealed fork's values are the codec's, renamed in plaintext
+	plan.originAgent = make(map[string]string, len(ids))
+	for o, n := range ids {
+		plan.originAgent[n] = o
+	}
+	plan.applyRewrites(cmd.Rewrites)
 
 	// born in the state its actors put it in: when every actor it copies
 	// is closed as of At, nothing would ever close it, so it is closed in

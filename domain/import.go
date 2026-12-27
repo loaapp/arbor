@@ -148,6 +148,10 @@ type ImportCmd struct {
 	// document re-keyed to the new ids, which the notes of the steps then
 	// name. nil or empty changes no note.
 	StateHashes map[string]string `json:",omitempty"`
+	// Rewrites are the sealed values a sealing codec wrote in place of the
+	// archive's, which renamed the ids inside them (ForkCmd.Rewrites);
+	// nil on a node that seals nothing.
+	Rewrites *ForkRewrites `json:"-"`
 }
 
 // Validate checks the command's shape; the store checks it against its
@@ -537,8 +541,21 @@ func DeriveActorIndex(entries []LedgerEntry, head int64) []ActorIndexRow {
 // place of the forked one; there is no origin event. alloc returns the
 // next ledger position.
 func PlanImport(cmd ImportCmd, now time.Time, alloc func() int64) (ForkPlan, error) {
-	if err := cmd.Validate(); err != nil {
+	plan, _, err := PlanImportRows(cmd, now, alloc)
+	if err != nil {
 		return ForkPlan{}, err
+	}
+	plan.OriginPos, plan.OriginEvent, plan.Rekey = nil, ForkEventRow{}, ForkRekey{}
+	return plan, nil
+}
+
+// PlanImportRows is PlanImport with the archive's positions kept (the plan's
+// OriginPos, which a store has no use for) and the ForkSource the plan was
+// made over: what a sealing codec reads the changed values from
+// (ForkPlan.Changes).
+func PlanImportRows(cmd ImportCmd, now time.Time, alloc func() int64) (ForkPlan, ForkSource, error) {
+	if err := cmd.Validate(); err != nil {
+		return ForkPlan{}, ForkSource{}, err
 	}
 	// the archive's rows (memory and SQLite keep nanoseconds) are cut to the
 	// microsecond as they are made the import's
@@ -549,10 +566,11 @@ func PlanImport(cmd ImportCmd, now time.Time, alloc func() int64) (ForkPlan, err
 	}
 	src.Session.Partition, src.Session.PartitionMode = "", ""
 	fc := ForkCmd{From: src.Session.ID, At: cmd.Archive.Head, NewID: cmd.NewID, AgentIDs: cmd.AgentIDs, BindingIDs: cmd.BindingIDs,
-		Params: cmd.Params, Definition: cmd.Definition, Kind: cmd.Kind, Caps: cmd.Caps, By: cmd.By, StateHashes: cmd.StateHashes}
+		Params: cmd.Params, Definition: cmd.Definition, Kind: cmd.Kind, Caps: cmd.Caps, By: cmd.By, StateHashes: cmd.StateHashes,
+		Rewrites: cmd.Rewrites}
 	plan, err := PlanFork(src, fc, now, alloc)
 	if err != nil {
-		return ForkPlan{}, err
+		return ForkPlan{}, ForkSource{}, err
 	}
 	digest := cmd.Archive.Session.Build
 	payload, _ := json.Marshal(ImportedPayload{Digest: digest, Head: cmd.Archive.Head})
@@ -570,8 +588,7 @@ func PlanImport(cmd ImportCmd, now time.Time, alloc func() int64) (ForkPlan, err
 			plan.Session.Labels[k] = v
 		}
 	}
-	plan.OriginPos, plan.OriginEvent, plan.Rekey = nil, ForkEventRow{}, ForkRekey{}
-	return plan, nil
+	return plan, src, nil
 }
 
 // ImportRenames is how an import renamed the actors it wrote (archived id

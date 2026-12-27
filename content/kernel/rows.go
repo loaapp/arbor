@@ -232,7 +232,12 @@ func (k codec) sealCommit(ctx context.Context, c domain.StepCommit) (domain.Step
 func (k codec) sealSend(ctx context.Context, owner domain.ContentOwner, scope domain.ScopeKey, s domain.Send) (domain.Send, error) {
 	var err error
 	if len(s.Body) > 0 {
-		if s.To.IsOutside() || s.To == domain.ToNoOne {
+		if s.To == domain.ToNoOne {
+			// a published fact: the store writes it as a ledger event, by the
+			// event's rule (a park or an unpark is control, which a fork reads
+			// to decide whether the copy is parked)
+			s.Body, s.Digest, err = k.sealPayload(ctx, scope, domain.RecordEvent, s.Type, s.Body)
+		} else if s.To.IsOutside() {
 			s.Body, s.Digest, err = k.sealPayload(ctx, scope, domain.RecordOutbox, s.Type, s.Body)
 		} else {
 			if s.Type == string(domain.KindTerminate) {

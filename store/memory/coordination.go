@@ -1245,6 +1245,10 @@ func (s *CoordinationStore) ForkSession(ctx context.Context, cmd domain.ForkCmd,
 		sc := cloneSteps([]domain.TurnStep{st})[0]
 		origin := plan.OriginPos[st.Pos]
 		sc.Entries, sc.EntriesDigest = stored[origin], storedRef[origin] // shared, not copied
+		if plan.OwnBlob[st.Pos] {
+			// a sealed fork's own bytes: the codec renamed the ids inside them
+			sc.Entries, sc.EntriesDigest = s.blobRef(st.EntriesDigest, st.Entries)
+		}
 		s.addStep(key, sc)
 	}
 	s.markOpenTurns(plan.Agents)
@@ -1252,6 +1256,9 @@ func (s *CoordinationStore) ForkSession(ctx context.Context, cmd domain.ForkCmd,
 		ec := e
 		origin := plan.OriginPos[e.Pos]
 		ec.Payload, ec.PayloadDigest = stored[origin], storedRef[origin]
+		if plan.OwnBlob[e.Pos] {
+			ec.Payload, ec.PayloadDigest = s.blobRef(e.PayloadDigest, e.Payload)
+		}
 		s.addOutbox(&ec)
 	}
 	if plan.Rekey.IDs != nil {

@@ -302,9 +302,19 @@ content/kernel/       the content codec over the kernel's store (docs/2026-12-26
                       Send.Digest, OutboxEvent.PayloadDigest, TurnStep.EntriesDigest: write-side hints a read zeroes), so dedupe,
                       fork sharing and the garbage rule match on the digest; SQL-made blobs stay plain SHA-256. A row's scope is
                       read back from the row (content_scope on message, agent, turn_step, ledger_event, outbox_event and
-                      lifecycle_call, written by the store from the session row, never from the caller). Known gap, wave C4: a
-                      fork or an import renames the ids it copies by a rewrite inside the values, which a sealed value hides, so
-                      the sealed contract run skips those scenarios (content/kernel/kernel_test.go, sealedSkips). What a write
+                      lifecycle_call, written by the store from the session row, never from the caller). A fork or an import of sealed content
+                      (wave C4, fork.go, import.go): the ids a fork or an import renames live inside sealed values, which the
+                      store cannot read, so the codec renames them in Go, in plaintext: it reads the origin through its own
+                      opened reads, plans the fork exactly as the store does (domain.PlanFork, one rule), takes the values the
+                      plan changed from the origin's (ForkPlan.Changes), seals each anew under the origin's scope with its
+                      keyed digest and hands them down with the command (ForkCmd.Rewrites, ImportCmd.Rewrites:
+                      domain.ForkRewrites by the origin's actor id, message seq or position; a state or a projection's sealed
+                      text, a step's entries, notes and digest, an outbox row's stored form). A store given rewrites renames the
+                      clear heads as it does a clear row's, writes the sealed values it is handed in place of the origin's
+                      (memory and SQLite: plan.OwnBlob; Postgres: fork_session's p_rewrites with _with_enc and _merge_rewrite)
+                      and keeps no rekey-on-read for that fork (fork_ids NULL, fork_end 0); a plain node keeps the read-time
+                      rename and passes none. A value the rename leaves alone is shared with the origin as a clear fork's is.
+                      Fork is O(session) in crypto and sealed forks of sealed forks rename once. What a write
                       carries (domain/contentscope.go, D4): StepCommit, TurnStep and every other content write (Message,
                       LedgerEvent, Participant, RootInstance, ForkCmd, ImportCmd) state the session's id and the content scope
                       {app, partition} (domain.ContentOwner, from domain.ContentOwnerOf of the session row the runtime or use
@@ -329,7 +339,7 @@ content/artifact/     the content codec over the blob store (docs/2026-12-26-des
                       domain.ContentScope of its row (read at each call, never cached), artifacts~<app>~p~<partition> on the
                       partition, artifacts~<app>~app, quality~<app>~prefixes and coding~<app>~outputs on the app, and
                       catalog~<app>~packages (code) on none: stored as it is (TestEveryModuleHomeHasAPlacement pins the
-                      module functions to the parser). Copy inside one scope is the store's own copy (the sealed bytes, no
+                      module functions to the parser). ArtifactSealer.PutIn and CopyIn put into a session home whose row is not written yet under the scope the caller states (the fork's and the import's own blobs are written before their rows, C4; the row, when it exists, decides, and a scope that is not its own is conflict.content_scope). Copy inside one scope is the store's own copy (the sealed bytes, no
                       bytes through the node); across scopes it reads, opens, seals under the destination's scope and writes;
                       sealed to clear or the reverse is refused (conflict.content_scope). An upload may be sealed under its
                       uploader's participant scope (PutUnder, which usecase.Blobs.Put calls when the app's uploads.seal_under,

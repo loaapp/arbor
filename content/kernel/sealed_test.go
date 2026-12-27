@@ -289,21 +289,159 @@ func TestWhatAProcedureWritesInClearIsStillRead(t *testing.T) {
 	}
 }
 
-// Until C4 renames the ids inside sealed values, a sealing node refuses a
-// fork and an import rather than make a copy that is wrong.
-func TestASealingNodeRefusesAForkAndAnImportUntilC4(t *testing.T) {
-	r := newRig(t)
+// commitNaming is commit with the root's own id inside every sealed value a
+// fork renames: the state, the recorded entries, the notes, a send, an event.
+func (r *rig) commitNaming(t *testing.T) {
+	t.Helper()
 	ctx := context.Background()
-	_, err := r.store.ForkSession(ctx, domain.ForkCmd{From: r.ses.ID, NewID: "care.s2"}, t0)
-	require.Error(t, err)
-	assert.True(t, domain.HasCode(err, domain.CodeContentFork), "%v", err)
-	assert.False(t, domain.IsRetryable(err))
-	_, err = r.store.ImportSession(ctx, domain.ImportCmd{Content: owner}, t0)
-	require.Error(t, err)
-	assert.True(t, domain.HasCode(err, domain.CodeContentFork), "%v", err)
+	c, ok, err := r.store.ClaimAgent(ctx, r.root.ID, "node-a", time.Minute, t0)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, r.store.CommitStep(ctx, domain.StepCommit{
+		SessionID: r.ses.ID, Content: owner, AgentID: r.root.ID, Epoch: c.Agent.Epoch, Step: 1, Node: "node-a",
+		Out: domain.Step{Recorded: json.RawMessage(`[{"type":"message","text":"PLANT-record care.root"}]`),
+			Notes:      []domain.Note{{Type: "loop.note", Body: json.RawMessage(`{"why":"PLANT-note care.root"}`)}},
+			State:      json.RawMessage(`{"secret":"PLANT-state","owner":"care.root"}`),
+			Projection: json.RawMessage(`{"status":{"text":"working"},"summary":"PLANT-summary care.root","held":[{"call_id":"c1","tool":"ask"}]}`),
+			Status:     domain.AgentRunning, Consumed: seqsOf(c.Due),
+			Send: []domain.Send{{To: domain.ToOutside, Type: "reply", Body: json.RawMessage(`{"text":"PLANT-send care.root"}`)}}}}, t0))
+	require.NoError(t, r.store.ReleaseLease(ctx, r.root.ID, c.Agent.Epoch))
+	require.NoError(t, r.store.AppendEvents(ctx, r.ses.ID, []domain.LedgerEvent{{AgentID: r.root.ID,
+		Kind: "guardrail_warn", Payload: json.RawMessage(`{"agent_id":"care.root","text":"PLANT-event care.root"}`), Content: owner}}, t0))
+}
 
-	// the plain wrap forks as it always did
-	plain := kernel.Wrap(memory.NewCoordinationStore())
-	_, err = plain.ForkSession(ctx, domain.ForkCmd{From: "nope", NewID: "x"}, t0)
-	assert.False(t, domain.HasCode(err, domain.CodeContentFork), "%v", err)
+// head is the session's last write end.
+func (r *rig) head(t *testing.T) int64 {
+	t.Helper()
+	rows, err := r.store.LedgerSince(context.Background(), r.ses.ID, 0, 0)
+	require.NoError(t, err)
+	var at int64
+	for _, e := range rows {
+		if e.ForkPoint {
+			at = e.Pos
+		}
+	}
+	require.NotZero(t, at)
+	return at
+}
+
+// A sealing node forks: every sealed value of the fork names the fork's
+// actors (the rename of ids is the codec's, in plaintext), the origin's rows
+// are as they were, and the store beneath holds none of the planted text.
+func TestAForkOfSealedContentNamesTheForksIds(t *testing.T) {
+	r := newRig(t)
+	r.commitNaming(t)
+	ctx := context.Background()
+	at := r.head(t)
+	fork, err := r.store.ForkSession(ctx, domain.ForkCmd{Content: owner, From: r.ses.ID, At: at, NewID: "care.f1",
+		AgentIDs: map[string]string{r.root.ID: "care.f1root"}, By: "op"}, t0)
+	require.NoError(t, err)
+	assert.Equal(t, "care.f1", fork.ID)
+
+	a, err := r.store.GetAgent(ctx, "care.f1root")
+	require.NoError(t, err)
+	assert.Contains(t, string(a.State), `"owner":"care.f1root"`)
+	assert.NotContains(t, string(a.State), "care.root")
+	assert.Contains(t, string(a.Projection), "PLANT-summary care.f1root")
+	steps, err := r.store.LoadSteps(ctx, "care.f1root", 1)
+	require.NoError(t, err)
+	require.Len(t, steps, 1)
+	assert.Contains(t, string(steps[0].Entries), "PLANT-record care.f1root")
+	assert.NotContains(t, string(steps[0].Entries), "care.root")
+	assert.Contains(t, string(steps[0].Notes[0].Body), "PLANT-note care.f1root")
+	assert.Contains(t, string(steps[0].Projection), "PLANT-summary care.f1root")
+	rows, err := r.store.LedgerSince(ctx, "care.f1", 0, 0)
+	require.NoError(t, err)
+	var saw []string
+	for _, e := range rows {
+		if len(e.Payload) > 0 {
+			saw = append(saw, e.Entry+":"+string(e.Payload))
+		}
+	}
+	all := strings.Join(saw, "\n")
+	assert.Contains(t, all, "PLANT-send care.f1root")
+	assert.Contains(t, all, "PLANT-event care.f1root")
+	assert.NotContains(t, all, "care.root")
+
+	// the origin is as it was
+	o, err := r.store.GetAgent(ctx, r.root.ID)
+	require.NoError(t, err)
+	assert.Contains(t, string(o.State), `"owner":"care.root"`)
+	osteps, err := r.store.LoadSteps(ctx, r.root.ID, 1)
+	require.NoError(t, err)
+	assert.Contains(t, string(osteps[0].Entries), "PLANT-record care.root")
+
+	// and nothing of it is in clear in the store beneath
+	var raw strings.Builder
+	for _, sid := range []string{r.ses.ID, "care.f1"} {
+		for _, v := range []any{
+			must(r.inner.LedgerSince(ctx, sid, 0, 0)), must(r.inner.ListAgents(ctx, sid)),
+			must(r.inner.SessionSnapshot(ctx, domain.SnapshotQuery{SessionIDs: []string{sid}, Ledger: true, Steps: true}))} {
+			j, err := json.Marshal(v)
+			require.NoError(t, err)
+			raw.Write(j)
+		}
+	}
+	for _, p := range planted {
+		assert.NotContains(t, raw.String(), p, "the store holds %s in clear", p)
+	}
+}
+
+// A fork of a fork renames once: the second fork's values hold the second
+// fork's ids and no other.
+func TestAForkOfASealedForkRenamesOnce(t *testing.T) {
+	r := newRig(t)
+	r.commitNaming(t)
+	ctx := context.Background()
+	f1, err := r.store.ForkSession(ctx, domain.ForkCmd{Content: owner, From: r.ses.ID, At: r.head(t), NewID: "care.f1",
+		AgentIDs: map[string]string{r.root.ID: "care.f1root"}, By: "op"}, t0)
+	require.NoError(t, err)
+	rows, err := r.store.LedgerSince(ctx, f1.ID, 0, 0)
+	require.NoError(t, err)
+	var at int64
+	for _, e := range rows {
+		if e.ForkPoint {
+			at = e.Pos
+		}
+	}
+	_, err = r.store.ForkSession(ctx, domain.ForkCmd{Content: owner, From: f1.ID, At: at, NewID: "care.f2",
+		AgentIDs: map[string]string{"care.f1root": "care.f2root"}, By: "op"}, t0)
+	require.NoError(t, err)
+	steps, err := r.store.LoadSteps(ctx, "care.f2root", 1)
+	require.NoError(t, err)
+	require.Len(t, steps, 1)
+	assert.Contains(t, string(steps[0].Entries), "PLANT-record care.f2root")
+	assert.NotContains(t, string(steps[0].Entries), "care.f1root")
+	assert.NotContains(t, string(steps[0].Entries), "care.root")
+}
+
+// A fork that states another scope than its origin's is refused before any
+// value is read under a key it does not hold.
+func TestAForkStatingAnotherScopeIsRefused(t *testing.T) {
+	r := newRig(t)
+	r.commitNaming(t)
+	_, err := r.store.ForkSession(context.Background(), domain.ForkCmd{Content: domain.ContentOwner{App: "care", Partition: "other"}, From: r.ses.ID, At: r.head(t),
+		NewID: "care.f1", AgentIDs: map[string]string{r.root.ID: "care.f1root"}, By: "op"}, t0)
+	require.Error(t, err)
+	assert.True(t, domain.HasCode(err, domain.CodeContentScopeMismatch), "%v", err)
+}
+
+// A fork at a position that ends no write is refused with the nearest ends,
+// as the store beneath refuses it.
+func TestASealedForkAtNoWriteEndIsRefusedWithTheNearestEnds(t *testing.T) {
+	r := newRig(t)
+	r.commitNaming(t)
+	_, err := r.store.ForkSession(context.Background(), domain.ForkCmd{Content: owner, From: r.ses.ID, At: 2,
+		NewID: "care.f1", AgentIDs: map[string]string{r.root.ID: "care.f1root"}, By: "op"}, t0)
+	require.Error(t, err)
+	before, after := domain.ForkPointsOf(err)
+	assert.Less(t, before, int64(2))
+	assert.Greater(t, after, int64(2))
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

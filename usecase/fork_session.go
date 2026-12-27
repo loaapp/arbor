@@ -286,10 +286,10 @@ func (u ForkSession) Do(ctx context.Context, c domain.Caller, cmd ForkSessionCmd
 	// the fork owns the bytes its copied steps name: written into its home
 	// before its rows, so a failure leaves no fork (the home is removed, and
 	// no row was written); see ownForkBlobs
+	fc.Content = domain.ContentOwnerOf(origin)
 	if err := u.ownForkBlobs(ctx, origin.ID, fc, scan, rekeyed); err != nil {
 		return ForkSessionResult{}, err
 	}
-	fc.Content = domain.ContentOwnerOf(origin)
 	disarm := armKernel(u.Faults, fc.NewID, cmd.Intercepts)
 	ses, err := u.Coord.ForkSession(ctx, fc, u.Clock.Now())
 	if err != nil {
@@ -453,7 +453,7 @@ func (u ForkSession) ownForkBlobs(ctx context.Context, originID string, fc domai
 	if len(scan.Refs) > max {
 		return domain.New("limit.fork_blobs", fmt.Sprintf("this fork would copy %d blobs (its steps name them) and a fork copies at most %d: fork earlier in the session, or import a prefix", len(scan.Refs), max))
 	}
-	if _, err := WriteForkBlobs(ctx, u.States.Artifacts, originID, fc.NewID, scan.Refs, rekeyed, u.Clock); err != nil {
+	if _, err := WriteForkBlobsIn(ctx, u.States.Artifacts, blobScopeOf(u.States.Artifacts, fc.Content.Scope()), originID, fc.NewID, scan.Refs, rekeyed, u.Clock); err != nil {
 		u.dropForkBlobs(ctx, fc.NewID)
 		return err
 	}

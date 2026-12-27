@@ -30,6 +30,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/loaapp/arbor/domain"
@@ -300,6 +301,38 @@ func (s *Store) PutUnder(ctx context.Context, scope domain.ScopeKey, home, mime 
 	return s.put(ctx, scope, homeScope, home, mime, data, createdBy, now)
 }
 
+// stated is the scope of a session home whose row may not be written yet,
+// the caller's word for it: the row decides where there is one, and a scope
+// that is not the row's is refused. A home that is no session's has its own
+// placement and takes no stated scope.
+func (s *Store) stated(ctx context.Context, home string, scope domain.ScopeKey) (domain.ScopeKey, error) {
+	got, sealed, err := s.scopes.ScopeOf(ctx, home)
+	switch {
+	case err == nil && sealed && got != scope:
+		return "", sealedHere(home, scope)
+	case err == nil && !sealed:
+		return "", domain.New(domain.CodeContentScope, "the home "+home+" is not sealed: it takes no stated scope")
+	case err == nil:
+		return got, nil
+	case domain.HasCode(err, "not_found.session") && !strings.Contains(home, "~") && scope.Valid():
+		return scope, nil
+	}
+	return "", err
+}
+
+// PutIn is Put into a session home whose row is not written yet, sealed
+// under the scope the caller states for it (domain.ArtifactSealer).
+func (s *Store) PutIn(ctx context.Context, scope domain.ScopeKey, home, mime string, data []byte, createdBy string, now time.Time) (domain.Artifact, error) {
+	if err := domain.ValidateArtifactPut(home, mime, data); err != nil {
+		return domain.Artifact{}, err
+	}
+	homeScope, err := s.stated(ctx, home, scope)
+	if err != nil {
+		return domain.Artifact{}, err
+	}
+	return s.put(ctx, homeScope, homeScope, home, mime, data, createdBy, now)
+}
+
 func (s *Store) put(ctx context.Context, scope, homeScope domain.ScopeKey, home, mime string, data []byte, createdBy string, now time.Time) (domain.Artifact, error) {
 	ref := domain.ArtifactRef(data)
 	switch rec, err := s.inner.Stat(ctx, home, ref); {
@@ -391,14 +424,31 @@ func (s *Store) Copy(ctx context.Context, from, to, ref string) error {
 	if err := domain.ValidateArtifactCopy(from, to); err != nil {
 		return err
 	}
+	ts, tSealed, err := s.scopes.ScopeOf(ctx, to)
+	if err != nil {
+		return err
+	}
+	return s.copy(ctx, from, to, ref, ts, tSealed)
+}
+
+// CopyIn is Copy into a session home whose row is not written yet
+// (domain.ArtifactSealer).
+func (s *Store) CopyIn(ctx context.Context, scope domain.ScopeKey, from, to, ref string) error {
+	if err := domain.ValidateArtifactCopy(from, to); err != nil {
+		return err
+	}
+	ts, err := s.stated(ctx, to, scope)
+	if err != nil {
+		return err
+	}
+	return s.copy(ctx, from, to, ref, ts, true)
+}
+
+func (s *Store) copy(ctx context.Context, from, to, ref string, ts domain.ScopeKey, tSealed bool) error {
 	if err := ctx.Err(); err != nil {
 		return domain.Unavailable("artifact copy canceled", err)
 	}
 	fs, fSealed, err := s.scopes.ScopeOf(ctx, from)
-	if err != nil {
-		return err
-	}
-	ts, tSealed, err := s.scopes.ScopeOf(ctx, to)
 	if err != nil {
 		return err
 	}

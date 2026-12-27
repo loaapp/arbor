@@ -4422,6 +4422,37 @@ CREATE OR REPLACE VIEW v_bindings AS
 -- fork and replay (model.md §20; development and evaluation only)
 -- ---------------------------------------------------------------------------
 
+-- _with_enc is a stored value with its sealed whole replaced by p_enc (domain.WithEnc):
+-- the "$enc" member of an object, whose clear head stays as it is, or the JSON string a
+-- value sealed whole is; NULL p_enc, or a value that is neither, leaves it as it is. A sealed
+-- fork's rewrites are such texts: a procedure renames the ids in a clear head and never
+-- inside a sealed value, which the codec over the store has renamed in Go.
+CREATE OR REPLACE FUNCTION _with_enc(p jsonb, p_enc text)
+RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN p_enc IS NULL THEN p
+                WHEN jsonb_typeof(p) = 'object' THEN jsonb_set(p, ARRAY['$enc'], to_jsonb(p_enc))
+                WHEN jsonb_typeof(p) = 'string' THEN to_jsonb(p_enc)
+                ELSE p END;
+$$;
+
+-- _with_enc of an opaque text (an actor's state, which is a sealed value whole, a JSON string):
+-- the sealed text itself.
+CREATE OR REPLACE FUNCTION _with_enc(p text, p_enc text)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN p_enc IS NULL THEN p ELSE to_jsonb(p_enc)::text END;
+$$;
+
+-- _merge_rewrite is a stored message or event payload with a sealed fork's rewrite of it
+-- applied (domain.MergeRewrite): a JSON object is the whole stored form, a JSON string a
+-- sealed text that goes where the sealed whole was; no rewrite leaves it as it is.
+CREATE OR REPLACE FUNCTION _merge_rewrite(p jsonb, p_rw jsonb)
+RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN p_rw IS NULL THEN p
+                WHEN jsonb_typeof(p_rw) = 'object' THEN p_rw
+                WHEN jsonb_typeof(p_rw) = 'string' THEN _with_enc(p, p_rw #>> '{}')
+                ELSE p END;
+$$;
+
 -- fork_session copies session p_from's ledger up to p_at (inclusive) into a
 -- new session p_new, as domain.PlanFork (read its comment for the rule).
 -- p_at must end a write of the origin (write_end), else req.invalid.params
@@ -4440,11 +4471,17 @@ CREATE OR REPLACE VIEW v_bindings AS
 -- p_state_hashes maps a state document's hash to the hash of the document
 -- re-keyed to the fork's ids (domain.ForkCmd.StateHashes): the arbor.state
 -- notes of the copied steps are renamed by it.
+-- p_rewrites (domain.ForkRewrites; NULL on a node that seals nothing) is a sealed fork's:
+-- the sealed values the codec wrote anew with the ids renamed inside them, by what names
+-- the origin's row (an actor by id, a message by seq, a step, an outbox row and an event
+-- by position). Each goes where the origin's value would, and a value with none is copied
+-- as it is, its clear head renamed as a clear row's is: the procedure renames nothing inside
+-- a sealed value, and a sealed fork keeps no rekey-on-read (fork_ids, fork_end).
 -- Nothing is delivered: a copied delivery names the fork's binding and entry.
 CREATE OR REPLACE FUNCTION fork_session(p_from text, p_at bigint, p_new text, p_agents jsonb, p_bindings jsonb,
                                         p_states jsonb, p_params jsonb, p_by text, p_now timestamptz,
                                         p_definition jsonb, p_kind text, p_as_of timestamptz, p_caps jsonb,
-                                        p_state_hashes jsonb, p_scope text DEFAULT NULL)
+                                        p_state_hashes jsonb, p_scope text DEFAULT NULL, p_rewrites jsonb DEFAULT NULL)
 RETURNS SETOF session LANGUAGE plpgsql
 SET enable_seqscan = off
 AS $$
@@ -4569,8 +4606,9 @@ BEGIN
     -- shared, read re-keyed (domain.ForkRekey): with the fork's ids and, when
     -- the origin is a fork, its own map's keys mapped through them
     -- (domain.ComposeForkIDs), through the last fork position
-    v_rekey := v_ids || coalesce((SELECT jsonb_object_agg(x.k, coalesce(v_ids ->> x.v, x.v))
-                                    FROM jsonb_each_text(v_origin.fork_ids) x(k, v)), '{}'::jsonb);
+    v_rekey := CASE WHEN p_rewrites IS NOT NULL THEN '{}'::jsonb
+                    ELSE v_ids || coalesce((SELECT jsonb_object_agg(x.k, coalesce(v_ids ->> x.v, x.v))
+                                              FROM jsonb_each_text(v_origin.fork_ids) x(k, v)), '{}'::jsonb) END;
     v_through := coalesce((SELECT max(f.new_pos) FROM _fork_pos f), v_forked);
 
     -- the session: its sums are the copied steps' (the meter carries the
@@ -4657,7 +4695,8 @@ BEGIN
                 (SELECT string_agg(coalesce(v_ids ->> seg, seg), '/' ORDER BY ord)
                    FROM unnest(string_to_array(v_a.path, '/')) WITH ORDINALITY u(seg, ord)),
                 v_a.definition_urn, _fork_rekey_json(v_a.modules, v_ids), v_status,
-                _fork_rekey(CASE WHEN p_states ? v_a.id THEN p_states ->> v_a.id ELSE v_a.state END, v_ids), v_epoch,
+                _with_enc(_fork_rekey(CASE WHEN p_states ? v_a.id THEN p_states ->> v_a.id ELSE v_a.state END, v_ids),
+                          p_rewrites #>> ARRAY['agents', v_a.id, 'state']), v_epoch,
                 NULL, NULL, p_now, v_turns, 0,
                 p_now + (v_a.max_lifetime_at - v_a.created_at), v_a.created_at,
                 CASE WHEN v_status = 'closed' THEN v_a.closed_at ELSE NULL END, v_spent, v_subtree, v_a.idle_secs,
@@ -4667,9 +4706,10 @@ BEGIN
                 v_a.caps,
                 v_a.name, v_a.state_release, v_a.instance_key,
                 -- the projection as of p_at: its newest step's, else the one it was created with
-                _fork_rekey_json(coalesce((SELECT t.projection FROM turn_step t WHERE t.agent_id = v_a.id AND t.pos <= p_at
+                _with_enc(_fork_rekey_json(coalesce((SELECT t.projection FROM turn_step t WHERE t.agent_id = v_a.id AND t.pos <= p_at
                                               AND t.projection IS NOT NULL ORDER BY t.pos DESC LIMIT 1), v_a.initial_projection), v_ids),
-                _fork_rekey_json(v_a.initial_projection, v_ids),
+                          p_rewrites #>> ARRAY['agents', v_a.id, 'projection']),
+                _with_enc(_fork_rekey_json(v_a.initial_projection, v_ids), p_rewrites #>> ARRAY['agents', v_a.id, 'initial_projection']),
                 -- its close, at the fork's position for it
                 CASE WHEN v_status = 'closed' THEN (SELECT f.new_pos FROM _fork_pos f WHERE f.old_pos = v_a.closed_pos) ELSE 0 END,
                 v_fepoch, v_a.principal_kind, v_a.principal_participant,
@@ -4689,7 +4729,7 @@ BEGIN
                      || CASE WHEN v_bids ? (m.via ->> 'binding') THEN '' ELSE ':' || fp.new_pos END END,
            p_new, v_ids ->> m.to_agent,
            CASE WHEN m.from_agent IS NOT NULL AND v_ids ? m.from_agent THEN v_ids ->> m.from_agent ELSE m.from_agent END,
-           m.kind, _fork_rekey_json(m.payload, v_ids), m.deliver_at, m.trace_context, m.created_at,
+           m.kind, _merge_rewrite(_fork_rekey_json(m.payload, v_ids), p_rewrites -> 'messages' -> m.seq::text), m.deliver_at, m.trace_context, m.created_at,
            CASE WHEN c.consumed OR c.drained THEN m.processed_at END,
            CASE WHEN c.consumed OR c.drained THEN m.processed_epoch ELSE 0 END,
            CASE WHEN c.consumed THEN pp.new_pos ELSE 0 END,
@@ -4710,7 +4750,12 @@ BEGIN
     -- steps, outbox (history: marked pumped), events; a step's entries and
     -- an outbox row's payload are the origin's blob, by reference
     INSERT INTO turn_step (agent_id, session_id, epoch, step, entries_ref, processed, final, committed_at, meter, pos, notes, session_step, projection)
-    SELECT v_ids ->> t.agent_id, p_new, t.epoch, t.step, t.entries_ref,
+    SELECT v_ids ->> t.agent_id, p_new, t.epoch, t.step,
+           -- a sealed fork's entries the codec wrote anew are the fork's own blob
+           CASE WHEN p_rewrites #>> ARRAY['steps', t.pos::text, 'entries'] IS NOT NULL
+                THEN _blob_put(p_rewrites #>> ARRAY['steps', t.pos::text, 'entries_digest'],
+                               to_jsonb(p_rewrites #>> ARRAY['steps', t.pos::text, 'entries'])::text)
+                ELSE t.entries_ref END,
            coalesce((SELECT array_agg(f.new_pos ORDER BY u.ord)
                        FROM unnest(t.processed) WITH ORDINALITY u(seq, ord) JOIN _fork_pos f ON f.old_pos = u.seq), '{}'),
            t.final, t.committed_at, t.meter, sp.new_pos,
@@ -4718,9 +4763,10 @@ BEGIN
            -- their actor's; the bound note's bindings; the activity note's children
            -- that owe a report and held and pending calls) are re-keyed as the
            -- entries are (domain.RekeyNotes), the other notes as they are
-           coalesce((SELECT jsonb_agg(_fork_rekey_state_note(_fork_rekey_note(x.n, v_ids, v_idpat, v_bids, v_bpat), p_state_hashes) ORDER BY x.ord)
+           coalesce(p_rewrites #> ARRAY['steps', t.pos::text, 'notes'],
+                    (SELECT jsonb_agg(_fork_rekey_state_note(_fork_rekey_note(x.n, v_ids, v_idpat, v_bids, v_bpat), p_state_hashes) ORDER BY x.ord)
                        FROM jsonb_array_elements(t.notes) WITH ORDINALITY x(n, ord)), t.notes),
-           t.session_step, _fork_rekey_json(t.projection, v_ids)
+           t.session_step, _with_enc(_fork_rekey_json(t.projection, v_ids), p_rewrites #>> ARRAY['steps', t.pos::text, 'projection'])
       FROM turn_step t
       JOIN _fork_pos sp ON sp.old_pos = t.pos
      -- the origin's session named, so the copy seeks turn_step_session_pos_idx
@@ -4733,7 +4779,11 @@ BEGIN
     -- the order of the new positions; and the actors' last row with an
     -- audience (out_pos) by a seek of each new actor's last row
     INSERT INTO outbox_event (agent_id, session_id, epoch, idx, pos, kind, payload_ref, trace_context, created_at, pumped_at, for_whom, uncarried, speaker, prev_pos)
-    SELECT v_ids ->> o.agent_id, p_new, o.epoch, 0, fp.new_pos, o.kind, o.payload_ref, o.trace_context, o.created_at, p_now, o.for_whom, o.uncarried, o.speaker,
+    SELECT v_ids ->> o.agent_id, p_new, o.epoch, 0, fp.new_pos, o.kind,
+           CASE WHEN p_rewrites #> ARRAY['outbox', o.pos::text, 'payload'] IS NOT NULL
+                THEN _blob_put(p_rewrites #>> ARRAY['outbox', o.pos::text, 'digest'], (p_rewrites #> ARRAY['outbox', o.pos::text, 'payload'])::text)
+                ELSE o.payload_ref END,
+           o.trace_context, o.created_at, p_now, o.for_whom, o.uncarried, o.speaker,
            coalesce(max(CASE WHEN o.for_whom <> '@none' THEN fp.new_pos END)
                         OVER (PARTITION BY o.agent_id ORDER BY fp.new_pos ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)
       FROM outbox_event o JOIN _fork_pos fp ON fp.old_pos = o.pos
@@ -4759,7 +4809,7 @@ BEGIN
     VALUES (v_forked, p_new, '', 0, 'forked', jsonb_build_object('from', p_from, 'at', p_at), p_now);
     INSERT INTO ledger_event (pos, session_id, agent_id, epoch, kind, payload, created_at)
     SELECT fp.new_pos, p_new, CASE WHEN v_ids ? e.agent_id THEN v_ids ->> e.agent_id ELSE e.agent_id END,
-           e.epoch, e.kind, _fork_rekey_json(e.payload, v_ids), e.created_at
+           e.epoch, e.kind, _merge_rewrite(_fork_rekey_json(e.payload, v_ids), p_rewrites -> 'events' -> e.pos::text), e.created_at
       FROM ledger_event e JOIN _fork_pos fp ON fp.old_pos = e.pos
      WHERE e.session_id = p_from AND e.pos <= p_at;
 

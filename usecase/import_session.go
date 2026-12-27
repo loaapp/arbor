@@ -290,11 +290,13 @@ func (u ImportSession) Do(ctx context.Context, cmd ImportSessionCmd) (ImportSess
 			renames[old] = n
 		}
 	}
-	if ic.StateHashes, err = u.restoreStates(ctx, arc, ic.NewID, renames); err != nil {
+	ic.Content = domain.ImportContentOwner(ic) // the scope the imported content is sealed under: the origin's (a session's content never changes scope)
+	// the documents are put before the session row exists (a failure leaves no
+	// session), so a store that seals is told the scope the row will carry
+	if ic.StateHashes, err = u.restoreStates(ctx, arc, blobScopeOf(u.Artifacts, ic.Content.Scope()), ic.NewID, renames); err != nil {
 		return ImportSessionResult{}, err
 	}
 	disarm := armKernel(u.Faults, ic.NewID, cmd.Intercepts)
-	ic.Content = domain.ImportContentOwner(ic) // the scope the imported content is sealed under: the origin's (a session's content never changes scope)
 	ses, err := u.Coord.ImportSession(ctx, ic, u.Clock.Now())
 	if err != nil {
 		disarm()
@@ -324,7 +326,7 @@ func (u ImportSession) Do(ctx context.Context, cmd ImportSessionCmd) (ImportSess
 // the renaming changes (ids, the rename of the actors it names) is put
 // re-keyed, under its own hash, and the result maps the archive's hash to
 // it (ImportCmd.StateHashes); the origin's is never put.
-func (u ImportSession) restoreStates(ctx context.Context, arc domain.Archive, sessionID string, ids map[string]string) (map[string]string, error) {
+func (u ImportSession) restoreStates(ctx context.Context, arc domain.Archive, scope domain.ScopeKey, sessionID string, ids map[string]string) (map[string]string, error) {
 	if u.Artifacts == nil || len(arc.States) == 0 {
 		return nil, nil
 	}
@@ -355,7 +357,7 @@ func (u ImportSession) restoreStates(ctx context.Context, arc domain.Archive, se
 			hashes[d.SHA256] = domain.StateHash(re)
 			doc = re
 		}
-		if _, err := u.Artifacts.Put(ctx, sessionID, domain.StateMIME, domain.StateDocument(doc), domain.StateDocCreatedBy, u.Clock.Now()); err != nil {
+		if _, err := putHome(ctx, u.Artifacts, scope, sessionID, domain.StateMIME, domain.StateDocument(doc), domain.StateDocCreatedBy, u.Clock.Now()); err != nil {
 			return nil, err
 		}
 	}
