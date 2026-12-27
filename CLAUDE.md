@@ -284,19 +284,39 @@ content/cipher/       the built-in content cipher (docs/2026-12-26-design-conten
                       domain.ParseSealed), the keyed HMAC-SHA-256 digest under the scope's digest subkey, STREAM-style chunked
                       AEAD for blobs (1 MiB segments). Imports domain only; key derivation is domain.DeriveKey alone
                       (TestContentCryptoStaysApart). Its suite is domain/ciphertest (Fake, an in-memory KMS-like KeySource);
-                      arbor.WithContentKeySource / WithContentCipher plug another (nothing seals until C3)
-content/kernel/       the content codec over the kernel's store (docs/2026-12-26-design-content-encryption.md §9, wave C2): a
-                      stateless decorator in the shape of store/routed, the identity until C3 (it seals nothing; the contract
-                      suite runs through it on memory and SQLite). The root wraps the store it opens in it (app.go), beneath the
-                      chaos decorator. Imports domain only. What a write carries (domain/contentscope.go, D4): StepCommit,
-                      TurnStep and every other content write (Message, LedgerEvent, Participant, RootInstance, ForkCmd,
-                      ImportCmd) state the session's id and the content scope {app, partition} (domain.ContentOwner, from
-                      domain.ContentOwnerOf of the session row the runtime or use case holds); every store refuses a stated
-                      scope that is not the session row's, conflict.content_scope (a zero one states none and is not checked).
-                      Which fields are content: the `content:"seal|head|clear|detect"` tags on the rows' structs and
-                      domain/contentpolicy.go (PayloadPolicy by record and kind, NotePolicy, FieldHead: the clear head of a
-                      payload); internal/boundaries holds them (TestEveryRowFieldIsClassed,
-                      TestEveryStoreMethodIsClassedForContent, with content_modules_test.go for the modules' stores)
+                      arbor.WithContentKeySource / WithContentCipher plug another (the kernel's content seals through them since C3)
+content/kernel/       the content codec over the kernel's store (docs/2026-12-26-design-content-encryption.md §9, waves C2 and
+                      C3): a stateless decorator in the shape of store/routed. Wrap is the identity (a clear node); Seal(inner,
+                      cipher) seals every content field on a write and opens it on a read, through a domain.ContentCipher, under
+                      the write's scope {app, partition} (the class and the scope are bound as associated data), and refuses a
+                      write that states no scope (conflict.content_scope, on every write path: commit, message, events,
+                      participant, root instance, fork, import). The root seals where a content cipher or key source is given
+                      (app.go, beneath the chaos decorator; a test configuration until C9). Imports domain only. The stored form:
+                      a payload whose rule (domain.PayloadPolicy) is a head is `{<clear head members>, "$enc": <seal of the whole
+                      original>}`, so a read returns the original bytes exactly (the head, which SQL may rewrite or read, wins
+                      where it differs); a payload with no head is a JSON string of the sealed text; an outcome's
+                      successor.params is sealed in place too (a procedure copies it unread); a projection is its clear head
+                      {status, phase, inbox, join, held_n} beside $enc (a listing counts held calls from held_n); a participant's
+                      name, a state, a step's entries, notes and the lifecycle call's successor and export are sealed values.
+                      Blobs are sealed at random and named by the keyed digest the codec computes in Go (StepCommit.EntriesDigest,
+                      Send.Digest, OutboxEvent.PayloadDigest, TurnStep.EntriesDigest: write-side hints a read zeroes), so dedupe,
+                      fork sharing and the garbage rule match on the digest; SQL-made blobs stay plain SHA-256. A row's scope is
+                      read back from the row (content_scope on message, agent, turn_step, ledger_event, outbox_event and
+                      lifecycle_call, written by the store from the session row, never from the caller). Known gap, wave C4: a
+                      fork or an import renames the ids it copies by a rewrite inside the values, which a sealed value hides, so
+                      the sealed contract run skips those scenarios (content/kernel/kernel_test.go, sealedSkips). What a write
+                      carries (domain/contentscope.go, D4): StepCommit, TurnStep and every other content write (Message,
+                      LedgerEvent, Participant, RootInstance, ForkCmd, ImportCmd) state the session's id and the content scope
+                      {app, partition} (domain.ContentOwner, from domain.ContentOwnerOf of the session row the runtime or use
+                      case holds); every store refuses a stated scope that is not the session row's, conflict.content_scope (a
+                      zero one states none and is not checked by a store: the codec is the strict one). The environment keeps its
+                      content mode, plain or sealed, as the node record content-mode (content_mode.go, once, Plane.NodePutIf):
+                      a node of the other mode refuses the database, conflict.content_mode. Which fields are content: the
+                      `content:"seal|head|clear|detect"` tags on the rows' structs and domain/contentpolicy.go (PayloadPolicy by
+                      record and kind, NotePolicy, FieldHead: the clear head of a payload); internal/boundaries holds them
+                      (TestEveryRowFieldIsClassed, TestEveryStoreMethodIsClassedForContent, with content_modules_test.go for the
+                      modules' stores). domain/coordtest.Stating wraps a store so a suite's writes state their scope, as the
+                      callers do, under the sealing codec
 tokens/               the token source, the node's own credential at the outside issuer (docs/2026-11-11-design-identity.md §9):
                       tokens.Source, the domain.TokenSource (a token by audience, app and scope: an ES256 client
                       assertion signed through go-jose with the fleet's active key, read at each assertion; a

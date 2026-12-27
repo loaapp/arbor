@@ -34,7 +34,30 @@ const (
 	// CodeContentScope refuses a sealed value whose scope is not the
 	// scope the row it sits in carries.
 	CodeContentScope = "internal.content_scope"
+	// CodeContentMode is a database opened by a node of the other content
+	// mode than the one that made it (sealed, plain): the database is
+	// deleted, never converted. A sibling of conflict.schema_outdated.
+	CodeContentMode = "conflict.content_mode"
 )
+
+// The two modes of a node's content, as the content-mode record keeps them.
+const (
+	ContentModePlain  = "plain"
+	ContentModeSealed = "sealed"
+)
+
+// NodeContentModeName is the node record that keeps the environment's
+// content mode (ContentModePlain or ContentModeSealed), put once by the
+// first node to open the database.
+const NodeContentModeName = "content-mode"
+
+// ContentModeMismatch is the refusal of a database made in another mode
+// than this node's. Not retryable: the database is deleted.
+func ContentModeMismatch(database, has, node string) *Error {
+	return Conflict(CodeContentMode,
+		"this database holds "+has+" content and this node runs "+node+"; delete the database or start the node in the "+has+" mode (database: "+database+")").
+		WithRetryable(false)
+}
 
 // DigestKeyVersion is the version of a scope's key a keyed digest is
 // derived from. A digest must not change when the scope's key rotates (it
