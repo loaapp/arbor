@@ -158,7 +158,9 @@ func ValidSecretName(name string) bool { return secretNameRE.MatchString(name) }
 // reference names one and no secret is written under one, at any scope.
 // A function, so no caller changes the set; a new reserved name is added
 // here and nowhere else.
-func NodeSecretNames() []string { return []string{"fleet-key.", "coding-host-key", NodeContentModeName} }
+func NodeSecretNames() []string {
+	return []string{"fleet-key.", "coding-host-key", NodeContentModeName}
+}
 
 // NodeOwnedSecretName reports whether name is one the node keeps for
 // itself (NodeSecretNames): a reference to it is refused, and no secret

@@ -291,8 +291,16 @@ func TestArchiveSession_ArchivesAndReadsBack(t *testing.T) {
 	require.NoError(t, err)
 	next2, err := call(as(employee), e.coord, s.ID, "", page.Do, usecase.ReadLedgerQuery{Limit: 2, AfterPos: first2.LastPos})
 	require.NoError(t, err)
-	assert.Equal(t, first.Entries, first2.Entries, "paged the same")
-	assert.Equal(t, next.Entries, next2.Entries)
+	// an archive file holds no scope (a row's scope is the session row's, kept by the store)
+	noScope := func(es []domain.LedgerEntry) []domain.LedgerEntry {
+		out := append([]domain.LedgerEntry(nil), es...)
+		for i := range out {
+			out[i].Content = domain.ContentOwner{}
+		}
+		return out
+	}
+	assert.Equal(t, noScope(first.Entries), noScope(first2.Entries), "paged the same")
+	assert.Equal(t, noScope(next.Entries), noScope(next2.Entries))
 	assert.Equal(t, next.Steps, next2.Steps)
 	_, err = call(as(customer), e.coord, s.ID, "", page.Do, usecase.ReadLedgerQuery{})
 	assert.True(t, domain.HasCode(err, "auth.forbidden"), "a participant reads the outbox, never the ledger: %v", err)

@@ -200,9 +200,9 @@ func activityStrings(ab *activityB) int64 {
 // by TestTheEstimateConstantsFollowTheStructs: a field added to one of them
 // fails that test until the figure follows, and the estimate grows with it.
 const (
-	sizeLedgerEntry = 216 // domain.LedgerEntry: a row
+	sizeLedgerEntry = 264 // domain.LedgerEntry: a row
 	sizeLedgerRow   = 432 // LedgerRow: the Ledger fold's row
-	sizeTurnStep    = 232 // domain.TurnStep: a step row's step
+	sizeTurnStep    = 248 // domain.TurnStep: a step row's step
 	sizeAct         = 1048
 	sizeActivityB   = 496 // the walk's activity, and its settled copy
 )
