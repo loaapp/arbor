@@ -244,6 +244,28 @@ func (u PostToPartition) postTo(ctx context.Context, sessionID string, opened *C
 		}
 		return u.reach(ctx, *at.o, cmd, true)
 	}
+	// the root closed under the post, after the address resolved the
+	// session (PostMessage's refusals are of a session addressed by its id,
+	// and not retryable there): the caller addressed the partition, which
+	// is not closing, so the address is resolved again, once (the successor
+	// when the session handed over, the partition's next session, or
+	// partition_closed under once). The post keeps its key and message id,
+	// so the message is answered once. Where the address resolves to the
+	// same closing session, the refusal is retryable here. A refusal that
+	// is not of a closing root (agent_closed of a root closed while its
+	// session runs) stays as it was after the second try.
+	closedUnder := func(err error) (PostToPartitionResult, error) {
+		if opened != nil {
+			return PostToPartitionResult{}, err
+		}
+		if domain.HasCode(err, domain.CodeSessionClosing) {
+			return closed()
+		}
+		if domain.HasCode(err, domain.CodeAgentClosed) && at.o != nil && !at.retried {
+			return closed()
+		}
+		return PostToPartitionResult{}, err
+	}
 	var joined *domain.Participant
 	if opened == nil {
 		reaches := func(c domain.Caller) bool { return c.Reaches(domain.ActionPost, domain.AgentByID(to)) }
@@ -270,7 +292,7 @@ func (u PostToPartition) postTo(ctx context.Context, sessionID string, opened *C
 	}
 	posted, err := u.Post.Do(ctx, c, PostMessageCmd{AgentID: to, Kind: cmd.Kind, Payload: cmd.Payload, TraceContext: cmd.TraceContext, MessageID: cmd.MessageID, Key: cmd.Key})
 	if err != nil {
-		return PostToPartitionResult{}, err
+		return closedUnder(err)
 	}
 	if opened != nil {
 		s = opened.Session
