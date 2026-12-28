@@ -369,6 +369,20 @@ content/artifact/     the content codec over the blob store (docs/2026-12-26-des
                       caller's ref against RefOf (conflict.content_ref). A state document's ref is the same digest
                       (domain.StateHasher over the session's scope: the arbor.state note is {digest, before?}). The root wraps the node's store beside the kernel's (app.go).
                       Imports domain only
+content/ephemeral/    the content codec over the ephemeral store (docs/2026-12-26-design-content-encryption.md §10 and A.6, wave
+                      C8): Seal(inner, domain.ModuleSealer) is a domain.EphemeralStore (and a domain.EphemeralSealer) that seals
+                      what a session's keys hold (domain.IsContentKey: outbox:, deltas:, context: and kv: keys): the fields
+                      payload and text of a stream entry, a ctx.kv hash's values, a context cache's value. The keys, a hash's field
+                      names, every other field of an entry (kind, epoch, for, at, prev, trace_context) and every key that is no
+                      session's content (the fleet's, node events, telemetry, the series) stay clear. A value is sealed under the
+                      session's scope (domain.ContentScope of its row, read at each call and never cached; a read looks a session
+                      up once per call whatever the entries) with a class that names its place (ephemeral.stream.<field>/<session>/<key
+                      name>, ephemeral.hash/…/<field>, ephemeral.value/…), so a value moved to another field, key or session does
+                      not open; a value not sealed where a sealed one is required is internal.content_unsealed (fail closed). The
+                      per-token path asks the scope once a turn (EphemeralSealer.SessionScope) and appends through AppendStreamIn,
+                      which reads no row. The tail, the outbound reader, the pump's readers and every use case read opened text
+                      because the root hands them the sealed store (app.go, over the timed store, beneath the chaos decorator); the
+                      blocking read's probes (Waiting, ReadersWaiting, KeyCount) pass through. Imports domain only
 content/sealtest/     what the tests of the modules' sealed stores share (a path ending in test): a domain.ModuleSealer over the
                       built-in cipher and the fake key source, and Sessions standing in for the kernel's rows. Imports domain,
                       domain/ciphertest and content/cipher
