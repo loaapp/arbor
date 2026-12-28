@@ -61,9 +61,18 @@ const (
 // it among its subagents gets the module's tools.
 const Definition = "workspace"
 
-// Home is the module's home in the node's ArtifactStore for app: a
-// browser's screenshot is kept there, named by its digest.
-func Home(app string) string { return "coding~" + url.PathEscape(app) + "~outputs" }
+// Home is the module's home in the node's ArtifactStore for one partition
+// of app ("" for a session outside any: the app's own home): a browser's
+// screenshot is kept there, named by its digest. The home carries the
+// partition so the blob store seals it under the partition's key, and an
+// erase of the partition makes it unreadable by destroying that key
+// (docs/2026-12-26-design-content-encryption.md, owner D16).
+func Home(app, partition string) string {
+	if partition == "" {
+		return "coding~" + url.PathEscape(app) + "~outputs"
+	}
+	return "coding~" + url.PathEscape(app) + "~p~" + url.PathEscape(partition) + "~outputs"
+}
 
 // DefaultPruneEvery is how often Run looks for closed workspaces past their
 // keep; DefaultWatchEvery is the tick of the live engines' watch (their

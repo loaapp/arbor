@@ -633,7 +633,7 @@ func (s *Store) CallsKept() int {
 
 func normOwed(o coding.OwedDestroy) coding.OwedDestroy {
 	o.FirstFailure, o.NextAttempt, o.EndsBy = o.FirstFailure.UTC().Truncate(time.Microsecond), o.NextAttempt.UTC().Truncate(time.Microsecond), o.EndsBy.UTC().Truncate(time.Microsecond)
-	if len(o.Cause) > coding.MaxSaveCause {
+	if len(o.Cause) > coding.MaxSaveCause && !domain.IsSealed(o.Cause) {
 		o.Cause = o.Cause[:coding.MaxSaveCause]
 	}
 	return o

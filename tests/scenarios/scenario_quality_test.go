@@ -79,7 +79,7 @@ func TestQualityEntitiesThroughTheRoutes(t *testing.T) {
 
 	// the prefix: an archive of the session cut at the position, in the
 	// module's home, named by its digest
-	_, file, err := n.App.Stores.Artifacts.Get(n.Ctx, quality.Home(app), "art_"+digest)
+	_, file, err := n.App.Stores.Artifacts.Get(n.Ctx, quality.Home(app, ""), "art_"+digest)
 	require.NoError(t, err)
 	assert.Equal(t, digest, quality.Digest(file))
 	cutAt, err := archive.Read(bytes.NewReader(file))
@@ -137,10 +137,10 @@ func TestQualityEntitiesThroughTheRoutes(t *testing.T) {
 	// with it, the experiment's copy last
 	code, _ = call(http.MethodDelete, "/benchmarks/smoke", ops.Token, nil)
 	require.Equal(t, http.StatusNoContent, code)
-	_, err = n.App.Stores.Artifacts.Stat(n.Ctx, quality.Home(app), "art_"+digest)
+	_, err = n.App.Stores.Artifacts.Stat(n.Ctx, quality.Home(app, ""), "art_"+digest)
 	require.NoError(t, err, "the experiment's copy holds it")
 	code, _ = call(http.MethodDelete, "/experiments/"+xid, ops.Token, nil)
 	require.Equal(t, http.StatusNoContent, code)
-	_, err = n.App.Stores.Artifacts.Stat(n.Ctx, quality.Home(app), "art_"+digest)
+	_, err = n.App.Stores.Artifacts.Stat(n.Ctx, quality.Home(app, ""), "art_"+digest)
 	assert.True(t, domain.HasCode(err, "not_found"), "%v", err)
 }

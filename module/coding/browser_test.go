@@ -131,7 +131,7 @@ func TestAScreenshotIsAnImagePart(t *testing.T) {
 	assert.Equal(t, domain.PartInputImage, parts[1].Type)
 	var img struct{ Artifact, Scope, Mime string }
 	require.NoError(t, json.Unmarshal(parts[1].Image, &img))
-	assert.Equal(t, coding.Home(f.ref.App), img.Scope)
+	assert.Equal(t, coding.Home(f.ref.App, f.ref.Partition), img.Scope)
 	assert.Equal(t, "image/png", img.Mime)
 	assert.Contains(t, parts[0].Text, img.Artifact)
 	assert.JSONEq(t, `{"scale":"css","fullPage":true}`, string(b.args[0]))

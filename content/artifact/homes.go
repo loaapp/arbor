@@ -32,8 +32,10 @@ type SessionReader interface {
 //	<session id>                      the session's content scope (domain.ContentScope)
 //	artifacts~<app>~p~<partition>     the artifacts module's partition home: the partition's scope
 //	artifacts~<app>~app               its app home: the app's scope
-//	quality~<app>~prefixes            the quality module's prefix blobs: the app's scope
-//	coding~<app>~outputs              the coding module's kept outputs and screenshots: the app's scope
+//	quality~<app>~p~<partition>~prefixes   the quality module's prefix blobs of a partition: the partition's scope
+//	quality~<app>~prefixes                those of a session outside any partition: the app's scope
+//	coding~<app>~p~<partition>~outputs    the coding module's kept outputs and screenshots of a partition: the partition's scope
+//	coding~<app>~outputs                  those of a session outside any partition: the app's scope
 //	catalog~<app>~packages            the app's package tarballs: code, not sealed
 //
 // A module's home names an app, and the partition only where the module
@@ -97,6 +99,13 @@ func moduleHomeScope(home string) (domain.ScopeKey, bool, error) {
 		return domain.AppScope(app), true, nil
 	case kind == "coding" && len(parts) == 3 && parts[2] == "outputs":
 		return domain.AppScope(app), true, nil
+	case kind == "quality" && len(parts) == 5 && parts[2] == "p" && parts[4] == "prefixes",
+		kind == "coding" && len(parts) == 5 && parts[2] == "p" && parts[4] == "outputs":
+		p, err := url.PathUnescape(parts[3])
+		if err != nil || p == "" {
+			return bad()
+		}
+		return domain.PartitionScope(app, p), true, nil
 	case kind == "catalog" && len(parts) == 3 && parts[2] == "packages":
 		return "", false, nil
 	}

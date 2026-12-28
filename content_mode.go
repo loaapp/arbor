@@ -62,3 +62,18 @@ func (d *Deps) sealingCipher(clock domain.Clock) domain.ContentCipher {
 	}
 	return contentcipher.New(d.ContentKeySource, clock)
 }
+
+// storeBase is the store a content codec sits over, however many deep: the
+// concrete store the modules' own tables are made beside (their stores are
+// built on its database handle, never on the codec).
+func storeBase(coord domain.CoordinationStore) domain.CoordinationStore {
+	for {
+		u, ok := coord.(interface {
+			Unwrap() domain.CoordinationStore
+		})
+		if !ok {
+			return coord
+		}
+		coord = u.Unwrap()
+	}
+}

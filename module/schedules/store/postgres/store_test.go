@@ -11,7 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/loaapp/arbor/content/sealtest"
 	"github.com/loaapp/arbor/module/schedules"
+	"github.com/loaapp/arbor/module/schedules/sealed"
 	"github.com/loaapp/arbor/module/schedules/store/postgres"
 	"github.com/loaapp/arbor/module/schedules/storetest"
 	"github.com/loaapp/arbor/store/integtest"
@@ -34,6 +36,14 @@ func TestContract(t *testing.T) {
 		s, err := postgres.New(context.Background(), newPool(t))
 		require.NoError(t, err)
 		return s
+	})
+}
+
+func TestContractSealed(t *testing.T) {
+	storetest.Run(t, func(t *testing.T) schedules.Store {
+		s, err := postgres.New(context.Background(), newPool(t))
+		require.NoError(t, err)
+		return sealed.Wrap(s, sealtest.New().Sealer)
 	})
 }
 

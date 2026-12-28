@@ -8,7 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/loaapp/arbor/content/sealtest"
 	"github.com/loaapp/arbor/module/coding"
+	"github.com/loaapp/arbor/module/coding/sealed"
 	"github.com/loaapp/arbor/module/coding/store/sqlite"
 	"github.com/loaapp/arbor/module/coding/storetest"
 	kernel "github.com/loaapp/arbor/store/sqlite"
@@ -29,6 +31,15 @@ func TestContract(t *testing.T) {
 		s, err := sqlite.New(openKernel(t).DB())
 		require.NoError(t, err)
 		return s
+	})
+}
+
+// the same contract, through the content codec
+func TestContractSealed(t *testing.T) {
+	storetest.Run(t, func(t *testing.T) coding.Store {
+		s, err := sqlite.New(openKernel(t).DB())
+		require.NoError(t, err)
+		return sealed.Wrap(s, sealtest.New().Sealer)
 	})
 }
 

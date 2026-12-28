@@ -2,6 +2,7 @@ package arbor
 
 import (
 	"context"
+	artifactssealed "github.com/loaapp/arbor/module/artifacts/sealed"
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/module"
@@ -22,7 +23,7 @@ import (
 
 // withArtifactsModule adds the artifacts module to mods, and returns it
 // (nil when a composer gave its own, or the node keeps no artifacts).
-func withArtifactsModule(ctx context.Context, mods []module.Module, stores Stores, clock domain.Clock) ([]module.Module, *artmod.Module, error) {
+func withArtifactsModule(ctx context.Context, mods []module.Module, stores Stores, clock domain.Clock, sealer *domain.ModuleSealer) ([]module.Module, *artmod.Module, error) {
 	for _, m := range mods {
 		if m != nil && m.Name() == artmod.Name {
 			return mods, nil, nil
@@ -35,6 +36,10 @@ func withArtifactsModule(ctx context.Context, mods []module.Module, stores Store
 	if err != nil {
 		return nil, nil, err
 	}
+	if sealer != nil {
+		// a node that seals keeps a version's patch sealed under its scope (wave C7)
+		store = artifactssealed.Wrap(store, *sealer)
+	}
 	m := artmod.New(artmod.Deps{Store: store, Blobs: stores.Artifacts, Kernel: artifactsKernel{Sessions: stores.Coord, Settings: stores.Catalog}, Clock: clock})
 	return append(append([]module.Module{}, mods...), m), m, nil
 }
@@ -44,6 +49,7 @@ func withArtifactsModule(ctx context.Context, mods []module.Module, stores Store
 // handle, Postgres through its pool), each migrated here; in process for
 // any other store (the in-memory profile, a test's wrapper).
 func ArtifactsStore(ctx context.Context, coord domain.CoordinationStore) (artmod.Store, error) {
+	coord = storeBase(coord)
 	switch c := coord.(type) {
 	case *sqlite.Store:
 		s, err := artsqlite.New(c.DB())

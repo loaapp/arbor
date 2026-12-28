@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	codingsealed "github.com/loaapp/arbor/module/coding/sealed"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -59,6 +60,10 @@ func withCodingModule(ctx context.Context, mods []module.Module, cfg Config, dep
 		if store, err = CodingStore(ctx, stores.Coord); err != nil {
 			return nil, nil, nil, err
 		}
+	}
+	if deps.moduleSealer != nil {
+		// a node that seals keeps the module's text sealed under its scope (wave C7)
+		store = codingsealed.Wrap(store, *deps.moduleSealer)
 	}
 	g, missing, err := codingGit(cfg, clock)
 	if err != nil {
@@ -521,6 +526,7 @@ func codingGit(cfg Config, clock domain.Clock) (*gitws.Git, string, error) {
 // through its pool), each migrated here; in process for any other store
 // (the in-memory profile, a test's wrapper).
 func CodingStore(ctx context.Context, coord domain.CoordinationStore) (codingmod.Store, error) {
+	coord = storeBase(coord)
 	switch c := coord.(type) {
 	case *sqlite.Store:
 		s, err := codingsqlite.New(c.DB())

@@ -71,7 +71,7 @@ func TestActionsAreTheModules(t *testing.T) {
 }
 
 func TestHome(t *testing.T) {
-	assert.Equal(t, "coding~fix%20er~outputs", coding.Home("fix er"))
+	assert.Equal(t, "coding~fix%20er~outputs", coding.Home("fix er", ""))
 }
 
 // A session's close ends its open workspaces; a closed one keeps its

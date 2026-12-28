@@ -164,7 +164,7 @@ func TestACaseCapturesItsPrefix(t *testing.T) {
 	assert.Equal(t, quality.UntilReply, a.Until.Kind)
 	assert.Equal(t, "shop", a.App)
 	assert.Equal(t, "ops", a.CreatedBy)
-	art, held, err := f.blobs.Get(ctx, quality.Home("shop"), "art_"+a.Origin.Prefix)
+	art, held, err := f.blobs.Get(ctx, quality.Home("shop", ""), "art_"+a.Origin.Prefix)
 	require.NoError(t, err)
 	assert.Equal(t, data, held)
 	assert.Equal(t, domain.ArchiveMime, art.Mime)
@@ -185,28 +185,28 @@ func TestACaseCapturesItsPrefix(t *testing.T) {
 	assert.Equal(t, int64(20), head.Origin.At, "no position: the head, recorded")
 	byPrefix, err := f.m.CreateCase(ctx, "shop", "ops", smoke, quality.Case{Name: "the same point, by its prefix", Origin: quality.Origin{Prefix: a.Origin.Prefix}})
 	require.NoError(t, err)
-	list, err := f.blobs.List(ctx, quality.Home("shop"))
+	list, err := f.blobs.List(ctx, quality.Home("shop", ""))
 	require.NoError(t, err)
 	assert.Len(t, list, 2, "two points, two files")
 
 	for _, id := range []string{a.ID, b.ID, c.ID} {
 		require.NoError(t, f.m.DeleteCase(ctx, "shop", id))
-		_, err := f.blobs.Stat(ctx, quality.Home("shop"), "art_"+a.Origin.Prefix)
+		_, err := f.blobs.Stat(ctx, quality.Home("shop", ""), "art_"+a.Origin.Prefix)
 		require.NoError(t, err, "a case still holds the file")
 	}
 	require.NoError(t, f.m.DeleteCase(ctx, "shop", byPrefix.ID))
-	_, err = f.blobs.Stat(ctx, quality.Home("shop"), "art_"+a.Origin.Prefix)
+	_, err = f.blobs.Stat(ctx, quality.Home("shop", ""), "art_"+a.Origin.Prefix)
 	assert.True(t, domain.HasCode(err, "not_found"), "the last case took its file: %v", err)
 	_, err = f.m.Prefix(ctx, "shop", a.Origin.Prefix)
 	assert.True(t, domain.HasCode(err, quality.CodePrefixNotFound), "%v", err)
-	_, err = f.blobs.Stat(ctx, quality.Home("shop"), "art_"+head.Origin.Prefix)
+	_, err = f.blobs.Stat(ctx, quality.Home("shop", ""), "art_"+head.Origin.Prefix)
 	require.NoError(t, err, "another point's file stays")
 
 	// cut again where a deleted case was: archived anew
 	again, err := f.m.CreateCase(ctx, "shop", "ops", smoke, cut("refund, again", "s1", 12))
 	require.NoError(t, err)
 	assert.Equal(t, a.Origin.Prefix, again.Origin.Prefix)
-	_, err = f.blobs.Stat(ctx, quality.Home("shop"), "art_"+again.Origin.Prefix)
+	_, err = f.blobs.Stat(ctx, quality.Home("shop", ""), "art_"+again.Origin.Prefix)
 	require.NoError(t, err)
 }
 
@@ -254,7 +254,7 @@ func TestACaseIsRefused(t *testing.T) {
 	cs, err := f.m.ListCases(ctx, "shop", quality.CaseFilter{})
 	require.NoError(t, err)
 	assert.Empty(t, cs)
-	list, err := f.blobs.List(ctx, quality.Home("shop"))
+	list, err := f.blobs.List(ctx, quality.Home("shop", ""))
 	require.NoError(t, err)
 	assert.Empty(t, list)
 }
@@ -347,12 +347,12 @@ func TestACaseHasOneOwner(t *testing.T) {
 	assert.Equal(t, []string{copied.ID}, []string{cs[0].ID})
 
 	require.NoError(t, f.m.DeleteCase(ctx, "shop", a.ID))
-	_, err = f.blobs.Stat(ctx, quality.Home("shop"), "art_"+a.Origin.Prefix)
+	_, err = f.blobs.Stat(ctx, quality.Home("shop", ""), "art_"+a.Origin.Prefix)
 	require.NoError(t, err, "the copy still holds the file")
 	require.NoError(t, f.m.DeleteBenchmark(ctx, "shop", "nightly"))
 	_, err = f.m.GetCase(ctx, "shop", copied.ID)
 	assert.True(t, domain.HasCode(err, quality.CodeCaseNotFound), "the benchmark took its cases")
-	_, err = f.blobs.Stat(ctx, quality.Home("shop"), "art_"+a.Origin.Prefix)
+	_, err = f.blobs.Stat(ctx, quality.Home("shop", ""), "art_"+a.Origin.Prefix)
 	assert.True(t, domain.HasCode(err, "not_found"), "and the last case holding the file took it: %v", err)
 }
 

@@ -445,9 +445,14 @@ type Deps struct {
 	// credentialSources is the node's credential sources (credential_sources.go),
 	// handed to the model registry; set by BuildWith
 	credentialSources *credentialSources
-	node              nodemod.Node      // arbor:node's use cases (NodeAPI applied); set by BuildWith
-	relay             relaymod.Answerer // arbor:relay's use case, read when a call runs; set by BuildWith
-	circuits          *circuitBoard     // the model circuits not closed, for the reflection; set by BuildWith
+	// moduleSealer is what the resource modules' stores seal their text with
+	// (docs/2026-12-26-design-content-encryption.md wave C7): the node's
+	// content cipher over the kernel's session rows; nil on a node that seals
+	// nothing. Set by BuildWith.
+	moduleSealer *domain.ModuleSealer
+	node         nodemod.Node      // arbor:node's use cases (NodeAPI applied); set by BuildWith
+	relay        relaymod.Answerer // arbor:relay's use case, read when a call runs; set by BuildWith
+	circuits     *circuitBoard     // the model circuits not closed, for the reflection; set by BuildWith
 	// untimedEphemeral leaves the ephemeral store's calls untimed
 	// (export_test.go: the cost benchmark's baseline); a real node times them.
 	untimedEphemeral bool
@@ -715,15 +720,53 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		modelAPIs = deps.Providers.APIs
 	}
 
+	// the content codec over the kernel's store (docs/2026-12-26-design-
+	// content-encryption.md §9): it seals every content field on the way in
+	// and opens it on the way out where a content cipher or key source is
+	// given (a test configuration until C9), and a node with neither runs on
+	// the store as opened
+	// sealed is the node's content mode: a content cipher or key source is
+	// given (a test configuration until C9). The environment keeps the mode
+	// it was made in (checkContentMode), and a node of the other refuses it.
+	contentSealed := deps.ContentCipher != nil || deps.ContentKeySource != nil
+	// the digester names every ref and state hash: keyed under the
+	// partition's digest key on a sealing node (the cipher itself), the
+	// plain SHA-256 on a node that seals nothing
+	var digester domain.Digester = domain.PlainDigester{}
+	database := cfg.storeAddresses()[domain.StoreCoordination]
+	if err := checkContentMode(ctx, secretPlane, contentSealed, database, logger); err != nil {
+		_ = stores.Close(ctx)
+		return nil, err
+	}
+	// the cipher the node seals with, made once: the kernel's store, the
+	// blobs and every module's store seal with the same one
+	var sealing domain.ContentCipher
+	if contentSealed {
+		sealing = deps.sealingCipher(clock)
+		digester = sealing
+		// the modules' stores read the session rows of the kernel's own
+		// store (the row's scope fields are clear), before it is wrapped
+		deps.moduleSealer = &domain.ModuleSealer{Cipher: sealing, Sessions: stores.Coord}
+	}
+	if contentSealed {
+		// from here every module and use case reads the kernel through the codec
+		stores.Coord = contentkernel.Seal(stores.Coord, sealing)
+		// the blobs, sealed under the scope their home is placed on (a
+		// session's home by the session's row, which the sealed kernel
+		// store reads)
+		if stores.Artifacts != nil {
+			stores.Artifacts = contentartifact.Seal(stores.Artifacts, sealing, contentartifact.HomeScopes(stores.Coord))
+		}
+	}
 	cfg.AppSources = append(append([]AppSource{}, cfg.AppSources...), deps.AppSources...)
 	// The resource modules (modules.go): one registry, refused at build
 	// when two share a name; wired to the catalog, the kernel's lifecycle,
 	// the loop, the script host and the edge below.
-	mods, mem, err := standardModules(ctx, deps.Modules, stores, clock)
+	mods, mem, err := standardModules(ctx, deps.Modules, stores, clock, deps.moduleSealer)
 	if err != nil {
 		return nil, err
 	}
-	mods, arts, err := withArtifactsModule(ctx, mods, stores, clock)
+	mods, arts, err := withArtifactsModule(ctx, mods, stores, clock, deps.moduleSealer)
 	if err != nil {
 		return nil, err
 	}
@@ -773,35 +816,6 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	var addresses map[string]string
 	if deps.Stores == nil {
 		addresses = cfg.storeAddresses()
-	}
-	// the content codec over the kernel's store (docs/2026-12-26-design-
-	// content-encryption.md §9): it seals every content field on the way in
-	// and opens it on the way out where a content cipher or key source is
-	// given (a test configuration until C9), and a node with neither runs on
-	// the store as opened
-	// sealed is the node's content mode: a content cipher or key source is
-	// given (a test configuration until C9). The environment keeps the mode
-	// it was made in (checkContentMode), and a node of the other refuses it.
-	contentSealed := deps.ContentCipher != nil || deps.ContentKeySource != nil
-	// the digester names every ref and state hash: keyed under the
-	// partition's digest key on a sealing node (the cipher itself), the
-	// plain SHA-256 on a node that seals nothing
-	var digester domain.Digester = domain.PlainDigester{}
-	database := cfg.storeAddresses()[domain.StoreCoordination]
-	if err := checkContentMode(ctx, secretPlane, contentSealed, database, logger); err != nil {
-		_ = stores.Close(ctx)
-		return nil, err
-	}
-	if contentSealed {
-		sealing := deps.sealingCipher(clock)
-		digester = sealing
-		stores.Coord = contentkernel.Seal(stores.Coord, sealing)
-		// the blobs, sealed under the scope their home is placed on (a
-		// session's home by the session's row, which the sealed kernel
-		// store reads)
-		if stores.Artifacts != nil {
-			stores.Artifacts = contentartifact.Seal(stores.Artifacts, sealing, contentartifact.HomeScopes(stores.Coord))
-		}
 	}
 	var chaos *Chaos
 	var kernelFaults domain.KernelFaults

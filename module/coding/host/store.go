@@ -9,15 +9,15 @@ import (
 // workspace and the process it waits on, the condition, the agent's call
 // the answer goes to, and when it times out. ID is the row's key.
 type Wait struct {
-	ID       string
-	Actor    string
-	Session  string
-	Process  string
-	Until    string
-	Pattern  string
-	Agent    string
-	Call     string
-	Deadline time.Time
+	ID       string    `content:"clear"`
+	Actor    string    `content:"clear"`
+	Session  string    `content:"clear"`
+	Process  string    `content:"clear"`
+	Until    string    `content:"clear"`
+	Pattern  string    `content:"seal"`
+	Agent    string    `content:"clear"`
+	Call     string    `content:"clear"`
+	Deadline time.Time `content:"clear"`
 }
 
 // Store keeps the held waits (coding_wait). The coding module's store

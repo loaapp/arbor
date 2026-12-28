@@ -3,6 +3,7 @@ package arbor
 import (
 	"bytes"
 	"context"
+	qualitysealed "github.com/loaapp/arbor/module/quality/sealed"
 	"log/slog"
 	"slices"
 	"sort"
@@ -55,6 +56,10 @@ func withQualityModule(ctx context.Context, mods []module.Module, cfg Config, de
 			return nil, nil, nil, nil, err
 		}
 	}
+	if deps.moduleSealer != nil {
+		// a node that seals keeps the module's text sealed under its scope (wave C7)
+		store = qualitysealed.Wrap(store, *deps.moduleSealer)
+	}
 	arch := &qualityArchiver{sessions: stores.Coord}
 	host := &qualityHost{poll: qualityPoll, after: time.After, logger: logger}
 	m, err := qualitymod.New(qualitymod.Deps{Store: store, Blobs: stores.Artifacts, Archiver: arch, Host: host, Tick: deps.ModuleAfter, Node: cfg.NodeID, Env: deps.EnvName,
@@ -70,6 +75,7 @@ func withQualityModule(ctx context.Context, mods []module.Module, cfg Config, de
 // Postgres through its pool), each migrated here; in process for any other
 // store (the in-memory profile, a test's wrapper).
 func QualityStore(ctx context.Context, coord domain.CoordinationStore) (qualitymod.Store, error) {
+	coord = storeBase(coord)
 	switch c := coord.(type) {
 	case *sqlite.Store:
 		s, err := qualitysqlite.New(c.DB())

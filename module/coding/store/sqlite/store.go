@@ -701,7 +701,9 @@ func (s *Store) ForgetCalls(ctx context.Context, before time.Time) (int, error) 
 }
 
 func cut(s string) string {
-	if len(s) > coding.MaxSaveCause {
+	// a sealed text is bounded by the codec before it is sealed, and cut
+	// here it would not open
+	if len(s) > coding.MaxSaveCause && !domain.IsSealed(s) {
 		return s[:coding.MaxSaveCause]
 	}
 	return s

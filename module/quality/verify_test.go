@@ -274,7 +274,7 @@ func TestVerify_ACellThatCannotStartForItsCase(t *testing.T) {
 	f := newSpyFixture(t, h, nil)
 	gone, err := f.m.CreateCase(ctx, "shop", "ops", smoke, checked("gone", 12))
 	require.NoError(t, err)
-	_, err = f.blobs.Delete(ctx, quality.Home("shop"), "art_"+gone.Origin.Prefix)
+	_, err = f.blobs.Delete(ctx, quality.Home("shop", ""), "art_"+gone.Origin.Prefix)
 	require.NoError(t, err)
 	ok, err := f.m.CreateCase(ctx, "shop", "ops", smoke, checked("ok", 16))
 	require.NoError(t, err)

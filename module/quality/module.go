@@ -175,11 +175,20 @@ func New(d Deps) (*Module, error) {
 // Store is the module's store.
 func (m *Module) Store() Store { return m.d.Store }
 
-// Home is where an app's prefixes live in the blob store
-// (domain.ArtifactStore keys blobs by a home): a home of the module's own
-// that no session id can be (a session id never holds "~"), so no
-// session's deletion takes it.
-func Home(app string) string { return "quality~" + url.PathEscape(app) + "~prefixes" }
+// Home is where the prefixes of one partition of an app live in the blob
+// store (domain.ArtifactStore keys blobs by a home): a home of the module's
+// own that no session id can be (a session id never holds "~"), so no
+// session's deletion takes it. It names the partition the prefix's origin
+// is in (Case.Origin.Partition, "" for a session outside any partition: the
+// app's own home), so the blob store seals the file under the partition's
+// key and an erase of the partition makes it unreadable by destroying that
+// key (docs/2026-12-26-design-content-encryption.md, owner D16).
+func Home(app, partition string) string {
+	if partition == "" {
+		return "quality~" + url.PathEscape(app) + "~prefixes"
+	}
+	return "quality~" + url.PathEscape(app) + "~p~" + url.PathEscape(partition) + "~prefixes"
+}
 
 // Digest is a prefix file's name on a node whose blob store does not seal:
 // the SHA-256 of its bytes, hex. A sealing store names it by a keyed digest
