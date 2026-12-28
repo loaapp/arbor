@@ -118,3 +118,24 @@ func TestTheServiceNameIsAFlagFromOTelServiceName(t *testing.T) {
 	t.Setenv("OTEL_SERVICE_NAME", "")
 	assert.Equal(t, "", NewRoot().PersistentFlags().Lookup("service-name").DefValue, "empty: the node's default, arbor")
 }
+
+// --sign-in-url names the page a deployment's own authenticator signs in
+// at, a node flag of serve and node beside --identity-issuer, its default
+// from ARBOR_SIGN_IN_URL, setting Config.SignInURL.
+func TestTheSignInURLIsANodeFlag(t *testing.T) {
+	t.Setenv("ARBOR_SIGN_IN_URL", "https://login.example.test/sign-in")
+	root := NewRoot()
+	for _, name := range []string{"serve", "node"} {
+		c, _, err := root.Find([]string{name})
+		require.NoError(t, err, name)
+		f := c.Flags().Lookup("sign-in-url")
+		require.NotNil(t, f, "%s --sign-in-url", name)
+		assert.Equal(t, "https://login.example.test/sign-in", f.DefValue, "%s: from ARBOR_SIGN_IN_URL", name)
+	}
+	cfg := &cliConfig{}
+	c := &cobra.Command{Use: "node"}
+	addIdentityFlags(c, cfg)
+	assert.Equal(t, "https://login.example.test/sign-in", cfg.SignInURL)
+	require.NoError(t, c.ParseFlags([]string{"--sign-in-url", "https://other.example.test/in"}))
+	assert.Equal(t, "https://other.example.test/in", cfg.SignInURL)
+}

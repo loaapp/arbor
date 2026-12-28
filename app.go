@@ -404,6 +404,7 @@ type Deps struct {
 	ToolPricer       price.ToolPricer                     // asked before the live sheet and the built-in rates
 	ToolSources      []loop.ToolSource                    // offered beside the tools file's registry
 	ToolSearcher     domain.ToolSearcher                  // ranks tools for tool_search (progressive loading); nil = tools.Lexical
+	SignInURL        string                               // the sign-in page the option names (WithSignInURL), beside Config.SignInURL
 	Authenticators   []domain.Authenticator               // added to the chain Config.Auth names, after users (WithAuthenticator)
 	Authorizer       httpapi.Authorizer                   // nil = auth.NewScopeTable(Config.OperatorAudiences, Config.AudienceScopes)
 	ExchangeSinks    []domain.ExchangeSink                // copies of every model call (a company's own trace store, …), after the artifact record
@@ -655,6 +656,11 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 			outsideIssuer.Provider.Close()
 		}
 	}()
+	signIn, err := resolveSignIn(cfg, deps, outsideIssuer)
+	if err != nil {
+		_ = stores.Close(ctx)
+		return nil, err
+	}
 	var outsideAuth domain.Authenticator
 	if outsideIssuer != nil {
 		outsideAuth = outsideIssuer.Provider
@@ -1236,6 +1242,9 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	offered := offeredCapabilities(cfg, deps, chain, usersOn, engine != nil, audiencesOf(authorizer))
 	if outsideIssuer != nil {
 		offered.Auth.Issuer, offered.Auth.SignIn = outsideIssuer.Config.Issuer, outsideIssuer.Config.SignIn
+	}
+	if signIn != "" {
+		offered.Auth.SignIn = signIn
 	}
 	offered.Modules = registry.Infos()
 	a.Capabilities = usecase.Capabilities{Offered: offered}

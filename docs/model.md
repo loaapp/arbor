@@ -4961,6 +4961,27 @@ request to the issuer is an `arbor.auth.jwks` span with its host alone.
 `auth/oidc/fakeissuer` is its issuer in process for tests, served on loopback by
 `arbortest.ServeIssuer` for the node's end-to-end tests.
 
+**Sign-in page** (a deployment's own sign-in; 2026-12-28). A node that is not a development node
+hides the console's token drawer, since a deployment brings its own sign-in, and the console
+links a refused page to a sign-in page only when `GET /v1/capabilities` publishes
+`auth.sign_in: {url}`. Two things name the page: `sign_in` in the `--identity-issuer` file, and,
+for a deployment with an authenticator of its own (`arbor.WithAuthenticator`) and no issuer,
+`--sign-in-url` (env `ARBOR_SIGN_IN_URL`; `Config.SignInURL`) or `arbor.WithSignInURL`. All three
+are one check (`oidc.CheckSignIn`): an absolute `https` URL (`http` only to a loopback host) with no
+fragment, else `req.invalid` at boot naming the field (`sign_in`, or `sign_in_url`). The node never
+redirects to the page and never appends a return address. The flag and the option may both be
+given only when they name the same page; a page named beside an issuer file that has its own
+`sign_in` is refused at boot too (`req.invalid`, field `sign_in_url`, naming both), so the node
+never picks between two pages.
+
+The token's hand-over is promised: the page, served on the console's own origin (a deployment
+may put it beside the console in `ui/dist`), writes the bearer token as a string to
+`localStorage` under the key `arbor.token`, and the console reads it from there on its next load
+(a participant's call and the operator's door both send it as `Authorization: Bearer <token>`;
+an empty or absent value is signed out). The key is the console's contract, pinned by
+`tests/shipped` against the console's source: a rename breaks the build and this paragraph is
+changed with it.
+
 **The token source** (`tokens`, `docs/2026-11-11-design-identity.md` §9) is the node's own credential
 at that issuer: `App.TokenSource`, a `domain.TokenSource` asked for an access token by
 audience, app and scope. The root builds it when the node trusts an outside issuer and is

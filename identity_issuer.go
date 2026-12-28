@@ -95,6 +95,38 @@ func newOutsideIssuer(ctx context.Context, cfg Config, deps Deps, operators []do
 	return &OutsideIssuer{Config: c, Client: &client, Provider: oidc.New(c, clock, &client, logger), guarded: guarded}, nil
 }
 
+// resolveSignIn is the sign-in page the node publishes as auth.sign_in.url:
+// the page --sign-in-url (Config.SignInURL) or WithSignInURL names, else
+// the issuer file's sign_in, else none. The page is checked as the file's is
+// (oidc.CheckSignIn). Two sources naming a page are refused, req.invalid
+// naming both, unless the flag and the option name the same one: the node
+// never picks between two pages.
+func resolveSignIn(cfg Config, deps Deps, issuer *OutsideIssuer) (string, error) {
+	fromFlag, fromOption := cfg.SignInURL, deps.SignInURL
+	for _, s := range []struct{ name, url string }{{"--sign-in-url", fromFlag}, {"WithSignInURL", fromOption}} {
+		if d, bad := oidc.CheckSignIn("sign_in_url", s.url); bad {
+			return "", domain.Invalid(fmt.Sprintf("%s is refused: %s", s.name, d.Message), d)
+		}
+	}
+	if fromFlag != "" && fromOption != "" && fromFlag != fromOption {
+		return "", domain.Invalid("--sign-in-url and WithSignInURL name different sign-in pages: name one",
+			domain.FieldDetail("sign_in_url", "conflict", "one page, from the flag or the option"))
+	}
+	named := fromFlag
+	source := "--sign-in-url"
+	if named == "" {
+		named, source = fromOption, "WithSignInURL"
+	}
+	if named == "" {
+		return "", nil
+	}
+	if issuer != nil && issuer.Config.SignIn != "" {
+		return "", domain.Invalid(fmt.Sprintf("%s and the sign_in of the --identity-issuer file both name a sign-in page: name one", source),
+			domain.FieldDetail("sign_in_url", "conflict", "the issuer file's sign_in is the page; drop one of the two"))
+	}
+	return named, nil
+}
+
 // liveWarnings is the issuer's warning as the node's reflection and
 // /healthz read it, at every read (runtime.Deps.LiveWarnings,
 // httpapi.Deps.LiveWarnings): identity_issuer_unreachable while the key

@@ -101,6 +101,14 @@ type Config struct {
 	// boot). Its tokens make participants. One issuer per node; "" none,
 	// and nothing about the node changes.
 	IdentityIssuer string
+	// SignInURL is the page a person signs in at (--sign-in-url), for a
+	// deployment whose sign-in is an authenticator of its own
+	// (arbor.WithAuthenticator) and has no OIDC issuer: published as
+	// auth.sign_in.url, never followed by the node, checked as the issuer
+	// file's sign_in is (oidc.CheckSignIn). It and arbor.WithSignInURL name
+	// the same page (two different ones are refused), and it is refused
+	// beside an issuer file that names a sign_in. "" none.
+	SignInURL string
 	// IdentityClient is the principal the fleet signs as at the outside
 	// issuer (service:<uuid>, docs/2026-11-11-design-identity.md §9.3): with
 	// IdentityIssuer set, the node builds its token source (App.TokenSource)
