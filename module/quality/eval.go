@@ -118,10 +118,7 @@ type Grade struct {
 	Source    GradeSource `json:"source" content:"clear"`
 	MatchedAt time.Time   `json:"matched_at" content:"clear"`
 	At        time.Time   `json:"at" content:"clear"`
-	// Enc is the sealed whole of the row on a node that seals its content: the
-	// row is stored as its clear head (what the stores read) beside it
-	// (module/quality/sealed). Never set by the module.
-	Enc string `json:"$enc,omitempty" content:"seal"`
+	enc       string      // the sealed whole of the row on a node that seals (hidden.go)
 }
 
 // JudgeGrade is the judge's part of a grade: who judged (the agent and its

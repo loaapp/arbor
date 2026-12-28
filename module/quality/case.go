@@ -49,10 +49,7 @@ type Case struct {
 	// a fresh start's, or an original the node could not read. A cell
 	// shows it once the original is gone.
 	Transcript string `json:"transcript,omitempty" content:"seal"`
-	// Enc is the sealed whole of the row on a node that seals its content: the
-	// row is stored as its clear head (what the stores read) beside it
-	// (module/quality/sealed). Never set by the module.
-	Enc string `json:"$enc,omitempty" content:"seal"`
+	enc        string // the sealed whole of the row on a node that seals (hidden.go)
 }
 
 // Source is where a case came from: the probe it was kept from, the case

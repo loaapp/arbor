@@ -87,10 +87,7 @@ type Match struct {
 	Attempts   int         `json:"attempts,omitempty" content:"clear"`
 	Owner      string      `json:"owner,omitempty" content:"clear"`
 	LeaseUntil time.Time   `json:"lease_until" content:"clear"`
-	// Enc is the sealed whole of the row on a node that seals its content: the
-	// row is stored as its clear head (what the stores read) beside it
-	// (module/quality/sealed). Never set by the module.
-	Enc string `json:"$enc,omitempty" content:"seal"`
+	enc        string      // the sealed whole of the row on a node that seals (hidden.go)
 }
 
 // Key is the match's key under its app: one per monitor, eval, session and

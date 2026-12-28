@@ -189,7 +189,7 @@ module/quality/       the quality module (docs/2026-10-04-design-resource.md §7
                       (each with its source: on_demand, a run of its kind, a probe, a monitor); cases (immutable but for their
                       marks, holdout and regression; one owner each, an experiment or a benchmark, a copy when kept into
                       another; a prefix captured from {session, at} through a hook the root hands it, quality.Archiver
-                      over usecase.ArchiveFile, into the node's ArtifactStore under quality.Home(app), named by its
+                      over usecase.ArchiveFile, into the node's ArtifactStore under quality.Home(app, origin partition), named by its
                       SHA-256, gone with the last case holding it); benchmarks (the standing owner: bands, a score per
                       revision); experiments (a base revision, candidates cN, proposed → run → dropped | promoted, a
                       gather, the deciding evals and an objective, a conclusion); runs, one row for every owner

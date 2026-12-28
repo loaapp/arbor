@@ -597,14 +597,14 @@ func testRunDelete(t *testing.T, s quality.Store) {
 // SampleReplay is a cell's replay.
 func SampleReplay(run, c, arm string, at time.Time) quality.Replay {
 	v := 1.0
-	return quality.Replay{Run: run, Case: c, Arm: arm, App: "shop", Session: "t-" + c + "-" + arm, Point: 12,
+	return quality.Replay{Run: run, Case: c, Arm: arm, Session: "t-" + c + "-" + arm, Point: 12,
 		Grades: []quality.Grade{{App: "shop", Eval: "refunds", Version: 3, Session: "t-" + c + "-" + arm, Slice: match.Slice{From: 14, To: 20, Fork: 13},
 			Value: &v, Run: run, Arm: arm, Revision: 4, Source: quality.GradeSource{Kind: quality.SourceRun, Run: run, RunKind: quality.RunExperiment}, MatchedAt: at, At: at}},
 		Compare: json.RawMessage(`{"baseline":"base","rows":4,"differ":1,"first_difference":3}`),
 		Meter:   domain.Meter{"cost_micros": 1200, "steps": 3}, Until: quality.UntilMet, EndReason: quality.EndUntil, At: at, Fed: 3, State: quality.ReplayDone,
 		Simulated: &quality.Simulated{Session: "u-" + c + "-" + arm, Turns: 2, Outcome: quality.OutcomeMet, Reason: "it ships Monday", CostMicros: 40},
 		Transcript: "The session's ledger up to the end of the part to judge (positions 14 to 20), one step a line.\n" +
-			match.WindowBegins + ": positions 14 to 20, the whole session ===\n  front step 2: called lookup {\"order\":\"A1\"} → shipped\n" + match.WindowEnds + " ===\n"}
+			match.WindowBegins + ": positions 14 to 20, the whole session ===\n  front step 2: called lookup {\"order\":\"A1\"} → shipped\n" + match.WindowEnds + " ===\n"}.PlacedIn("shop", "")
 }
 
 func testReplayUpsert(t *testing.T, s quality.Store) {

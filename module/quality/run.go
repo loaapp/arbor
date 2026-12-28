@@ -146,10 +146,7 @@ type Run struct {
 	// Probe is a probe's point (its one case, inline); nil for every other
 	// run.
 	Probe *Probe `json:"probe,omitempty" content:"seal"`
-	// Enc is the sealed whole of the row on a node that seals its content: the
-	// row is stored as its clear head (what the stores read) beside it
-	// (module/quality/sealed). Never set by the module.
-	Enc string `json:"$enc,omitempty" content:"seal"`
+	enc   string // the sealed whole of the row on a node that seals (hidden.go)
 }
 
 // RunOwner is what owns a run: its kind and the owner's id (a probe's is
@@ -322,14 +319,10 @@ type Replay struct {
 	// on the fork's timers; its first repeat's, as Until).
 	AdvancedMS int64 `json:"advanced_ms,omitempty" content:"seal"`
 	Timers     int   `json:"timers,omitempty" content:"seal"`
-	// App and Partition are the app and the origin partition of the case the cell
-	// replays: the scope a sealing node seals the replay under.
-	App       string `json:"app,omitempty" content:"clear"`
-	Partition string `json:"partition,omitempty" content:"clear"`
-	// Enc is the sealed whole of the row on a node that seals its content: the
-	// row is stored as its clear head (what the stores read) beside it
-	// (module/quality/sealed). Never set by the module.
-	Enc string `json:"$enc,omitempty" content:"seal"`
+	// the app and the origin partition of the case the cell is of (placeReplay),
+	// which a node that seals content seals the replay under (hidden.go)
+	app, partition string
+	enc            string // the sealed whole of the row on a node that seals (hidden.go)
 }
 
 // UTC is the replay with its times in UTC.
@@ -1444,11 +1437,11 @@ func (m *Module) runCase(ctx context.Context, st *runState, caseID string) {
 // (the case's partition, as for the case's own prefix file). A case that is
 // not at hand leaves what the replay already says.
 func (m *Module) placeReplay(res *Replay, app string, c *Case) {
-	if res.App == "" {
-		res.App = app
+	if res.app == "" {
+		res.app = app
 	}
 	if c != nil {
-		res.Partition = c.Origin.Partition
+		res.partition = c.Origin.Partition
 	}
 }
 

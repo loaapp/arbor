@@ -321,7 +321,10 @@ func runScope(r quality.Run) (domain.ScopeKey, error) {
 }
 func runClass(r quality.Run) string { return "quality.doc:run:" + r.ID }
 
-func replayScope(r quality.Replay) (domain.ScopeKey, error) { return scopeOf(r.App, r.Partition) }
+func replayScope(r quality.Replay) (domain.ScopeKey, error) {
+	app, partition := r.Placed()
+	return scopeOf(app, partition)
+}
 func replayClass(r quality.Replay) string {
 	return "quality.doc:replay:" + r.Run + "/" + r.Case + "/" + r.Arm
 }

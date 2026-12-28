@@ -86,7 +86,7 @@ func TestARowIsSealedUnderThePartitionItsOriginNames(t *testing.T) {
 	require.NoError(t, s.CreateCase(ctx, c))
 	rc, err := inner.GetCase(ctx, "shop", "c1")
 	require.NoError(t, err)
-	parsed, err := domain.ParseSealed(rc.Enc)
+	parsed, err := domain.ParseSealed(rc.Enc())
 	require.NoError(t, err)
 	assert.Equal(t, domain.PartitionScope("shop", "vale"), parsed.Scope)
 
@@ -94,7 +94,7 @@ func TestARowIsSealedUnderThePartitionItsOriginNames(t *testing.T) {
 	c2.Origin.Partition = ""
 	require.NoError(t, s.CreateCase(ctx, c2))
 	rc2, _ := inner.GetCase(ctx, "shop", "c2")
-	parsed, err = domain.ParseSealed(rc2.Enc)
+	parsed, err = domain.ParseSealed(rc2.Enc())
 	require.NoError(t, err)
 	assert.Equal(t, domain.AppScope("shop"), parsed.Scope)
 
@@ -136,7 +136,7 @@ func TestAReplayWithoutAnAppIsRefused(t *testing.T) {
 	_, _, s := rig(t)
 	require.NoError(t, s.CreateRun(ctx, storetest.SampleRun("shop", "r1", storetest.T0)))
 	rp := storetest.SampleReplay("r1", "c1", "base", storetest.T0)
-	rp.App = ""
+	rp = rp.PlacedIn("", "")
 	err := s.PutReplay(ctx, rp)
 	assert.True(t, domain.HasCode(err, domain.CodeContentScopeMismatch), "%v", err)
 }
@@ -156,6 +156,9 @@ func TestTheTagsAndTheHeadsAgree(t *testing.T) {
 		typ := reflect.TypeOf(c.row)
 		for i := 0; i < typ.NumField(); i++ {
 			f := typ.Field(i)
+			if !f.IsExported() { // the hidden carrier of the sealed whole and of a replay's place
+				continue
+			}
 			j := strings.Split(f.Tag.Get("json"), ",")[0]
 			class := f.Tag.Get("content")
 			inHead := false
