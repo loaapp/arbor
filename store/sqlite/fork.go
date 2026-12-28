@@ -228,7 +228,7 @@ func (t *tx) writePlan(plan domain.ForkPlan, own bool) error {
 		if processed == nil {
 			processed = []int64{}
 		}
-		if own {
+		if own || plan.OwnBlob[st.Pos] {
 			ref, err := t.putBlob(st.Entries, st.EntriesDigest)
 			if err != nil {
 				return err
@@ -238,7 +238,8 @@ func (t *tx) writePlan(plan domain.ForkPlan, own bool) error {
 			}
 			continue
 		}
-		// the origin's blob, shared: the fork reads it with plan.Rekey
+		// the origin's blob, shared: the fork reads it with plan.Rekey (and a
+		// sealed fork has none: nothing it shares names an actor)
 		if _, err := t.Exec(`INSERT INTO turn_step (agent_id, session_id, epoch, step, pos, session_step, entries_ref, processed, meter, final, committed_at, notes, projection, content_scope)
 			VALUES (?1, (SELECT session_id FROM agent WHERE id = ?1), ?2, ?3, ?4, ?11, (SELECT entries_ref FROM turn_step WHERE pos = ?5), ?6, ?7, ?8, ?9, ?10, ?12, `+stepScope+`)`,
 			st.AgentID, st.Epoch, st.Step, st.Pos, plan.OriginPos[st.Pos], mustJSON(processed), meterText(st.Meter), boolInt(st.Final), ns(st.CommittedAt), notesText(st.Notes), st.SessionStep, jsonText(st.Projection)); err != nil {
@@ -258,7 +259,7 @@ func (t *tx) writePlan(plan domain.ForkPlan, own bool) error {
 		}
 	}
 	for _, e := range plan.Outbox {
-		if own {
+		if own || plan.OwnBlob[e.Pos] {
 			if err := t.insertOutbox(e); err != nil {
 				return err
 			}

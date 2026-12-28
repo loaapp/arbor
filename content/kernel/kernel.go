@@ -32,10 +32,6 @@ type Store struct {
 	domain.CoordinationStore
 	k      codec
 	sealed bool
-	// forkSealed lets a sealing store fork and import: set only by the
-	// package's own tests (export_test.go), until wave C4 renames the ids
-	// inside sealed values and the refusal goes
-	forkSealed bool
 }
 
 var _ domain.CoordinationStore = (*Store)(nil)
@@ -111,33 +107,14 @@ func (s *Store) FindSessions(ctx context.Context, f domain.SessionFilter) ([]dom
 	return s.k.openSessions(ctx, out)
 }
 
-// ForkSession opens the fork it returns. The rewrite of the origin's ids in
-// what the fork copies (a sealed value is not rewritten by SQL) is C4's.
+// ForkSession is a fork of sealed content (fork.go): the codec plans the
+// fork over the origin's opened rows, seals each value the rename of ids
+// changed, and hands the store those sealed values with the command.
 func (s *Store) ForkSession(ctx context.Context, cmd domain.ForkCmd, now time.Time) (domain.Session, error) {
 	if !s.sealed {
 		return s.CoordinationStore.ForkSession(ctx, cmd, now)
 	}
-	if !s.forkSealed {
-		return domain.Session{}, forkRefused("a fork")
-	}
 	return s.fork(ctx, cmd, now)
-}
-
-func forkRefused(what string) error {
-	return domain.New(domain.CodeContentFork, what+" of sealed content arrives in wave C4: the ids inside sealed values are not renamed yet, so this node refuses it").WithRetryable(false)
-}
-
-// fork is the sealing fork C4 turns on; the tests run it (export_test.go)
-// with the scenarios C4 completes skipped (sealedSkips).
-func (s *Store) fork(ctx context.Context, cmd domain.ForkCmd, now time.Time) (domain.Session, error) {
-	if err := s.sealForkCmd(ctx, &cmd); err != nil {
-		return domain.Session{}, err
-	}
-	ses, err := s.CoordinationStore.ForkSession(ctx, cmd, now)
-	if err != nil {
-		return ses, err
-	}
-	return s.k.openSession(ctx, ses)
 }
 
 // OwedLifecycleCalls opens the successor a call carries and the export of

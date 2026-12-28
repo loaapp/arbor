@@ -96,6 +96,16 @@ type ArtifactSealer interface {
 	// a participant scope of the home's app; otherwise it is refused
 	// (internal.content_scope).
 	PutUnder(ctx context.Context, scope ScopeKey, sessionID, mime string, data []byte, createdBy string, now time.Time) (Artifact, error)
+	// PutIn is Put into the home of a session whose row is not written
+	// yet (a fork's and an import's own documents are put before its rows,
+	// so a failure leaves no session): the caller states the scope the row
+	// will carry, which a sealing store cannot read from a row that is not
+	// there. A row that is there decides: a stated scope that is not its
+	// own is refused (conflict.content_scope), as every content write's
+	// is (D4); a home that is no session's is placed as ever.
+	PutIn(ctx context.Context, scope ScopeKey, sessionID, mime string, data []byte, createdBy string, now time.Time) (Artifact, error)
+	// CopyIn is Copy into such a home.
+	CopyIn(ctx context.Context, scope ScopeKey, fromSessionID, toSessionID, ref string) error
 }
 
 // ValidateArtifactNamed is the semantic validation of a PutNamed, shared by

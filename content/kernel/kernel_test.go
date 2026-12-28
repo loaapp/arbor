@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/content/cipher"
@@ -40,20 +39,19 @@ func TestWrappedMemoryStoreKeepsTheContract(t *testing.T) {
 // the production callers state.
 
 func TestSealedMemoryStoreKeepsTheContract(t *testing.T) {
-	coordtest.RunSkipping(t, func(t *testing.T) domain.CoordinationStore {
-		return coordtest.Stating(kernel.UnsafeAllowFork(kernel.Seal(memory.NewCoordinationStore(), realCipher())))
-	}, sealedSkips())
+	coordtest.Run(t, func(t *testing.T) domain.CoordinationStore {
+		return coordtest.Stating(kernel.Seal(memory.NewCoordinationStore(), realCipher()))
+	})
 }
 
 // The sealing codec over SQLite passes the same suite as over memory.
 func TestSealedSQLiteStoreKeepsTheContract(t *testing.T) {
-	skip := sealedSkips()
-	skip["Bindings/StreamPrevIsTheDefinitionsOnGeneratedSessions"] = "run by the store's integration run (store/sqlite/streamprev_full_test.go)"
+	skip := map[string]string{"Bindings/StreamPrevIsTheDefinitionsOnGeneratedSessions": "run by the store's integration run (store/sqlite/streamprev_full_test.go)"}
 	coordtest.RunSkipping(t, func(t *testing.T) domain.CoordinationStore {
 		st, err := sqlite.Open(filepath.Join(t.TempDir(), "arbor.db"))
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = st.Close() })
-		return coordtest.Stating(kernel.UnsafeAllowFork(kernel.Seal(st, realCipher())))
+		return coordtest.Stating(kernel.Seal(st, realCipher()))
 	}, skip)
 }
 
@@ -70,52 +68,20 @@ func TestWrappedSQLiteStoreKeepsTheContract(t *testing.T) {
 	}, skip)
 }
 
-// c4 is why the scenarios below do not run on the sealing codec yet: a fork
-// or an import renames the ids it copies (the actors', the calls', the
-// messages') with a rewrite the stores make inside the values they hold, and
-// a sealed value is opaque to it. Wave C4 moves that rewrite into the codec,
-// which holds the plaintext; until it lands, a fork or an import of a
-// session on a sealing node keeps the origin's ids inside its sealed content.
-// The plain codec runs every one of them (TestWrappedMemoryStoreKeepsTheContract).
-const c4 = "C4: the fork and import id rewrite does not reach inside sealed values yet"
-
-func sealedSkips() map[string]string {
-	return map[string]string{
-		"Ledger/ActorLedgerFork":                                        c4,
-		"Sessions/ForkKeepsParked":                                      c4,
-		"Sessions/ForkOfAForkReadsItsOwnStates":                         c4,
-		"Sessions/ForkOfAForkRekeysOnce":                                c4,
-		"Sessions/ForkOfAnImportReadsItsOwnStates":                      c4,
-		"Sessions/ForkOfAReplayForkKeepsTheReplayNotes":                 c4,
-		"Sessions/ForkParkAndUnparkByPosition":                          c4,
-		"Sessions/ForkRekeysNotesAtTheirEdges":                          c4,
-		"Sessions/ForkRekeysTheLoopNotesCallIds":                        c4,
-		"Sessions/ForkSession":                                          c4,
-		"Sessions/ForkWithOverlappingIDsRekeysAsRekeyIDs":               c4,
-		"Sessions/ImportAPrefix":                                        c4,
-		"Sessions/ImportDerivesTheIndex":                                c4,
-		"Sessions/ImportDerivesTheIndexPastABounce":                     c4,
-		"Sessions/ImportRekeysTheLoopNotesAndTheBoundNote":              c4,
-		"Sessions/ImportRoundTrip":                                      c4,
-		"Sessions/ImportTwiceIsTwoSessions":                             c4,
-		"Sessions/PrefixOfAForksArchiveIsCut":                           c4,
-		"Steps/ATerminateToAClosingOrClosedChildEndsItsLiveDescendants": c4,
-	}
+// The garbage rule with a fork's own rewritten blobs and the shared ones,
+// through the codec on memory and on SQLite (coordtest.LedgerBlobsSealed).
+func TestSealedLedgerBlobsOnMemory(t *testing.T) {
+	inner := memory.NewCoordinationStore()
+	coordtest.LedgerBlobsSealed(t, coordtest.Stating(kernel.Seal(inner, realCipher())), inner.BlobCount)
 }
 
-// The skip list is only what the guard makes impossible: a scenario that
-// forks or imports. A name that is neither is a scenario hidden by mistake,
-// and the suite already fails on a name it does not have.
-func TestTheSealedSkipsNameOnlyForkAndImportScenarios(t *testing.T) {
-	// two scenarios use a fork or an import without saying so in their name
-	others := map[string]string{
-		"Steps/ATerminateToAClosingOrClosedChildEndsItsLiveDescendants": "imports its forest first",
-		"Ledger/ActorLedgerFork": "reads a fork",
-	}
-	for name := range sealedSkips() {
-		if _, ok := others[name]; ok {
-			continue
-		}
-		assert.Regexp(t, `/(Fork|Import|PrefixOfAFork)`, name, "a skip that is neither a fork nor an import")
-	}
+func TestSealedLedgerBlobsOnSQLite(t *testing.T) {
+	st, err := sqlite.Open(filepath.Join(t.TempDir(), "arbor.db"))
+	require.NoError(t, err)
+	defer st.Close()
+	coordtest.LedgerBlobsSealed(t, coordtest.Stating(kernel.Seal(st, realCipher())), func() int {
+		var n int
+		require.NoError(t, st.DB().QueryRow(`SELECT count(*) FROM ledger_blob`).Scan(&n))
+		return n
+	})
 }

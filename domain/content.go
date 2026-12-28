@@ -46,10 +46,6 @@ const (
 	// digest of its plaintext under its home's scope: a sealing store
 	// names what it holds, a caller's computation is never trusted.
 	CodeContentRef = "conflict.content_ref"
-	// CodeContentFork refuses a fork or an import on a node that seals its
-	// content: the ids inside sealed values are not renamed yet (wave C4),
-	// so the copy would be wrong.
-	CodeContentFork = "unavailable.content_fork"
 )
 
 // The two modes of a node's content, as the content-mode record keeps them.
