@@ -88,6 +88,7 @@ func scenarios() []scenario {
 		{"IngressTwoRoots", scnIngressTwoRoots},
 		{"PartitionAddressJoins", scnPartitionAddressJoins},
 		{"PartitionAddressInstances", scnPartitionAddressInstances},
+		{"PartitionPostMeetsAHandover", scnPartitionPostMeetsAHandover},
 		{"PeerInstances", scnPeerInstances},
 		{"OverlayStory", scnOverlayStory},
 		{"ConsoleDraftsThroughAnAgent", scnConsoleDraftsThroughAnAgent},

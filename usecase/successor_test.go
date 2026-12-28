@@ -26,6 +26,14 @@ import (
 // its final turn.
 func endWith(t *testing.T, e *env, sessionID, outcome string) {
 	t.Helper()
+	endingWith(t, e, sessionID, outcome, true)
+}
+
+// endingWith is endWith that, with finish false, stops after the commit
+// that makes the root closing: the session is still running, its root
+// taking nothing more, the successor not yet owed.
+func endingWith(t *testing.T, e *env, sessionID, outcome string, finish bool) {
+	t.Helper()
 	ctx := context.Background()
 	ses, err := e.coord.GetSession(ctx, sessionID)
 	require.NoError(t, err)
@@ -50,6 +58,9 @@ func endWith(t *testing.T, e *env, sessionID, outcome string) {
 		domain.OutboxSend(domain.OutboxEvent{AgentID: root, Kind: domain.KindOutcome, Payload: json.RawMessage(outcome)}),
 		domain.MessageSend(domain.Message{ID: e.ids.NewID(), SessionID: sessionID, ToAgent: root, FromAgent: root, Kind: domain.KindTerminate,
 			Payload: json.RawMessage(`{"reason":"resolved"}`), DeliverAt: now, CreatedAt: now}))
+	if !finish {
+		return
+	}
 	commit(domain.AgentClosed)
 	got, err := e.coord.GetSession(ctx, sessionID)
 	require.NoError(t, err)
