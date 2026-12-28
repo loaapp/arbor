@@ -123,10 +123,22 @@ func TestAClosedWorkspaceRefusesTheCallsHeldOnIt(t *testing.T) {
 	assert.Contains(t, outs[0], codingmod.CodeWorkspaceClosed)
 	assert.NotContains(t, codingGit(t, remote, "for-each-ref", "refs/heads/arbor"), "/repo", "nothing was pushed")
 
-	// the call is settled: nobody can approve it now
-	calls, err := arbortest.Call0(arbortest.ServiceCaller.Context(n.Ctx), n.App.ListCalls.Coord, sid, n.App.ListCalls.Do)
-	require.NoError(t, err)
-	for _, c := range calls {
-		assert.NotEqual(t, domain.HoldApproval, c.Call.Reason, "no approval waits: %+v", c)
-	}
+	// the call is settled: nobody can approve it now. The model has the denial
+	// while the agent's turn is still open; the held call leaves its state when
+	// that turn commits, so wait on that through the ledger.
+	var waiting []usecase.WaitingCall
+	n.WaitLedger(sid, func(usecase.ReadLedgerResult) bool {
+		calls, err := arbortest.Call0(arbortest.ServiceCaller.Context(n.Ctx), n.App.ListCalls.Coord, sid, n.App.ListCalls.Do)
+		if err != nil {
+			return false
+		}
+		waiting = nil
+		for _, c := range calls {
+			if c.Call.Reason == domain.HoldApproval {
+				waiting = append(waiting, c)
+			}
+		}
+		return len(waiting) == 0
+	})
+	assert.Empty(t, waiting, "no approval waits")
 }
