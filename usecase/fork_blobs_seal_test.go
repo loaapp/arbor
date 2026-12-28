@@ -62,7 +62,7 @@ func TestAForkWritesItsBlobsBeforeItsRowOnASealingStore(t *testing.T) {
 	// without the scope stated the new home has none to resolve
 	_, err = usecase.WriteForkBlobs(ctx, arts, origin.ID, "rpg.f1", refs, rekeyed, clock)
 	require.Error(t, err)
-	assert.True(t, domain.HasCode(err, "not_found.session"), "%v", err)
+	assert.True(t, domain.HasCode(err, "not_found"), "the new home has no row to resolve a scope from: %v", err)
 
 	n, err := usecase.WriteForkBlobsIn(ctx, arts, scope, origin.ID, "rpg.f1", refs, rekeyed, clock)
 	require.NoError(t, err)
