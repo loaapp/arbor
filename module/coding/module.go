@@ -307,6 +307,8 @@ type Module struct {
 	// flight is how many calls run on this node against each actor's host (remote_calls.go), by amu.
 	flight map[string]int
 	active map[string]time.Time
+	// holds are the calls held for a person's approval of an operation on a workspace, by workspace actor and call id, by amu (held_calls.go).
+	holds map[string]map[string]*heldOn
 	// why is the last thing that went wrong with a host that is being made, by actor, in this
 	// process (remote_advance.go): what the host's loss says when its deadline passes.
 	whyMu sync.Mutex
@@ -512,6 +514,7 @@ func (m *Module) Watch(ctx context.Context) error {
 			first = err
 		}
 	}
+	m.keepHeldAwake(ctx)
 	if m.d.Post != nil {
 		if err := m.w.Tick(ctx, m.postDue); err != nil {
 			m.d.Logger.WarnContext(ctx, "coding: the waits' deadlines could not be read", slog.Any("error", err))

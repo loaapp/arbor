@@ -328,6 +328,8 @@ func (m *Module) callTool(ctx context.Context, a module.ActorScope, op string, c
 	}
 	if err := m.approval(ctx, call, ws, op, body); err != nil {
 		if _, held := domain.AsHold(err); held {
+			// the workspace is not idle while a call waits for a person
+			m.noteHold(call.Session, ws.ID, call.Actor, call.CallID)
 			// a call held for a person's approval is in flight until it times out
 			if len(m.d.Provisioners) > 0 { // a node with none has no workspace on a host: nothing is read
 				if row, rerr := m.rowOf(ctx, ws.ID); rerr == nil {

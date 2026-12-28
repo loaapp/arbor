@@ -401,9 +401,13 @@ func (h *codingHost) Answer(ctx context.Context, s module.SessionRef, agent stri
 		return err
 	}
 	payload := map[string]any{"subtype": domain.ClientEventCallAnswer, "call_id": in.CallID}
-	if in.Error != nil {
+	switch {
+	case in.Approved != nil:
+		// a held approval, refused (the workspace closed): a denial with its note
+		payload["approved"], payload["note"] = *in.Approved, in.Note
+	case in.Error != nil:
 		payload["error"] = *in.Error
-	} else {
+	default:
 		payload["result"] = in.Result
 	}
 	raw, err := json.Marshal(payload)

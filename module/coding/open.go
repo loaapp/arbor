@@ -563,6 +563,7 @@ func (m *Module) closeAs(ctx context.Context, actor, reason string) (closed, err
 		return out, err
 	}
 	m.answerEnded(ctx, w, answers)
+	m.settleHeld(ctx, w, reason)
 	return out, nil
 }
 
