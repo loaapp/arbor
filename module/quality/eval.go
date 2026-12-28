@@ -95,29 +95,33 @@ func (j EvalJudge) Shipped() bool { return j.Agent == "" }
 // live session's, where it happened). MatchedAt is when the moment ended (its
 // window's last row); At when it was graded.
 type Grade struct {
-	App        string             `json:"app"`
-	Eval       string             `json:"eval"`
-	Version    int                `json:"version"`
-	Session    string             `json:"session"`
-	Slice      match.Slice        `json:"slice"`
-	Checks     []check.Verdict    `json:"checks,omitempty"`
-	Judge      *JudgeGrade        `json:"judge,omitempty"`
-	Value      *float64           `json:"value"`
-	Measures   map[string]float64 `json:"measures,omitempty"`
-	CostMicros int64              `json:"cost_micros"`
-	Error      string             `json:"error,omitempty"`
-	Ingress    string             `json:"ingress,omitempty"`
-	Revision   int                `json:"revision,omitempty"`
-	Arm        string             `json:"arm,omitempty"`
-	Run        string             `json:"run,omitempty"`
+	App        string             `json:"app" content:"clear"`
+	Eval       string             `json:"eval" content:"clear"`
+	Version    int                `json:"version" content:"clear"`
+	Session    string             `json:"session" content:"clear"`
+	Slice      match.Slice        `json:"slice" content:"clear"`
+	Checks     []check.Verdict    `json:"checks,omitempty" content:"seal"`
+	Judge      *JudgeGrade        `json:"judge,omitempty" content:"seal"`
+	Value      *float64           `json:"value" content:"seal"`
+	Measures   map[string]float64 `json:"measures,omitempty" content:"seal"`
+	CostMicros int64              `json:"cost_micros" content:"seal"`
+	Error      string             `json:"error,omitempty" content:"seal"`
+	Ingress    string             `json:"ingress,omitempty" content:"seal"`
+	Revision   int                `json:"revision,omitempty" content:"seal"`
+	Arm        string             `json:"arm,omitempty" content:"clear"`
+	Run        string             `json:"run,omitempty" content:"clear"`
 	// Partition is the partition of the session graded, as the session
 	// stood when it was graded ("" for an app with no partition, and for a
 	// replay, which belongs to its case): what a partition's erase finds
 	// the grade by.
-	Partition string      `json:"partition,omitempty"`
-	Source    GradeSource `json:"source"`
-	MatchedAt time.Time   `json:"matched_at"`
-	At        time.Time   `json:"at"`
+	Partition string      `json:"partition,omitempty" content:"clear"`
+	Source    GradeSource `json:"source" content:"clear"`
+	MatchedAt time.Time   `json:"matched_at" content:"clear"`
+	At        time.Time   `json:"at" content:"clear"`
+	// Enc is the sealed whole of the row on a node that seals its content: the
+	// row is stored as its clear head (what the stores read) beside it
+	// (module/quality/sealed). Never set by the module.
+	Enc string `json:"$enc,omitempty" content:"seal"`
 }
 
 // JudgeGrade is the judge's part of a grade: who judged (the agent and its

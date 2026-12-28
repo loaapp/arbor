@@ -93,6 +93,7 @@ func schemaStores() []schemaStore {
 // that is in process), conflict.schema_outdated naming each difference
 // otherwise.
 func checkSchema(ctx context.Context, coord domain.CoordinationStore, name string) error {
+	coord = storeBase(coord)
 	var store *schemaStore
 	for _, s := range schemaStores() {
 		if s.name == name {

@@ -6,6 +6,7 @@ import (
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/module"
 	memmod "github.com/loaapp/arbor/module/memory"
+	memsealed "github.com/loaapp/arbor/module/memory/sealed"
 	memmem "github.com/loaapp/arbor/module/memory/store/memory"
 	mempg "github.com/loaapp/arbor/module/memory/store/postgres"
 	memsqlite "github.com/loaapp/arbor/module/memory/store/sqlite"
@@ -23,7 +24,7 @@ import (
 // standardModules is the composer's modules plus the memory module over
 // the node's database, unless the composer registered a module named
 // memory itself (then that one is the node's and mem is nil).
-func standardModules(ctx context.Context, given []module.Module, stores Stores, clock domain.Clock) ([]module.Module, *memmod.Module, error) {
+func standardModules(ctx context.Context, given []module.Module, stores Stores, clock domain.Clock, sealer *domain.ModuleSealer) ([]module.Module, *memmod.Module, error) {
 	for _, m := range given {
 		if m != nil && m.Name() == memmod.Name {
 			return given, nil, nil
@@ -32,6 +33,10 @@ func standardModules(ctx context.Context, given []module.Module, stores Stores, 
 	store, err := MemoryStore(ctx, stores.Coord)
 	if err != nil {
 		return nil, nil, err
+	}
+	if sealer != nil {
+		// a node that seals keeps a note's text sealed under its scope (wave C7)
+		store = memsealed.Wrap(store, *sealer)
 	}
 	mem := memmod.New(store, clock)
 	return append(append([]module.Module{}, given...), mem), mem, nil
@@ -42,6 +47,7 @@ func standardModules(ctx context.Context, given []module.Module, stores Stores, 
 // Postgres through its pool), each migrated here; in process for any other
 // store (the in-memory profile, a test's wrapper).
 func MemoryStore(ctx context.Context, coord domain.CoordinationStore) (memmod.Store, error) {
+	coord = storeBase(coord)
 	switch c := coord.(type) {
 	case *sqlite.Store:
 		s, err := memsqlite.New(c.DB())

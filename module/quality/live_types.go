@@ -66,27 +66,31 @@ const (
 // source the monitor) or why it could not be (Error); the attempts a
 // failure took, and the lease of the node grading it.
 type Match struct {
-	App        string      `json:"app"`
-	Monitor    string      `json:"monitor"`
-	Eval       string      `json:"eval"`
-	Version    int         `json:"version"`
-	Session    string      `json:"session"`
-	Partition  string      `json:"partition,omitempty"`
-	Revision   int         `json:"revision,omitempty"`
-	Ingress    string      `json:"ingress,omitempty"`
-	Slice      match.Slice `json:"slice"`
-	MatchedAt  time.Time   `json:"matched_at"`
-	Trigger    Trigger     `json:"trigger"`
-	Status     string      `json:"status"`
-	DueAt      *time.Time  `json:"due_at,omitempty"`
-	Reason     string      `json:"reason,omitempty"`
-	DecidedAt  *time.Time  `json:"decided_at,omitempty"`
-	Value      *float64    `json:"value,omitempty"`
-	CostMicros int64       `json:"cost_micros"`
-	Error      string      `json:"error,omitempty"`
-	Attempts   int         `json:"attempts,omitempty"`
-	Owner      string      `json:"owner,omitempty"`
-	LeaseUntil time.Time   `json:"lease_until"`
+	App        string      `json:"app" content:"clear"`
+	Monitor    string      `json:"monitor" content:"clear"`
+	Eval       string      `json:"eval" content:"clear"`
+	Version    int         `json:"version" content:"clear"`
+	Session    string      `json:"session" content:"clear"`
+	Partition  string      `json:"partition,omitempty" content:"clear"`
+	Revision   int         `json:"revision,omitempty" content:"clear"`
+	Ingress    string      `json:"ingress,omitempty" content:"clear"`
+	Slice      match.Slice `json:"slice" content:"clear"`
+	MatchedAt  time.Time   `json:"matched_at" content:"clear"`
+	Trigger    Trigger     `json:"trigger" content:"clear"`
+	Status     string      `json:"status" content:"clear"`
+	DueAt      *time.Time  `json:"due_at,omitempty" content:"clear"`
+	Reason     string      `json:"reason,omitempty" content:"seal"`
+	DecidedAt  *time.Time  `json:"decided_at,omitempty" content:"clear"`
+	Value      *float64    `json:"value,omitempty" content:"seal"`
+	CostMicros int64       `json:"cost_micros" content:"clear"`
+	Error      string      `json:"error,omitempty" content:"seal"`
+	Attempts   int         `json:"attempts,omitempty" content:"clear"`
+	Owner      string      `json:"owner,omitempty" content:"clear"`
+	LeaseUntil time.Time   `json:"lease_until" content:"clear"`
+	// Enc is the sealed whole of the row on a node that seals its content: the
+	// row is stored as its clear head (what the stores read) beside it
+	// (module/quality/sealed). Never set by the module.
+	Enc string `json:"$enc,omitempty" content:"seal"`
 }
 
 // Key is the match's key under its app: one per monitor, eval, session and

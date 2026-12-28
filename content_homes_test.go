@@ -25,11 +25,13 @@ func TestEveryModuleHomeHasAPlacement(t *testing.T) {
 			want   domain.ScopeKey
 			sealed bool
 		}{
-			"artifacts, partition": {artifactsmod.Home(app, artifactsmod.PartitionScope("vale")), domain.PartitionScope(app, "vale"), true},
-			"artifacts, app":       {artifactsmod.Home(app, "app"), domain.AppScope(app), true},
-			"quality":              {quality.Home(app), domain.AppScope(app), true},
-			"coding":               {coding.Home(app), domain.AppScope(app), true},
-			"catalog packages":     {catalog.PackageHome(app), "", false},
+			"artifacts, partition":  {artifactsmod.Home(app, artifactsmod.PartitionScope("vale")), domain.PartitionScope(app, "vale"), true},
+			"artifacts, app":        {artifactsmod.Home(app, "app"), domain.AppScope(app), true},
+			"quality, partition":    {quality.Home(app, "vale"), domain.PartitionScope(app, "vale"), true},
+			"quality, no partition": {quality.Home(app, ""), domain.AppScope(app), true},
+			"coding, partition":     {coding.Home(app, "vale"), domain.PartitionScope(app, "vale"), true},
+			"coding, no partition":  {coding.Home(app, ""), domain.AppScope(app), true},
+			"catalog packages":      {catalog.PackageHome(app), "", false},
 		} {
 			got, sealed, err := artifact.ModuleHomeScope(c.home)
 			require.NoError(t, err, "%s %q", name, app)
@@ -38,6 +40,6 @@ func TestEveryModuleHomeHasAPlacement(t *testing.T) {
 		}
 	}
 	// an app no scope admits is refused, never sealed under a guessed key
-	_, _, err := artifact.ModuleHomeScope(quality.Home("r/p"))
+	_, _, err := artifact.ModuleHomeScope(quality.Home("r/p", ""))
 	assert.True(t, domain.HasCode(err, domain.CodeContentHome), "%v", err)
 }

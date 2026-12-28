@@ -109,43 +109,47 @@ type Arm struct {
 // summary. A probe's run is owned by the probe, its id the run's own
 // (Probe: its point, inline).
 type Run struct {
-	ID      string   `json:"id"`
-	App     string   `json:"app"`
-	Label   string   `json:"label,omitempty"`
-	Owner   RunOwner `json:"owner"`
-	Holdout bool     `json:"holdout,omitempty"`
-	Cases   []string `json:"cases"`
-	Arms    []Arm    `json:"arms"`
-	Policy  Policy   `json:"policy"`
+	ID      string   `json:"id" content:"clear"`
+	App     string   `json:"app" content:"clear"`
+	Label   string   `json:"label,omitempty" content:"seal"`
+	Owner   RunOwner `json:"owner" content:"clear"`
+	Holdout bool     `json:"holdout,omitempty" content:"clear"`
+	Cases   []string `json:"cases" content:"seal"`
+	Arms    []Arm    `json:"arms" content:"seal"`
+	Policy  Policy   `json:"policy" content:"seal"`
 	// Space is the keys the tuner may patch (docs/2026-10-23-design-overlay.md §3.5,
 	// §3.6): each a key or a key prefix under domain.OverlayPrefixes.
 	// Stored and read; the tuner is what consumes it.
-	Space []string `json:"space,omitempty"`
+	Space []string `json:"space,omitempty" content:"seal"`
 	// Objective is what the summary ranks the arms by (an experiment's
 	// run): nil ranks none.
-	Objective *Objective `json:"objective,omitempty"`
+	Objective *Objective `json:"objective,omitempty" content:"seal"`
 	// Evals is the version of every eval of the app when the run started,
 	// by name: each replay is graded by them, so two runs measured with
 	// different rulers say so.
-	Evals map[string]int `json:"evals,omitempty"`
+	Evals map[string]int `json:"evals,omitempty" content:"clear"`
 	// Resolutions is what each arm's prompt pointers resolved to when the
 	// run started (docs/2026-10-23-design-overlay.md §3.3), keyed
 	// "<arm>.prompt.<id>", each a domain.PinnedPrompt: every replay pins it.
-	Resolutions map[string]json.RawMessage `json:"resolutions,omitempty"`
-	Status      RunStatus                  `json:"status"`
-	Summary     json.RawMessage            `json:"summary,omitempty"`
-	Error       string                     `json:"error,omitempty"`
-	CreatedAt   time.Time                  `json:"created_at"`
-	CreatedBy   string                     `json:"created_by,omitempty"`
-	StartedAt   *time.Time                 `json:"started_at,omitempty"`
-	DoneAt      *time.Time                 `json:"done_at,omitempty"`
+	Resolutions map[string]json.RawMessage `json:"resolutions,omitempty" content:"seal"`
+	Status      RunStatus                  `json:"status" content:"clear"`
+	Summary     json.RawMessage            `json:"summary,omitempty" content:"seal"`
+	Error       string                     `json:"error,omitempty" content:"seal"`
+	CreatedAt   time.Time                  `json:"created_at" content:"clear"`
+	CreatedBy   string                     `json:"created_by,omitempty" content:"clear"`
+	StartedAt   *time.Time                 `json:"started_at,omitempty" content:"clear"`
+	DoneAt      *time.Time                 `json:"done_at,omitempty" content:"clear"`
 	// StartedBy is who started it; Node the node that runs it (the one
 	// that resumes it when it boots again).
-	StartedBy string `json:"started_by,omitempty"`
-	Node      string `json:"node,omitempty"`
+	StartedBy string `json:"started_by,omitempty" content:"clear"`
+	Node      string `json:"node,omitempty" content:"clear"`
 	// Probe is a probe's point (its one case, inline); nil for every other
 	// run.
-	Probe *Probe `json:"probe,omitempty"`
+	Probe *Probe `json:"probe,omitempty" content:"seal"`
+	// Enc is the sealed whole of the row on a node that seals its content: the
+	// row is stored as its clear head (what the stores read) beside it
+	// (module/quality/sealed). Never set by the module.
+	Enc string `json:"$enc,omitempty" content:"seal"`
 }
 
 // RunOwner is what owns a run: its kind and the owner's id (a probe's is
@@ -275,28 +279,28 @@ func (r Run) resolutionsFor(arm string) domain.PromptResolutions {
 // the point), the compare against the baseline arm's replay, its meter,
 // how its until ended (reached, met, closed, none) and why it ended.
 type Replay struct {
-	Run       string          `json:"run"`
-	Case      string          `json:"case"`
-	Arm       string          `json:"arm"`
-	Session   string          `json:"session,omitempty"`
-	Point     int64           `json:"point,omitempty"`
-	Grades    []Grade         `json:"grades,omitempty"`
-	Compare   json.RawMessage `json:"compare,omitempty"`
-	Meter     domain.Meter    `json:"meter,omitempty"`
-	Until     string          `json:"until,omitempty"`
-	EndReason string          `json:"end_reason,omitempty"`
-	At        time.Time       `json:"at"`
+	Run       string          `json:"run" content:"clear"`
+	Case      string          `json:"case" content:"clear"`
+	Arm       string          `json:"arm" content:"clear"`
+	Session   string          `json:"session,omitempty" content:"seal"`
+	Point     int64           `json:"point,omitempty" content:"seal"`
+	Grades    []Grade         `json:"grades,omitempty" content:"seal"`
+	Compare   json.RawMessage `json:"compare,omitempty" content:"seal"`
+	Meter     domain.Meter    `json:"meter,omitempty" content:"seal"`
+	Until     string          `json:"until,omitempty" content:"seal"`
+	EndReason string          `json:"end_reason,omitempty" content:"seal"`
+	At        time.Time       `json:"at" content:"clear"`
 	// State is the cell's progress: running while its replay runs (Session
 	// and Point name it, Fed counts the given items and the simulated
 	// user's messages posted, so a node that boots again resumes it), done
 	// once it is graded. Failed says the cell could not start or broke
 	// (EndReason the error).
-	State  string `json:"state,omitempty"`
-	Fed    int    `json:"fed,omitempty"`
-	Failed bool   `json:"failed,omitempty"`
+	State  string `json:"state,omitempty" content:"seal"`
+	Fed    int    `json:"fed,omitempty" content:"seal"`
+	Failed bool   `json:"failed,omitempty" content:"seal"`
 	// Simulated is the cell's simulated user (a simulated feed's), written
 	// as soon as its session stands.
-	Simulated *Simulated `json:"simulated,omitempty"`
+	Simulated *Simulated `json:"simulated,omitempty" content:"seal"`
 	// Repeats are a repeated cell's replays (Policy.Repeat above 1), each
 	// written once graded; Repeat is the index of the one in flight, which
 	// Session, Point, Fed and Simulated name while it runs. Once every
@@ -304,20 +308,28 @@ type Replay struct {
 	// with CostSpread beside it, and Session, Point, Compare, Until,
 	// EndReason and Simulated the first repeat's. A cell run once has no
 	// Repeats.
-	Repeat     int         `json:"repeat,omitempty"`
-	Repeats    []Repeat    `json:"repeats,omitempty"`
-	CostSpread *CostSpread `json:"cost_spread,omitempty"`
+	Repeat     int         `json:"repeat,omitempty" content:"seal"`
+	Repeats    []Repeat    `json:"repeats,omitempty" content:"seal"`
+	CostSpread *CostSpread `json:"cost_spread,omitempty" content:"seal"`
 	// Transcript is the replay as it was graded (its first repeat's), as a
 	// judge reads it (match.Transcript over its ledger, the window from
 	// its point to its end marked), at most MaxKeptTranscript bytes: the
 	// cell's view shows it once the replay is purged.
-	Transcript string `json:"transcript,omitempty"`
+	Transcript string `json:"transcript,omitempty" content:"seal"`
 	// AdvancedMS is how far its replay advanced the fork's clock, in
 	// milliseconds, and Timers how many of the fork's messages that made
 	// due (usecase.FeedReplay: the origin's time between its inputs spent
 	// on the fork's timers; its first repeat's, as Until).
-	AdvancedMS int64 `json:"advanced_ms,omitempty"`
-	Timers     int   `json:"timers,omitempty"`
+	AdvancedMS int64 `json:"advanced_ms,omitempty" content:"seal"`
+	Timers     int   `json:"timers,omitempty" content:"seal"`
+	// App and Partition are the app and the origin partition of the case the cell
+	// replays: the scope a sealing node seals the replay under.
+	App       string `json:"app,omitempty" content:"clear"`
+	Partition string `json:"partition,omitempty" content:"clear"`
+	// Enc is the sealed whole of the row on a node that seals its content: the
+	// row is stored as its clear head (what the stores read) beside it
+	// (module/quality/sealed). Never set by the module.
+	Enc string `json:"$enc,omitempty" content:"seal"`
 }
 
 // UTC is the replay with its times in UTC.
@@ -956,6 +968,11 @@ func (m *Module) cancelLeft(ctx context.Context, r Run) {
 				continue
 			}
 			res := Replay{Run: r.ID, Case: c, Arm: a.Name, State: ReplayDone, Failed: true, EndReason: EndCancelled, At: now}
+			var kept *Case
+			if got, err := m.d.Store.GetCase(ctx, r.App, c); err == nil {
+				kept = &got
+			}
+			m.placeReplay(&res, r.App, kept)
 			if err := m.d.Store.PutReplay(ctx, res); err != nil {
 				m.d.Logger.WarnContext(ctx, "quality: a cancelled run's cell was not marked", "run", r.ID, "case", c, "arm", a.Name, "err", err)
 			}
@@ -1422,6 +1439,19 @@ func (m *Module) runCase(ctx context.Context, st *runState, caseID string) {
 // put writes a cell's replay and remembers it (its simulated user and its
 // repeats copied, so the cell's later moves never reach the copy
 // remembered).
+// placeReplay says whose a replay is: the app and the partition its case's
+// content is from, which a node that seals content seals the replay under
+// (the case's partition, as for the case's own prefix file). A case that is
+// not at hand leaves what the replay already says.
+func (m *Module) placeReplay(res *Replay, app string, c *Case) {
+	if res.App == "" {
+		res.App = app
+	}
+	if c != nil {
+		res.Partition = c.Origin.Partition
+	}
+}
+
 func (m *Module) put(ctx context.Context, st *runState, res Replay) {
 	st.wmu.Lock()
 	defer st.wmu.Unlock()
@@ -1431,6 +1461,7 @@ func (m *Module) put(ctx context.Context, st *runState, res Replay) {
 	}
 	res.Repeats = slices.Clone(res.Repeats)
 	res.Grades = slices.Clone(res.Grades)
+	m.placeReplay(&res, st.run.App, st.cases[res.Case])
 	st.mu.Lock()
 	st.replays[cellKey(res.Case, res.Arm)] = res
 	st.mu.Unlock()
@@ -1651,7 +1682,7 @@ func (m *Module) startReplay(ctx context.Context, r Run, c *Case, a Arm, idx, n 
 	}
 	switch {
 	case c.Origin.Prefix != "":
-		file, err := m.Prefix(ctx, r.App, c.Origin.Prefix)
+		file, err := m.PrefixIn(ctx, r.App, c.Origin.Partition, c.Origin.Prefix)
 		if domain.HasCode(err, "not_found") {
 			return Started{}, domain.New("not_found.quality_prefix",
 				"case "+c.ID+" ("+c.Name+") has no prefix file "+c.Origin.Prefix+" in the app's home: a delete of the case that stopped half-way took it; delete the case (arbor quality case rm) and cut it again")

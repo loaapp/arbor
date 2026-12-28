@@ -8,14 +8,20 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/loaapp/arbor/content/sealtest"
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/module/schedules"
+	"github.com/loaapp/arbor/module/schedules/sealed"
 	"github.com/loaapp/arbor/module/schedules/store/memory"
 	"github.com/loaapp/arbor/module/schedules/storetest"
 )
 
 func TestContract(t *testing.T) {
 	storetest.Run(t, func(*testing.T) schedules.Store { return memory.New() })
+}
+
+func TestContractSealed(t *testing.T) {
+	storetest.Run(t, func(*testing.T) schedules.Store { return sealed.Wrap(memory.New(), sealtest.New().Sealer) })
 }
 
 func TestDown(t *testing.T) {

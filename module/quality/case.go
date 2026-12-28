@@ -25,30 +25,34 @@ import (
 // while the experiment iterates, graded once by its holdout run).
 // Immutable but for its holdout; deleted explicitly, or with its owner.
 type Case struct {
-	ID         string             `json:"id"`
-	App        string             `json:"app"`
-	Name       string             `json:"name"`
-	Experiment string             `json:"experiment,omitempty"`
-	Benchmark  string             `json:"benchmark,omitempty"`
-	Holdout    bool               `json:"holdout,omitempty"`
-	Regression bool               `json:"regression,omitempty"`
-	Origin     Origin             `json:"origin"`
-	Slice      *match.Slice       `json:"slice,omitempty"`
-	Grades     []Grade            `json:"grades,omitempty"`
-	Intercepts []domain.Intercept `json:"intercepts,omitempty"`
-	Scenario   string             `json:"scenario,omitempty"`
-	Seed       *int64             `json:"seed,omitempty"`
-	Feed       Feed               `json:"feed"`
-	Until      Until              `json:"until"`
-	Source     *Source            `json:"source,omitempty"`
-	CreatedAt  time.Time          `json:"created_at"`
-	CreatedBy  string             `json:"created_by,omitempty"`
+	ID         string             `json:"id" content:"clear"`
+	App        string             `json:"app" content:"clear"`
+	Name       string             `json:"name" content:"seal"`
+	Experiment string             `json:"experiment,omitempty" content:"clear"`
+	Benchmark  string             `json:"benchmark,omitempty" content:"clear"`
+	Holdout    bool               `json:"holdout,omitempty" content:"clear"`
+	Regression bool               `json:"regression,omitempty" content:"clear"`
+	Origin     Origin             `json:"origin" content:"clear"`
+	Slice      *match.Slice       `json:"slice,omitempty" content:"seal"`
+	Grades     []Grade            `json:"grades,omitempty" content:"seal"`
+	Intercepts []domain.Intercept `json:"intercepts,omitempty" content:"seal"`
+	Scenario   string             `json:"scenario,omitempty" content:"seal"`
+	Seed       *int64             `json:"seed,omitempty" content:"seal"`
+	Feed       Feed               `json:"feed" content:"seal"`
+	Until      Until              `json:"until" content:"seal"`
+	Source     *Source            `json:"source,omitempty" content:"seal"`
+	CreatedAt  time.Time          `json:"created_at" content:"clear"`
+	CreatedBy  string             `json:"created_by,omitempty" content:"clear"`
 	// Transcript is the original as it stood when the case was cut, as a
 	// judge reads it (match.Transcript: its slice, else everything past
 	// its point, the window marked), at most MaxKeptTranscript bytes; ""
 	// a fresh start's, or an original the node could not read. A cell
 	// shows it once the original is gone.
-	Transcript string `json:"transcript,omitempty"`
+	Transcript string `json:"transcript,omitempty" content:"seal"`
+	// Enc is the sealed whole of the row on a node that seals its content: the
+	// row is stored as its clear head (what the stores read) beside it
+	// (module/quality/sealed). Never set by the module.
+	Enc string `json:"$enc,omitempty" content:"seal"`
 }
 
 // Source is where a case came from: the probe it was kept from, the case
@@ -459,13 +463,9 @@ func (m *Module) writeCase(ctx context.Context, app, by string, c Case) (Case, e
 		}
 	case o.Prefix != "":
 		// the origin of a file named by its digest is the origin of the
-		// cases holding it: a file no case holds names none, and is refused
-		if _, err := m.d.Blobs.Stat(ctx, Home(app), blobRef(o.Prefix)); err != nil {
-			if domain.HasCode(err, "not_found") {
-				return Case{}, domain.Invalid("the app holds no such prefix", domain.FieldDetail("origin.prefix", "unknown", "no prefix "+o.Prefix))
-			}
-			return Case{}, err
-		}
+		// cases holding it: a file no case holds names none, and is refused.
+		// The file's home is its origin's partition's, so the holders are
+		// read before the file is.
 		holders, err := m.d.Store.CasesWithPrefix(ctx, app, o.Prefix)
 		if err != nil {
 			return Case{}, err
@@ -477,6 +477,12 @@ func (m *Module) writeCase(ctx context.Context, app, by string, c Case) (Case, e
 		if err != nil {
 			return Case{}, err
 		}
+		if _, err := m.d.Blobs.Stat(ctx, Home(app, h.Origin.Partition), blobRef(o.Prefix)); err != nil {
+			if domain.HasCode(err, "not_found") {
+				return Case{}, domain.Invalid("the app holds no such prefix", domain.FieldDetail("origin.prefix", "unknown", "no prefix "+o.Prefix))
+			}
+			return Case{}, err
+		}
 		c.Origin.App, c.Origin.Partition = h.Origin.App, h.Origin.Partition
 	}
 	if err := m.d.Store.CreateCase(ctx, c); err != nil {
@@ -485,8 +491,8 @@ func (m *Module) writeCase(ctx context.Context, app, by string, c Case) (Case, e
 	// a delete of the last case holding the file may have raced this one:
 	// the case holds its file
 	if data != nil {
-		if _, err := m.d.Blobs.Stat(ctx, Home(app), blobRef(c.Origin.Prefix)); domain.HasCode(err, "not_found") {
-			if _, err := m.d.Blobs.Put(ctx, Home(app), domain.ArchiveMime, data, by, c.CreatedAt); err != nil {
+		if _, err := m.d.Blobs.Stat(ctx, Home(app, c.Origin.Partition), blobRef(c.Origin.Prefix)); domain.HasCode(err, "not_found") {
+			if _, err := m.d.Blobs.Put(ctx, Home(app, c.Origin.Partition), domain.ArchiveMime, data, by, c.CreatedAt); err != nil {
 				return Case{}, err
 			}
 		}
@@ -545,7 +551,7 @@ func (m *Module) capture(ctx context.Context, app, session string, at int64) (st
 			return "", Captured{}, err
 		}
 		if ok {
-			if _, err := m.d.Blobs.Stat(ctx, Home(app), blobRef(prev.Origin.Prefix)); err == nil {
+			if _, err := m.d.Blobs.Stat(ctx, Home(app, prev.Origin.Partition), blobRef(prev.Origin.Prefix)); err == nil {
 				return prev.Origin.Prefix, Captured{App: app, OriginApp: prev.Origin.App, OriginPartition: prev.Origin.Partition, Head: at}, nil
 			} else if !domain.HasCode(err, "not_found") {
 				return "", Captured{}, err
@@ -562,7 +568,7 @@ func (m *Module) capture(ctx context.Context, app, session string, at int64) (st
 	if len(got.Data) == 0 {
 		return "", Captured{}, domain.Internal("quality: the archive of "+session+" is empty", nil)
 	}
-	art, err := m.d.Blobs.Put(ctx, Home(app), domain.ArchiveMime, got.Data, "quality", m.d.Clock.Now().UTC())
+	art, err := m.d.Blobs.Put(ctx, Home(app, got.OriginPartition), domain.ArchiveMime, got.Data, "quality", m.d.Clock.Now().UTC())
 	if err != nil {
 		return "", Captured{}, err
 	}
@@ -664,7 +670,7 @@ func (m *Module) DeleteCase(ctx context.Context, app, id string) error {
 			return err
 		}
 		if !slices.ContainsFunc(holders, func(h string) bool { return h != id }) {
-			if _, err := m.d.Blobs.Delete(ctx, Home(app), blobRef(c.Origin.Prefix)); err != nil {
+			if _, err := m.d.Blobs.Delete(ctx, Home(app, c.Origin.Partition), blobRef(c.Origin.Prefix)); err != nil {
 				return fmt.Errorf("quality: the prefix file of case %s stays, so the case does too (delete it again): %w", id, err)
 			}
 		}
@@ -675,7 +681,25 @@ func (m *Module) DeleteCase(ctx context.Context, app, id string) error {
 // Prefix is a prefix file of app: an archive file an import makes a
 // session of. not_found.quality_prefix.
 func (m *Module) Prefix(ctx context.Context, app, digest string) ([]byte, error) {
-	_, data, err := m.d.Blobs.Get(ctx, Home(app), blobRef(digest))
+	// the file's home is its origin's partition's: the cases holding it say which
+	holders, err := m.d.Store.CasesWithPrefix(ctx, app, digest)
+	if err != nil {
+		return nil, err
+	}
+	if len(holders) == 0 {
+		return nil, domain.NotFound("quality_prefix", digest)
+	}
+	h, err := m.d.Store.GetCase(ctx, app, holders[0])
+	if err != nil {
+		return nil, err
+	}
+	return m.PrefixIn(ctx, app, h.Origin.Partition, digest)
+}
+
+// PrefixIn is Prefix of the file whose origin's partition the caller knows
+// (a case's Origin.Partition).
+func (m *Module) PrefixIn(ctx context.Context, app, partition, digest string) ([]byte, error) {
+	_, data, err := m.d.Blobs.Get(ctx, Home(app, partition), blobRef(digest))
 	if domain.HasCode(err, "not_found") {
 		return nil, domain.NotFound("quality_prefix", digest)
 	}

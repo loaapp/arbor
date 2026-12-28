@@ -270,7 +270,7 @@ func (m *Module) browser(ctx context.Context, _ engine.Call, w Workspace, e *eng
 	result := map[string]any{"text": text}
 	if len(res.Images) > 0 && m.d.Blobs != nil {
 		img := res.Images[0]
-		art, err := m.d.Blobs.Put(ctx, Home(w.App), img.MIME, img.Data, Name, m.d.Clock.Now())
+		art, err := m.d.Blobs.Put(ctx, Home(w.App, w.Partition), img.MIME, img.Data, Name, m.d.Clock.Now())
 		if err != nil {
 			return engine.Reply{}, err
 		}
@@ -278,7 +278,7 @@ func (m *Module) browser(ctx context.Context, _ engine.Call, w Workspace, e *eng
 		note := fmt.Sprintf("%s\n[the screenshot is kept as %s for the person to see]", text, art.Ref)
 		result = map[string]any{"parts": []map[string]any{
 			{"type": domain.PartInputText, "text": note},
-			{"type": domain.PartInputImage, "image": map[string]any{"artifact": art.Ref, "scope": Home(w.App), "mime": img.MIME}},
+			{"type": domain.PartInputImage, "image": map[string]any{"artifact": art.Ref, "scope": Home(w.App, w.Partition), "mime": img.MIME}},
 		}}
 	}
 	return engine.Reply{Result: mustJSON(result), Fact: &engine.Fact{Kind: FactBrowser, Body: mustJSON(body)}}, nil

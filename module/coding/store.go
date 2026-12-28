@@ -74,55 +74,55 @@ func (s HostState) Valid() bool {
 type HostPlacement struct {
 	// Backend is the provisioner that made the host, ID its handle there and
 	// Endpoint where the daemon answers; each "" until known.
-	Backend  string
-	ID       string
-	Endpoint string
+	Backend  string `content:"clear"`
+	ID       string `content:"clear"`
+	Endpoint string `content:"clear"`
 	// State is the host's state; "" for a local workspace.
-	State HostState
+	State HostState `content:"clear"`
 	// Generation counts the hosts the workspace has had (a rebuild after a
 	// loss is the next generation); it never goes down.
-	Generation int
+	Generation int `content:"clear"`
 	// Version counts the changes of the host (Store.SetHost adds one to it
 	// on every change): the compare-and-set is on it, so of two nodes that
 	// read the same host and each change it, one swaps, whether or not
 	// the change moves the state. The store keeps it; a to's own is ignored.
-	Version int
+	Version int `content:"clear"`
 	// Reason is why the host is lost or closed, in words an agent can read.
-	Reason string
+	Reason string `content:"seal"`
 	// Deadline bounds the state: a provisioning host not ready by then is
 	// lost. The zero value is none.
-	Deadline time.Time
+	Deadline time.Time `content:"clear"`
 	// NextAt is when the sweep next needs to look at the row (Store.Hosts
 	// reads the rows due by it); the zero value is now.
-	NextAt time.Time
+	NextAt time.Time `content:"clear"`
 	// CreatedAt is when this host was made, ActiveAt when it was last in use
 	// (set when it opens and by an operation, written at most once a minute
 	// per workspace per node; the idle stop reads it; zeroed when the host
 	// ends) and StateAt the last change of State (the keep expiry of a stopped
 	// or lost host reads it); each zero when not yet known.
-	CreatedAt time.Time
-	ActiveAt  time.Time
-	StateAt   time.Time
+	CreatedAt time.Time `content:"clear"`
+	ActiveAt  time.Time `content:"clear"`
+	StateAt   time.Time `content:"clear"`
 	// TokenSHA256 is the hex SHA-256 of the host's bearer token, the hash
 	// alone: the row never holds the token, which only the module derives
 	// or holds in memory and the secret plane keeps.
-	TokenSHA256 string
+	TokenSHA256 string `content:"clear"`
 	// ReadyShown says the actor was told the host is ready; false while a
 	// notice is owed.
-	ReadyShown bool
+	ReadyShown bool `content:"clear"`
 	// AttendNode and AttendUntil are the lease of the node driving the host
 	// (Store.Attend): one node at a time advances a provisioning host.
-	AttendNode  string
-	AttendUntil time.Time
+	AttendNode  string    `content:"clear"`
+	AttendUntil time.Time `content:"clear"`
 	// SavedAt is when the workspace was last saved to its remote.
-	SavedAt time.Time
+	SavedAt time.Time `content:"clear"`
 	// SaveFailures counts the saves of this open host that were not whole since the last whole one, SaveCause
 	// says why the last was not (the daemon's own words, cut to MaxSaveCause, kept as text and never read
 	// back) and EndsBy when the host ends at the latest, where that is known: a host that holds work no save
 	// carried says so on its row (remote_ephemeral.go).
-	SaveFailures int
-	SaveCause    string
-	EndsBy       time.Time
+	SaveFailures int       `content:"clear"`
+	SaveCause    string    `content:"seal"`
+	EndsBy       time.Time `content:"clear"`
 }
 
 // MaxSaveCause is the longest cause of a failed save the row keeps.
@@ -144,58 +144,58 @@ const (
 // opened under).
 type Workspace struct {
 	// Actor is the workspace actor's id, the row's key.
-	Actor   string
-	Session string
-	App     string
+	Actor   string `content:"clear"`
+	Session string `content:"clear"`
+	App     string `content:"clear"`
 	// Partition is the session's partition ("" for none): every secret the
 	// workspace resolves (coding.env, the browser's redaction, the
 	// repository's credential) is looked up in its app and partition
 	// (docs/configuration-model.md §7).
-	Partition string
+	Partition string `content:"clear"`
 	// Name is the actor's name among its siblings: the agent's tools name a
 	// workspace by it.
-	Name string
+	Name string `content:"clear"`
 	// Alias is the repository alias it opened (coding.repo.<alias>), "" for
 	// a local workspace; Local the existing clone a local workspace works
 	// beside (coding.workspace.local), made canonical.
-	Alias string
-	Local string
+	Alias string `content:"clear"`
+	Local string `content:"clear"`
 	// Remote is the URL it clones from (the alias's, or the local clone's
 	// origin, "" when it has none).
-	Remote string
+	Remote string `content:"clear"`
 	// Mirror is the repository the work tree is a worktree of: the bare
 	// mirror of the remote under --coding-home, or the local clone. Clone is
 	// the work tree.
-	Mirror string
-	Clone  string
+	Mirror string `content:"clear"`
+	Clone  string `content:"clear"`
 	// StateDir is the engine's state (engine/state/files): its processes,
 	// their output, what an operation kept. Node is the node that holds the
 	// tree and the state.
-	StateDir string
-	Node     string
+	StateDir string `content:"clear"`
+	Node     string `content:"clear"`
 	// Branch is the session's branch (arbor/<session>/<name>, or the
 	// spawn's); Base the commit it opened at; Head the newest commit the
 	// module made or saw on it.
-	Branch string
-	Base   string
-	Head   string
-	State  string
+	Branch string `content:"clear"`
+	Base   string `content:"clear"`
+	Head   string `content:"clear"`
+	State  string `content:"clear"`
 	// Origin is the actor a fork's workspace was copied from (StateForked);
 	// "" for one opened afresh.
-	Origin string
+	Origin string `content:"clear"`
 	// Policy is the environment's coding settings as the workspace opened
 	// under them (Policy, as JSON): a workspace keeps one policy for its
 	// life.
-	Policy json.RawMessage
+	Policy json.RawMessage `content:"clear"`
 	// LeftOut is what the last checkpoint left out of the tree's commit: the
 	// protected paths a command put there, which the engine never commits or
 	// pushes (docs/2026-11-09-design-coding-tools.md §4). The zero value says none.
-	LeftOut  LeftOut
-	OpenedAt time.Time
-	ClosedAt time.Time
+	LeftOut  LeftOut   `content:"clear"`
+	OpenedAt time.Time `content:"clear"`
+	ClosedAt time.Time `content:"clear"`
 	// Host is where a remote workspace's host is; the zero value is a local
 	// workspace, whose tree is on Node.
-	Host HostPlacement
+	Host HostPlacement `content:"clear"`
 }
 
 // LeftOutListed is how many names of the paths a checkpoint left out the
@@ -206,18 +206,18 @@ const LeftOutListed = 20
 // names (path and change, at most LeftOutListed), how many paths in all, and
 // whether the tree is dirty by them alone (the engine's Checkpointed).
 type LeftOut struct {
-	Names []string `json:"names,omitempty"`
-	Total int      `json:"total,omitempty"`
+	Names []string `json:"names,omitempty" content:"clear"`
+	Total int      `json:"total,omitempty" content:"clear"`
 	// Hidden is how many of Total are paths the owner hides from reading
 	// (coding.paths.deny_read): counted, never named, since a hidden path's
 	// existence is the owner's (Names are protected paths alone).
-	Hidden int  `json:"hidden,omitempty"`
-	Only   bool `json:"only,omitempty"`
+	Hidden int  `json:"hidden,omitempty" content:"clear"`
+	Only   bool `json:"only,omitempty" content:"clear"`
 	// Inherited says the set is the origin's, copied when a fork's row was
 	// made (SessionForkedAs): those paths are not in the fork's tree. A
 	// checkpoint of the fork's own replaces the set with its own, never
 	// inherited. It lives in the row's JSON text; no column.
-	Inherited bool `json:"inherited,omitempty"`
+	Inherited bool `json:"inherited,omitempty" content:"clear"`
 }
 
 func (l LeftOut) equal(o LeftOut) bool {
@@ -249,12 +249,12 @@ func (l LeftOut) Any() bool { return l.Total > 0 }
 // Placed is what a fork's first operation made of its row (Materialize):
 // the tree on this node, its state directory and its branch at the commit.
 type Placed struct {
-	Node     string
-	Clone    string
-	StateDir string
-	Branch   string
-	Base     string
-	Head     string
+	Node     string `content:"clear"`
+	Clone    string `content:"clear"`
+	StateDir string `content:"clear"`
+	Branch   string `content:"clear"`
+	Base     string `content:"clear"`
+	Head     string `content:"clear"`
 }
 
 // ApprovalStore keeps a person's approval of an agent's command (its
@@ -274,18 +274,20 @@ type ApprovalStore interface {
 // host it was first sent to, and who holds it now (a lease, so that two nodes handed the same call do
 // not both send it). It says nothing of what the call did.
 type CallRecord struct {
-	Actor, Session, CallID string
-	Generation             int
+	Actor      string `content:"clear"`
+	Session    string `content:"clear"`
+	CallID     string `content:"clear"`
+	Generation int    `content:"clear"`
 	// Holder is the node sending the call, until Until: a node that finds the call held by another
 	// node, within its lease, does not send it.
-	Holder string
-	Until  time.Time
-	At     time.Time
+	Holder string    `content:"clear"`
+	Until  time.Time `content:"clear"`
+	At     time.Time `content:"clear"`
 	// Attempts counts the times a node took the call to send it (1 at the first), so that a repeat is told from
 	// the first send; Outcome is what the last send came to when it ended (the Outcome constants), "" while it is
 	// not known (a send is on record with no answer).
-	Attempts int
-	Outcome  string
+	Attempts int    `content:"clear"`
+	Outcome  string `content:"clear"`
 }
 
 // What a send of a changing call came to, as EndCall records it.
@@ -321,12 +323,16 @@ type CallStore interface {
 // again. EndsBy is when the backend ends the host by itself at the latest (zero: no stated end), after
 // which the debt is dropped.
 type OwedDestroy struct {
-	Backend, Handle, Actor, Session string
-	Generation                      int
-	FirstFailure, NextAttempt       time.Time
-	EndsBy                          time.Time
-	Attempts                        int
-	Cause                           string
+	Backend      string    `content:"clear"`
+	Handle       string    `content:"clear"`
+	Actor        string    `content:"clear"`
+	Session      string    `content:"clear"`
+	Generation   int       `content:"clear"`
+	FirstFailure time.Time `content:"clear"`
+	NextAttempt  time.Time `content:"clear"`
+	EndsBy       time.Time `content:"clear"`
+	Attempts     int       `content:"clear"`
+	Cause        string    `content:"seal"`
 }
 
 // OwedStore keeps the destroys that are owed. There is no lease on a debt: two nodes may ask the backend for the same destroy at the same

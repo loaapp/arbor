@@ -1106,7 +1106,7 @@ func TestACellOfACaseWhoseFileIsGone(t *testing.T) {
 	require.NoError(t, err)
 	shipsEval(t, f)
 	base, _ := twoArms(t, f)
-	ok, err := f.blobs.Delete(ctx, quality.Home("shop"), "art_"+c.Origin.Prefix)
+	ok, err := f.blobs.Delete(ctx, quality.Home("shop", ""), "art_"+c.Origin.Prefix)
 	require.NoError(t, err)
 	require.True(t, ok)
 	r, err := planRun(t, f, quality.Run{Cases: []string{c.ID}, Arms: armsWith(base, base)})

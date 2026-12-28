@@ -66,7 +66,7 @@ func TestErasingAPartitionPurgesTheImportsOfItsArchives(t *testing.T) {
 	}
 
 	// The quality module's half: a case cut from the partition's session
-	// holds a prefix file of it under quality.Home(app) and its transcript;
+	// holds a prefix file of it under quality.Home(app, partition) and its transcript;
 	// the erase takes both, and another partition's case stays.
 	_, err := n.App.Quality.PutBenchmark(ops.Context(n.Ctx), app, "ops", "smoke", quality.BenchmarkBody{})
 	require.NoError(t, err)
@@ -79,9 +79,12 @@ func TestErasingAPartitionPurgesTheImportsOfItsArchives(t *testing.T) {
 		return c
 	}
 	mineCase, theirCase := cut(mine), cut(theirs)
-	prefixes, err := n.App.Stores.Artifacts.List(n.Ctx, quality.Home(app))
+	prefixes, err := n.App.Stores.Artifacts.List(n.Ctx, quality.Home(app, "ashfall"))
 	require.NoError(t, err)
-	require.Len(t, prefixes, 2, "one prefix file per case")
+	require.Len(t, prefixes, 1, "a prefix file per case, in its partition's home")
+	prefixes, err = n.App.Stores.Artifacts.List(n.Ctx, quality.Home(app, "emberfall"))
+	require.NoError(t, err)
+	require.Len(t, prefixes, 1)
 
 	res, err := n.App.ErasePartition.Do(svc.Context(n.Ctx), usecase.ErasePartitionCmd{App: app, Partition: "ashfall"})
 	require.NoError(t, err)
@@ -103,7 +106,10 @@ func TestErasingAPartitionPurgesTheImportsOfItsArchives(t *testing.T) {
 	assert.True(t, domain.HasCode(err, "not_found"), "the partition's case is erased: %v", err)
 	_, err = n.App.Quality.GetCase(n.Ctx, app, theirCase.ID)
 	assert.NoError(t, err, "another partition's case stays")
-	prefixes, err = n.App.Stores.Artifacts.List(n.Ctx, quality.Home(app))
+	prefixes, err = n.App.Stores.Artifacts.List(n.Ctx, quality.Home(app, "ashfall"))
+	require.NoError(t, err)
+	assert.Empty(t, prefixes, "the erased partition's prefix files are gone")
+	prefixes, err = n.App.Stores.Artifacts.List(n.Ctx, quality.Home(app, "emberfall"))
 	require.NoError(t, err)
 	assert.Len(t, prefixes, 1, "only the other partition's prefix file stays")
 

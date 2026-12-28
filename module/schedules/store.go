@@ -12,39 +12,39 @@ import (
 // the latest firing went, and the lease of the node firing a tick. The
 // module's own row, never the kernel's.
 type Run struct {
-	App  string
-	Name string
+	App  string `content:"clear"`
+	Name string `content:"clear"`
 	// Spec is the spec NextAt was computed from, as ScheduleSpec.String
 	// writes it; "" once the schedule was disarmed (no spec, or no longer
 	// declared), when NextAt is zero.
-	Spec string
+	Spec string `content:"clear"`
 	// NextAt is the tick due next: the time the spec names, never the
 	// time a firing is made (a missed tick is made late, once).
-	NextAt time.Time
+	NextAt time.Time `content:"clear"`
 	// Attempts are the failed attempts at the tick NextAt names, RetryAt
 	// when the next one is due (zero: none pending, the tick is due at
 	// NextAt).
-	Attempts int
-	RetryAt  time.Time
+	Attempts int       `content:"clear"`
+	RetryAt  time.Time `content:"clear"`
 	// The latest firing: the tick it was for, when it was made, its
 	// outcome (domain.ScheduleFired, …Skipped, …Failed), the session it
 	// reached or opened (or the running one a skip deferred to), its error.
-	LastTick    time.Time
-	LastAt      time.Time
-	LastOutcome string
-	LastSession string
-	LastError   string
+	LastTick    time.Time `content:"clear"`
+	LastAt      time.Time `content:"clear"`
+	LastOutcome string    `content:"clear"`
+	LastSession string    `content:"clear"`
+	LastError   string    `content:"seal"`
 	// Owner is the node firing NextAt's tick, until LeaseUntil: another
 	// node takes the tick only after the lease ran out (Claim).
-	Owner      string
-	LeaseUntil time.Time
+	Owner      string    `content:"clear"`
+	LeaseUntil time.Time `content:"clear"`
 	// PausedReason is why the module itself holds the schedule paused
 	// ("" when it does not): the environment's own pause (schedule.<name>.
 	// paused) is the settings', never here. A paused run fires and leases
 	// nothing; only Resume clears it, whatever else changes the run.
-	PausedReason string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	PausedReason string    `content:"clear"`
+	CreatedAt    time.Time `content:"clear"`
+	UpdatedAt    time.Time `content:"clear"`
 }
 
 // PausedPartitionErased is the PausedReason of a schedule paused because
@@ -65,14 +65,14 @@ func (r Run) DueAt() time.Time {
 // opened it) or the running session a skip deferred to, and the error a
 // failure ended with.
 type Firing struct {
-	App     string
-	Name    string
-	Tick    time.Time
-	At      time.Time
-	Outcome string
-	Session string
-	Opened  bool
-	Error   string
+	App     string    `content:"clear"`
+	Name    string    `content:"clear"`
+	Tick    time.Time `content:"clear"`
+	At      time.Time `content:"clear"`
+	Outcome string    `content:"clear"`
+	Session string    `content:"clear"`
+	Opened  bool      `content:"clear"`
+	Error   string    `content:"seal"`
 }
 
 // Store is the schedules module's storage: a memory, a SQLite and a

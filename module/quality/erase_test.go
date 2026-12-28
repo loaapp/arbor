@@ -83,14 +83,20 @@ func newErasure(t *testing.T) *erasure {
 	return e
 }
 
+// holds says the app's blob store holds the prefix file in the home of any
+// of the partitions these tests use (a prefix lives in its origin partition's
+// home, which carries the partition: owner D16).
 func (e *erasure) holds(t *testing.T, app, prefix string) bool {
 	t.Helper()
-	_, err := e.blobs.Stat(context.Background(), quality.Home(app), "art_"+prefix)
-	if domain.HasCode(err, "not_found") {
-		return false
+	for _, partition := range []string{"", "acme", "globex", "p1"} {
+		_, err := e.blobs.Stat(context.Background(), quality.Home(app, partition), "art_"+prefix)
+		if domain.HasCode(err, "not_found") {
+			continue
+		}
+		require.NoError(t, err)
+		return true
 	}
-	require.NoError(t, err)
-	return true
+	return false
 }
 
 func caseIDs(t *testing.T, m *quality.Module, app string) []string {
