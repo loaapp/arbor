@@ -367,6 +367,19 @@ func WithAuthenticator(a domain.Authenticator) Option {
 	}
 }
 
+// WithSignInURL names the page a person signs in at, for a deployment whose
+// sign-in is an authenticator of its own (WithAuthenticator) and has no OIDC
+// issuer: published as auth.sign_in.url in GET /v1/capabilities, never
+// followed by the node. It is checked at boot as the issuer file's sign_in is
+// (an absolute https URL, http only to a loopback host, no fragment), and
+// the boot refuses it beside a different Config.SignInURL (--sign-in-url) or
+// an issuer file that names a sign_in of its own. The console reads the
+// token the page hands over from localStorage under arbor.token
+// (docs/model.md, "Sign-in page").
+func WithSignInURL(u string) Option {
+	return func(d *Deps) { d.SignInURL = u }
+}
+
 // WithAuthorizer replaces how coarse scopes are decided from an identity
 // (auth.ScopeTable by default).
 func WithAuthorizer(z httpapi.Authorizer) Option {
