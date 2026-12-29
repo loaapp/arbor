@@ -42,7 +42,7 @@ var plainEnvFlags = map[string]string{
 	"tls-key": "a file path", "tls": "a mode", "tls-san": "names",
 	"content-encryption": "a mode", "allow-clear-content": "a switch", "content-key-ttl": "a duration",
 	"content-search-index-ttl": "a duration",
-	"auth-cookie": "cookie name=scheme pairs, no value",
+	"auth-cookie":              "cookie name=scheme pairs, no value",
 }
 
 // credentialEnvFlags are the flags that may carry a credential and take the
