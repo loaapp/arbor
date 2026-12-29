@@ -2813,6 +2813,18 @@ kernel's tables and each module's are described as `domain.SealedTable`s and wal
 the blob store by `content/artifact`'s plane; a replaced digest key (the only way one is made) moves each blob to its new name
 and every ref that names one follows. A recrypt of one partition leaves every other scope as it was.
 
+#### The PII detector
+
+`domain.PIIDetector` (`docs/2026-12-26-design-content-encryption.md` §14A, wave C11) classifies one value: flagged or not, the kinds
+and byte offsets found, a redacted copy with typed markers, and safe terms. The node asks it about the control fields a caller
+chooses, the ones stored in clear: an external id and a label's value at an open, an instance key a caller chose, and a memory
+note's key at a write. A value it flags is refused, `req.invalid.pii` (400), naming the field, the kinds and the counts and never
+the text; a detector that cannot answer is `unavailable.pii_detector` (retryable) and nothing is written. The default,
+`domain.NoPII`, flags nothing and is never called. `--pii-detector builtin` runs `content/pii` (card numbers by Luhn and a brand's
+prefix, IBANs by mod 97, US social security numbers, emails, phones), in process, so no value leaves the node; an embedder's own is
+`arbor.WithPIIDetector`, and that is the only way a value goes to an outside detector. It finds identifiers, not sensitive facts.
+What it finds is in no log, span or metric. The contract suite is `domain/piitest`.
+
 ### 2.14 Stress tests
 
 The contract suite scripts one interleaving per scenario; the stress test

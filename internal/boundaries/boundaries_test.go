@@ -199,6 +199,8 @@ var allowed = map[string][]string{
 	// the recrypt (docs/2026-12-26-design-content-encryption.md wave C10): the engine over
 	// planes, and the generic SQL plane that walks the kernel's and the modules' tables, both
 	// domain alone (the root wires them over the node's database; their tests may name stores)
+	// the PII detector that ships (§14A, wave C11): patterns and checksums in process, domain alone
+	"content/pii":              {"domain"},
 	"content/recrypt":          {"domain"},
 	"content/recrypt/sqlplane": {"domain"},
 	"model/exchange":           {"domain"},
@@ -369,7 +371,7 @@ func TestLayering(t *testing.T) {
 		"module/coding/provision", "module/coding/provision/provisiontest", "module/coding/provision/docker", "module/coding/control", "module/coding/control/controltest", "module/coding/daemontest", "module/coding/remote",
 		"module/connections", "module/connections/recipes", "module/connections/storetest", "module/connections/store/memory", "module/connections/store/sqlite", "module/connections/store/postgres",
 		"module/console", "module/quality/check", "module/quality/match", "nodemod",
-		"jsonmerge", "jsonschema", "textindex", "content/cipher", "content/kernel", "content/artifact", "content/ephemeral", "content/recrypt", "content/recrypt/sqlplane", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
+		"jsonmerge", "jsonschema", "textindex", "content/cipher", "content/kernel", "content/artifact", "content/ephemeral", "content/pii", "content/recrypt", "content/recrypt/sqlplane", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
 		"storeerr", "storeerr/sqliteerr", "storeerr/pgerr", "storeerr/rediserr",
 		"uplink", "uplink/edge", "uplink/uplinktest",
 		"catalog", "catalog/catalogtest", "catalog/store/memory", "catalog/store/sqlite", "catalog/store/postgres",

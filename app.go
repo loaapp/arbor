@@ -129,6 +129,10 @@ type App struct {
 	// WithContentKeySource and WithContentCipher, nil when not given.
 	ContentKeySource domain.KeySource
 	ContentCipher    domain.ContentCipher
+	// PII is the PII detector the node asks about control fields before it
+	// stores them in clear (WithPIIDetector, else --pii-detector's);
+	// domain.NoPII when there is none.
+	PII domain.PIIDetector
 	// Content is the cipher this node seals content with (the one given,
 	// else the built-in over the given key source, else over the secret
 	// plane's own: one source backs both), nil when it stores content in
@@ -414,6 +418,7 @@ type Deps struct {
 	Cipher           domain.Cipher                        // seals values at rest by scope (WithCipher); nil = domain.IdentityCipher
 	ContentKeySource domain.KeySource                     // the keys content is sealed with (WithContentKeySource); nil: the secret plane's own cipher's
 	ContentCipher    domain.ContentCipher                 // replaces the built-in content cipher (WithContentCipher)
+	PIIDetector      domain.PIIDetector                   // asked about control fields before they are stored (WithPIIDetector); nil: --pii-detector's
 	Pricer           price.Pricer                         // asked before the live sheet and the built-in rates
 	ToolPricer       price.ToolPricer                     // asked before the live sheet and the built-in rates
 	ToolSources      []loop.ToolSource                    // offered beside the tools file's registry
@@ -800,7 +805,11 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	// The resource modules (modules.go): one registry, refused at build
 	// when two share a name; wired to the catalog, the kernel's lifecycle,
 	// the loop, the script host and the edge below.
-	mods, mem, err := standardModules(ctx, deps.Modules, stores, clock, deps.moduleSealer)
+	pii, err := piiDetectorOf(cfg, deps)
+	if err != nil {
+		return nil, err
+	}
+	mods, mem, err := standardModules(ctx, deps.Modules, stores, clock, deps.moduleSealer, pii)
 	if err != nil {
 		return nil, err
 	}
@@ -885,7 +894,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	modules := newModuleHost(registry, stores.Coord, clock, logger, tel.Tracer("arbor.module"))
 	deps.resources = modules
 	lifecycle := newSpendRecorder(modules, stores.Coord, usecase.Archives{Artifacts: stores.Artifacts, Codec: archive.Codec{}}, stores.Catalog, logger)
-	a := &App{Cfg: cfg, Telemetry: tel, Traces: traces, Cipher: cipher, ContentKeySource: deps.ContentKeySource, ContentCipher: deps.ContentCipher, Content: content.cipher, Warnings: warnings, SecretPlane: secretPlane, Secrets: secretChain, Clock: clock, IDs: ids, Stores: stores, Opened: opened, Issuer: issuer, OutsideIssuer: outsideIssuer, Modules: registry, Settings: settingsWalk, Memory: mem, Outbound: outbound,
+	a := &App{Cfg: cfg, Telemetry: tel, Traces: traces, Cipher: cipher, ContentKeySource: deps.ContentKeySource, ContentCipher: deps.ContentCipher, Content: content.cipher, PII: pii, Warnings: warnings, SecretPlane: secretPlane, Secrets: secretChain, Clock: clock, IDs: ids, Stores: stores, Opened: opened, Issuer: issuer, OutsideIssuer: outsideIssuer, Modules: registry, Settings: settingsWalk, Memory: mem, Outbound: outbound,
 		Schedules: scheds, ScheduleSource: scheduleSource, Quality: qualityMod, Coding: codingMod, Connections: connMod, Credentials: deps.credentials, Chaos: chaos, random: deps.Random, timers: timers}
 	// The token source (docs/2026-11-11-design-identity.md §9): with an outside issuer
 	// and the principal the fleet signs as; it fetches nothing until a
@@ -909,13 +918,13 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		nodeCaps = append(nodeCaps, domain.CapabilityName(name))
 	}
 	capabilities := func() []string { return nodeCaps }
-	a.CreateSession = usecase.CreateSession{Coord: stores.Coord, Catalog: stores.Catalog, Clock: clock, IDs: ids, Placer: placer, Tokens: issuer, BaseModel: baseModel, ModelAPIs: modelAPIs, Modules: registry, Capabilities: capabilities, Settings: settingsWalk,
+	a.CreateSession = usecase.CreateSession{Coord: stores.Coord, Catalog: stores.Catalog, Clock: clock, IDs: ids, PII: pii, Placer: placer, Tokens: issuer, BaseModel: baseModel, ModelAPIs: modelAPIs, Modules: registry, Capabilities: capabilities, Settings: settingsWalk,
 		Opening: modules, Following: modules, Dev: cfg.Dev, Faults: kernelFaults,
 		// a split route's cohort draw, from the node's injected randomness
 		// (set below, before any session is created)
 		Ramp: func() int { return a.random.Intn(100) }}
 	a.PostMessage = usecase.PostMessage{Coord: stores.Coord, Artifacts: stores.Artifacts, Clock: clock, IDs: ids, Dev: cfg.Dev}
-	a.Roots = usecase.Roots{Coord: stores.Coord, Clock: clock, IDs: ids}
+	a.Roots = usecase.Roots{Coord: stores.Coord, Clock: clock, IDs: ids, PII: pii}
 	a.Tail = usecase.Tail{Coord: stores.Coord, Ephemeral: stores.Ephemeral, Clock: clock}
 	a.Blobs = usecase.Blobs{Artifacts: stores.Artifacts, Clock: clock, Settings: usecase.ReadLiveSettings{Catalog: stores.Catalog}.Do}
 	a.JoinParticipant = usecase.JoinParticipant{Coord: stores.Coord, Clock: clock, IDs: ids}

@@ -431,6 +431,18 @@ content/recrypt/sqlplane/
                       by the value read (a live writer's row is read again by the next pass). The ledger_blob rows are rewritten in
                       one transaction with the rows that name them (the new sha inserted, turn_step.entries_ref and
                       outbox_event.payload_ref moved, the old row deleted with its last user). Imports domain only
+content/pii/          the PII detector that ships (docs/2026-12-26-design-content-encryption.md §14A, wave C11): domain.PIIDetector over
+                      patterns and checksums in process, never a call off the node: a card number (Luhn and a brand's length and
+                      prefix), an IBAN (mod 97), a US social security number (the SSA's own refusals), an email, a phone (E.164, or
+                      North American with separators). It finds identifiers, not sensitive facts. The node asks a detector about the
+                      control fields a caller chooses, the ones stored in clear (an external id, a label's value, an instance key,
+                      a memory note's key; usecase.CreateSession and Roots.OpenInstance, memory.Module.WithPIIDetector) and refuses
+                      a value it flags, req.invalid.pii, naming field, kinds and counts, never the text; a detector that cannot
+                      answer is unavailable.pii_detector (retryable) and nothing is written. The default is domain.NoPII, which
+                      flags nothing and is never called (domain.IsNoPII); --pii-detector builtin turns this one on,
+                      arbor.WithPIIDetector gives the embedder's own (it wins), and arbor sends no value to an outside detector
+                      unless an embedder wired one. Its suite is domain/piitest (Run; Memory, a table of patterns with SetDown,
+                      FailNext and call counts). What a detector finds is in no log, span or metric. Imports domain only
 content/sealtest/     what the tests of the modules' sealed stores share (a path ending in test): a domain.ModuleSealer over the
                       built-in cipher and the fake key source, and Sessions standing in for the kernel's rows. Imports domain,
                       domain/ciphertest and content/cipher

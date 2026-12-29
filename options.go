@@ -221,6 +221,17 @@ func WithContentCipher(c domain.ContentCipher) Option {
 	return func(d *Deps) { d.ContentCipher = c }
 }
 
+// WithPIIDetector replaces the PII detector (docs/2026-12-26-design-content-encryption.md
+// §14A): domain.PIIDetector, asked about the control fields a caller
+// chooses (an external id, a label's value, an instance key, a memory
+// note's key) before they are stored in clear, and refused when it flags
+// one. It is what an embedder with its own classifier, or an outside
+// service, wires: the one that ships (--pii-detector builtin) runs in
+// process and sends nothing anywhere, and Arbor sends no value to an
+// outside detector unless this option names one. It wins over
+// --pii-detector. Default: none (domain.NoPII), which flags nothing.
+func WithPIIDetector(d domain.PIIDetector) Option { return func(deps *Deps) { deps.PIIDetector = d } }
+
 // WithHTTPTransport sends the node's outbound HTTP through rt instead of
 // the default guarded transport (a test's fake, an egress proxy):
 // arbor:http's calls and the outbound target's webhooks alike, one egress

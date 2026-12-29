@@ -207,6 +207,12 @@ type Config struct {
 	// refuses to boot without one; "off" stores in clear and, on a node that
 	// is not --dev, is refused unless AllowClearContent is also given.
 	ContentEncryption string
+	// PIIDetector is the PII detector the node runs on the control fields
+	// it stores in clear (--pii-detector): "off" (the default when empty:
+	// none) or "builtin" (content/pii, patterns and checksums in process;
+	// nothing leaves the node). arbor.WithPIIDetector replaces it with the
+	// embedder's own.
+	PIIDetector string
 	// AllowClearContent lets a node that is not --dev run with
 	// ContentEncryption "off" (--allow-clear-content): it logs an error
 	// line every hour and shows on the node's warnings.
