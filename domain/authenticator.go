@@ -1,7 +1,9 @@
 package domain
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"net"
 	"net/url"
 	"strings"
@@ -47,6 +49,68 @@ type Credential struct {
 	// Token, when it sent one) then these; the authenticator chooses among
 	// them and says which it used (Authenticator).
 	Cookies []CookieCredential
+
+	// bodySHA256 reads the request's body on demand: the edge fills it
+	// (WithBodySHA256), nobody else sets it, and BodySHA256 is the one way
+	// to ask. Unexported, so a credential is never compared or copied
+	// around by a function and no authenticator can swap the source.
+	bodySHA256 func(ctx context.Context) ([32]byte, error)
+}
+
+// CodeBodyUnavailable is a credential that carries no way to read a request
+// body: one built by a test or the CLI, not by the edge. Unavailable, so an
+// authenticator that needs the digest refuses rather than treat the missing
+// body as an empty one.
+const CodeBodyUnavailable = "unavailable.request_body"
+
+// CodeBodyTooLarge is a request body past the bound of the read a credential
+// asked for (Credential.BodySHA256): the request is refused, never cut short
+// and hashed. The bound is the route's own limit where it has one, else the
+// node's small default for this read, made before the caller is known.
+const CodeBodyTooLarge = "limit.request_body"
+
+// CodeBodyDigestUnsupported is a route that streams a large body (a session
+// import, an artifact upload) and so does not hold it in memory to hash it:
+// a credential that needs the body's digest is refused there, not served.
+const CodeBodyDigestUnsupported = "req.invalid.body_digest"
+
+// BodySHA256 is the SHA-256 of the request's body, as an authenticator whose
+// proof binds the body (a claim holding its digest, as some DPoP-style proofs
+// do) needs it. The body is read only when this is called, once per request:
+// every authenticator in the chain, and a second call of the same one, gets
+// the same answer, and the handler then reads the whole body as before. The
+// digest is of the raw bytes as they arrived, before any decoding; no body is
+// the digest of nothing (e3b0c442...).
+//
+// It fails with CodeBodyTooLarge when the body is past the route's bound (the
+// route's own limit, else a small node default; never truncated and hashed),
+// with CodeBodyDigestUnsupported on a route that streams its body, with
+// CodeBodyUnavailable on a credential nobody gave a body (not the edge's), and
+// as unavailable on a done context. An authenticator returns the error as it
+// is: it says what the caller can do.
+func (c Credential) BodySHA256(ctx context.Context) ([32]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return [32]byte{}, Unavailable("context done", err)
+	}
+	if c.bodySHA256 == nil {
+		return [32]byte{}, New(CodeBodyUnavailable, "this credential carries no request body to digest: it was not built by the node's edge")
+	}
+	return c.bodySHA256(ctx)
+}
+
+// WithBodySHA256 is c with the source BodySHA256 asks: what the edge hands
+// the credential it builds. nil takes the source away.
+func (c Credential) WithBodySHA256(read func(ctx context.Context) ([32]byte, error)) Credential {
+	c.bodySHA256 = read
+	return c
+}
+
+// WithBody is c with a body held in memory: BodySHA256 answers the digest of
+// raw (nil or empty is the digest of nothing), with no bound. What a test's
+// or a tool's credential uses to stand for a request's body.
+func (c Credential) WithBody(raw []byte) Credential {
+	raw = bytes.Clone(raw)
+	return c.WithBodySHA256(func(context.Context) ([32]byte, error) { return sha256.Sum256(raw), nil })
 }
 
 // CookieCredential is one declared cookie's value as a candidate

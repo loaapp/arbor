@@ -258,6 +258,9 @@ type Authenticator interface {
 }
 ```
 
+*Changed 2026-12-28 (issue #65, §12 "A proof that binds the body"): `Credential` also answers
+`BodySHA256(ctx)`, the digest of the request's body, read only when an authenticator asks.*
+
 *Changed 2026-12-29 (docs/model.md §4.4, "The auth cookies"): `Credential` also carries the
 declared cookies' values (`Cookies`), the authenticator chooses among the header and them and
 returns which it used (`from`), and `Presented()` is true for a cookie too.*
@@ -1146,6 +1149,31 @@ URL; an `httpapi` test runs it through the edge. Through an Uplink such a proof 
 verifies, since the edge rewrites neither the path nor the body (`docs/uplink-protocol.md`
 §1.1) and the public URL is the one the outside reaches. Still not built: the
 verifying authenticator itself, and a replay cache of proof `jti`s.
+
+**A proof that binds the body (built 2026-12-28, issue #65).** Some proofs also hold the
+SHA-256 of the request's body, so a captured proof cannot carry another one.
+`Credential.BodySHA256(ctx) ([32]byte, error)` answers it. The credential carries an
+unexported function the edge fills (`WithBodySHA256`), so the interface did not change and
+no authenticator reads a request. The rules, each held by a test in `httpapi/body_digest_test.go`:
+
+- Nothing is read unless an authenticator asks; building the credential reads nothing.
+- The read is bounded before the caller is known: by the route's own limit where the edge
+  holds one in memory (the build's 8 MiB, `bodyDigestBounds`), else 1 MiB, the limit of every
+  JSON route (`maxDigestBody`, a constant: a ceiling on what an unauthenticated caller can
+  make the node hold, not a deployment's key). Past it, `limit.request_body` (413), and
+  what was read is not given back: the handler's reads fail with the same refusal.
+- The digest is of the raw bytes as they arrived; no body is the digest of nothing.
+- A route that streams a large body (`bodyDigestStreams`: a session import, an artifact
+  upload) refuses a credential that asks, `req.invalid.body_digest`, and reads nothing.
+  A module's route with a larger limit of its own is held to the 1 MiB default.
+- The read happens once: a second ask, the next authenticator's included, gets the first's
+  answer or refusal, and the handler reads the held bytes whole.
+- A credential built elsewhere (a test's, the CLI's) answers `unavailable.request_body`,
+  never the empty body's digest, which would let a proof bound to nothing pass for a
+  request that has a body; `Credential.WithBody(raw)` is the in-memory source. The contract
+  is `authtest.RunBodyBinding`, run on `authtest.BodyBoundProof` (its proof is the body's
+  hex digest): it accepts its own body and none, refuses another body, a byte changed and a
+  re-encoded body, and returns the digest's refusals unchanged.
 
 ## 13. Open, for the owner
 

@@ -53,7 +53,7 @@ func statusOf(code string) int {
 	switch code {
 	case domain.CodeUnsupportedMime:
 		return http.StatusUnsupportedMediaType
-	case codeTooLarge:
+	case codeTooLarge, domain.CodeBodyTooLarge:
 		return http.StatusRequestEntityTooLarge
 	case codeMethodNotAllowed:
 		return http.StatusMethodNotAllowed
