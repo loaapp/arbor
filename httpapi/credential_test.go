@@ -59,13 +59,16 @@ func TestADPoPCredentialNoAuthenticatorHandlesIs401(t *testing.T) {
 
 // The edge builds the credential once: the scheme lower-cased, the token
 // and the DPoP proof as sent, and Local only for a loopback request that
-// carries no forwarding header; the delegation header is its own argument.
+// carries no forwarding header, is not cross-site and was sent to a loopback
+// Host (loopback_trust_test.go); the delegation header is its own argument.
 func TestTheEdgeBuildsTheCredential(t *testing.T) {
 	e := newEnv(t)
 	var seen []domain.Credential
 	e.deps.Authentication = chainOf(recording{&seen})
 	h := e.handler()
-	remote := func(addr string) reqOpt { return func(r *http.Request) { r.RemoteAddr = addr } }
+	remote := func(addr string) reqOpt {
+		return func(r *http.Request) { r.RemoteAddr = addr; r.Host = "localhost:8787" }
+	}
 
 	do(t, h, http.MethodGet, "/v1/me", nil, header("Authorization", "DPoP  tok-1 "), header("DPoP", "proof-1"), remote("10.0.0.7:1"))
 	do(t, h, http.MethodGet, "/v1/me", nil, remote("127.0.0.1:5000"))
