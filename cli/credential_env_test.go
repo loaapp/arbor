@@ -40,7 +40,7 @@ var plainEnvFlags = map[string]string{
 	"operator-audiences": "audiences", "identity-issuer": "a file path", "sign-in-url": "a page address",
 	"identity-client": "a principal", "audience-scopes": "scope rows", "tls-cert": "a file path",
 	"tls-key": "a file path", "tls": "a mode", "tls-san": "names",
-	"content-encryption": "a mode", "allow-clear-content": "a switch", "content-key-ttl": "a duration",
+	"content-encryption": "a mode", "pii-detector": "a mode", "allow-clear-content": "a switch", "content-key-ttl": "a duration",
 	"content-search-index-ttl": "a duration",
 	"auth-cookie":              "cookie name=scheme pairs, no value",
 }
