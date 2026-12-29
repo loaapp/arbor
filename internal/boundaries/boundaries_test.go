@@ -191,7 +191,10 @@ var allowed = map[string][]string{
 	// the content codec over the blob store: domain alone (it takes the kernel's session
 	// reader as an interface; the root wires it, and its tests may name the stores)
 	"content/artifact": {"domain"},
-	"model/exchange":   {"domain"},
+	// the content codec over the ephemeral store: domain alone (the root wires it over the
+	// store it opens; its tests may name the stores)
+	"content/ephemeral": {"domain"},
+	"model/exchange":    {"domain"},
 	// the provider registry fills a header from a credential source on the
 	// request (docs/2026-12-20-design-credential-sources.md): it holds the contract
 	// (domain.CredentialSource) and never the cache (credentials), the token
@@ -359,7 +362,7 @@ func TestLayering(t *testing.T) {
 		"module/coding/provision", "module/coding/provision/provisiontest", "module/coding/provision/docker", "module/coding/control", "module/coding/control/controltest", "module/coding/daemontest", "module/coding/remote",
 		"module/connections", "module/connections/recipes", "module/connections/storetest", "module/connections/store/memory", "module/connections/store/sqlite", "module/connections/store/postgres",
 		"module/console", "module/quality/check", "module/quality/match", "nodemod",
-		"jsonmerge", "jsonschema", "textindex", "content/cipher", "content/kernel", "content/artifact", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
+		"jsonmerge", "jsonschema", "textindex", "content/cipher", "content/kernel", "content/artifact", "content/ephemeral", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
 		"storeerr", "storeerr/sqliteerr", "storeerr/pgerr", "storeerr/rediserr",
 		"uplink", "uplink/edge", "uplink/uplinktest",
 		"catalog", "catalog/catalogtest", "catalog/store/memory", "catalog/store/sqlite", "catalog/store/postgres",

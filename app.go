@@ -20,6 +20,7 @@ import (
 	"github.com/loaapp/arbor/auth"
 	"github.com/loaapp/arbor/catalog"
 	contentartifact "github.com/loaapp/arbor/content/artifact"
+	contentephemeral "github.com/loaapp/arbor/content/ephemeral"
 	contentkernel "github.com/loaapp/arbor/content/kernel"
 	"github.com/loaapp/arbor/credentials/awsfed"
 	"github.com/loaapp/arbor/directory"
@@ -756,6 +757,13 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		// store reads)
 		if stores.Artifacts != nil {
 			stores.Artifacts = contentartifact.Seal(stores.Artifacts, sealing, contentartifact.HomeScopes(stores.Coord))
+		}
+		// what a session's keys hold in the ephemeral store (the streams'
+		// payload and text, ctx.kv, the context cache), sealed under the
+		// session's scope, read from the session row of the kernel's own
+		// store; a key that is no session's content is stored as it is
+		if stores.Ephemeral != nil {
+			stores.Ephemeral = contentephemeral.Seal(stores.Ephemeral, *deps.moduleSealer)
 		}
 	}
 	cfg.AppSources = append(append([]AppSource{}, cfg.AppSources...), deps.AppSources...)
