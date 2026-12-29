@@ -254,9 +254,13 @@ type Credential struct {
 // the credential is not this authenticator's to judge, and the next one
 // looks. ok with an error: it was, and it failed.
 type Authenticator interface {
-	Authenticate(ctx context.Context, c Credential) (id Identity, ok bool, err error)
+	Authenticate(ctx context.Context, c Credential) (id Identity, from CredentialOrigin, ok bool, err error)
 }
 ```
+
+*Changed 2026-12-29 (docs/model.md §4.4, "The auth cookies"): `Credential` also carries the
+declared cookies' values (`Cookies`), the authenticator chooses among the header and them and
+returns which it used (`from`), and `Presented()` is true for a cookie too.*
 
 The name `domain.Credential` was taken when this was built: a connection's live token
 for one call (`module/connections`, `domain.Credentials`) held it, and is now

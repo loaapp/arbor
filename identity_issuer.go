@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"go.opentelemetry.io/otel/codes"
@@ -17,6 +18,7 @@ import (
 	"github.com/loaapp/arbor/auth"
 	"github.com/loaapp/arbor/auth/oidc"
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/httpapi"
 	"github.com/loaapp/arbor/telemetry"
 	"github.com/loaapp/workspace/egress"
 )
@@ -253,13 +255,13 @@ type recorded struct {
 	verify metric.Int64Counter
 }
 
-func (r recorded) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, bool, error) {
-	id, ok, err := r.next.Authenticate(ctx, c)
+func (r recorded) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
+	id, from, ok, err := r.next.Authenticate(ctx, c)
 	if !ok && err == nil {
-		return id, ok, err // stepped aside: not counted, to keep the series small
+		return id, from, ok, err // stepped aside: not counted, to keep the series small
 	}
 	r.verify.Add(ctx, 1, metric.WithAttributes(telemetry.KeyAuthProvider.String(r.name), telemetry.KeyAuthOutcome.String(authOutcome(err))))
-	return id, ok, err
+	return id, from, ok, err
 }
 
 // authOutcome is a judgement's outcome: ok, a refusal's class, unavailable
@@ -316,4 +318,20 @@ func refusalClass(reason string) string {
 // marked (auth.Builtin outside the recorder, so the chain's rule sees it).
 func builtinRecorded(r *authRecorder, name string, a domain.Authenticator) domain.Authenticator {
 	return auth.Builtin(r.wrap(name, a))
+}
+
+// resolveAuthCookies is the cookies --auth-cookie (Config.AuthCookies) then
+// WithAuthCookie declare, in that order, checked (httpapi.CheckAuthCookies):
+// the same declaration from both is one, a name under two schemes is
+// refused, req.invalid on auth_cookie; the node never picks between two.
+func resolveAuthCookies(cfg Config, deps Deps) ([]httpapi.AuthCookie, error) {
+	fromFlags, err := httpapi.ParseAuthCookies(cfg.AuthCookies)
+	if err != nil {
+		return nil, err
+	}
+	all := append(slices.Clone(fromFlags), deps.AuthCookies...)
+	if err := httpapi.CheckAuthCookies(all); err != nil {
+		return nil, err
+	}
+	return httpapi.UniqueAuthCookies(all), nil
 }

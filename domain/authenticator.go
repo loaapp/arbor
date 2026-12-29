@@ -39,17 +39,74 @@ type Credential struct {
 	// carries no forwarding header (Forwarded, X-Forwarded-For): the one fact
 	// the local profile's loopback trust needs.
 	Local bool
+	// Cookies are the other candidates: the value of each cookie the
+	// deployment declared (--auth-cookie, arbor.WithAuthCookie), in the
+	// order it declared them, one per name, none empty, each under the
+	// scheme the deployment gave it. No other cookie is ever read. The
+	// candidates of a request are the Authorization header's (Scheme and
+	// Token, when it sent one) then these; the authenticator chooses among
+	// them and says which it used (Authenticator).
+	Cookies []CookieCredential
 }
 
-// Presented says whether the request presented a credential at all (an
-// Authorization header).
-func (c Credential) Presented() bool { return c.Scheme != "" }
+// CookieCredential is one declared cookie's value as a candidate
+// credential: the cookie's name, the scheme the deployment declared for it
+// (lower case) and the value. The value is a credential: never logged,
+// traced or recorded.
+type CookieCredential struct {
+	Name   string
+	Scheme string
+	Token  string
+}
+
+// CredentialOrigin says which candidate an authenticator used: the zero
+// value is the Authorization header, else the declared cookie of that name.
+type CredentialOrigin struct {
+	Cookie string
+}
+
+// FromCookie says whether the candidate was a cookie.
+func (s CredentialOrigin) FromCookie() bool { return s.Cookie != "" }
+
+// Presented says whether the request presented a credential at all: an
+// Authorization header, or a declared cookie with a value. A request with
+// only a cookie has presented one: no authenticator may read it as the
+// credential-less caller the local profile's loopback trust is for.
+func (c Credential) Presented() bool { return c.Scheme != "" || len(c.Cookies) > 0 }
+
+// Pick is the rule every authenticator of the node's own keeps, "header
+// first, then the cookies in declared order": with an Authorization header
+// the only candidate it judges is the header's (accept says whether its
+// scheme is the authenticator's), never a cookie in its place, so a header
+// it rejects is refused and not replaced; with none, the first declared
+// cookie whose scheme accept takes. ok is false when there is no such
+// candidate. A custom authenticator may choose otherwise.
+func (c Credential) Pick(accept func(scheme string) bool) (token string, from CredentialOrigin, ok bool) {
+	if c.Scheme != "" {
+		if c.Token != "" && accept(c.Scheme) {
+			return c.Token, CredentialOrigin{}, true
+		}
+		return "", CredentialOrigin{}, false
+	}
+	for _, k := range c.Cookies {
+		if k.Token != "" && accept(k.Scheme) {
+			return k.Token, CredentialOrigin{Cookie: k.Name}, true
+		}
+	}
+	return "", CredentialOrigin{}, false
+}
 
 // CredentialBearer is the scheme of a bearer token (RFC 6750), the one
 // every built-in authenticator handles.
 const CredentialBearer = "bearer"
 
-// Authenticator turns a credential into the caller's identity. ok false:
+// Authenticator turns a credential into the caller's identity, choosing
+// among the request's candidates (the Authorization header and the declared
+// cookies, Credential.Cookies) and saying which it used (from): the edge
+// holds a cookie to rules the header is not (same-origin only), whichever
+// candidate wins. An authenticator that uses a cookie and says it used the
+// header takes the cookie out of the rules; the contract suite checks it.
+// ok false:
 // the credential is not this authenticator's to judge, and the next one
 // looks. ok with an error: it was, and it failed.
 //
@@ -66,7 +123,7 @@ const CredentialBearer = "bearer"
 // as unavailable and reads nothing; nothing of the credential is logged or
 // recorded but its class of failure.
 type Authenticator interface {
-	Authenticate(ctx context.Context, c Credential) (id Identity, ok bool, err error)
+	Authenticate(ctx context.Context, c Credential) (id Identity, from CredentialOrigin, ok bool, err error)
 }
 
 // SameHTU says whether two URLs are the same request target as RFC 9449

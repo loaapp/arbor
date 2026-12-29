@@ -4876,7 +4876,7 @@ reads `[role Name] text`.
 
 An **authenticator** (`domain.Authenticator`, `docs/2026-11-11-design-identity.md` §2) turns a
 credential into an identity or steps aside. The edge reads the request's credential once
-(`domain.Credential`: the Authorization header's scheme and token, the `DPoP` header as
+(`domain.Credential`: the Authorization header's scheme and token, the declared auth cookies' values (below), the `DPoP` header as
 sent, the request's method and its URL as RFC 9449 §4.3 compares a proof's `htu` (scheme,
 host, port unless default, and path; no query, no fragment) built from the node's
 `--public-url` and never from the `Host` header or a forwarding header, empty on a node
@@ -4981,6 +4981,55 @@ may put it beside the console in `ui/dist`), writes the bearer token as a string
 an empty or absent value is signed out). The key is the console's contract, pinned by
 `tests/shipped` against the console's source: a rename breaks the build and this paragraph is
 changed with it.
+
+**The auth cookies** (a deployment whose sign-in leaves the token in a cookie; 2026-12-29). A
+deployment with an authenticator of its own (`arbor.WithAuthenticator`) whose single sign-on
+puts the caller's token in a cookie declares the cookie and the scheme its value is presented
+under: `--auth-cookie <name>=<scheme>` (repeatable; env `ARBOR_AUTH_COOKIE`, comma-separated;
+`Config.AuthCookies`) and `arbor.WithAuthCookie(name, scheme)` (callable more than once).
+Off by default. The name is an RFC 6265 token (at most 128 characters), the scheme a lower-case
+RFC 7235 token as an authenticator reads an `Authorization` scheme (`sso-jwt`, `bearer`); a bad
+value, `=` alone, or one name under two schemes is `req.invalid` at boot, field `auth_cookie`.
+The flag's cookies and the option's are joined (the flag's first), the same declaration twice
+being one. The authenticators do not change for it beyond the contract below.
+
+The edge gathers **candidates** and the authenticator chooses. The `domain.Credential` carries the
+`Authorization` header's `Scheme` and `Token` when the request has one, and `Cookies`: one
+`domain.CookieCredential{Name, Scheme, Token}` for each declared cookie that has a value, in the
+order declared, and no other cookie is ever read. An empty cookie is no candidate; two cookies of
+one name with different values are `req.invalid` (400) before any authenticator runs.
+`Credential.Presented()` is true for a header or any cookie candidate. `Authenticate` returns the
+identity and which candidate it used (`domain.CredentialOrigin`: the zero value is the header,
+else the cookie's name), and `auth.Chain` and `auth.Delegation` pass it on. The node's own
+authenticators (`users`, `jwt`, `local`, `none`, `oidc`, `auth.Static`, delegation) all choose by
+`Credential.Pick`: **the header first, then the cookies in declared order**. With an
+`Authorization` header the header is the only candidate they judge, so a bad header is refused and
+never replaced by a cookie; with none, the first cookie under a scheme they take. A custom
+authenticator may choose otherwise (a cookie over the header), and says so in what it returns.
+`local`'s loopback trust is for a request that presented nothing: a request whose only candidate is
+a cookie has presented a credential, so `local` takes it only as the operator's static token under
+the `bearer` scheme and otherwise steps aside, and the chain then answers `auth.unauthenticated`
+("credential scheme not accepted") as it does for a header of a scheme nobody takes.
+`auth/authtest`'s `Candidates` scenario holds every authenticator to this.
+
+The edge keeps the safety rules, whichever candidate wins. A browser sends a cookie by itself, so
+when the chosen candidate came from a cookie the request must be **same-origin**:
+`http.CrossOriginProtection`'s judgement (`Sec-Fetch-Site`; else `Origin` against `Host`), the
+node's `--public-url` trusted as an origin, asked of the request as if it were a write, so a safe
+method is judged too. On a request from another origin (a listed `--cors-origins` origin
+included: CORS still answers it, with credentials, but the cookie never counts there) a safe
+method gets no identity from the cookie (it is anonymous, as when the cookie is bad, so another
+origin learns nothing of whether the cookie is good), and an unsafe method, or one of the GET
+routes that does more than read (`httpapi`'s `effectfulGets`: `GET /v1/admin/check`), is refused,
+403 `auth.forbidden.cross_origin`, with a reason that says why. A request that sends the header
+and is judged by it is none of the cookie's business. `/healthz`'s operator view asks whether the
+request's credential authenticated (whichever candidate), not whether it sent a header.
+
+A candidate's value is a credential: never logged, traced, journaled or passed to an app (it
+lives in `Credential` for the length of the request; `TestTheAuthCookieValueIsNeverRecorded` reads
+every span, log record, node event and the ledger for each candidate). The console sends no header
+when it holds no token, so a cookie-bearing request works with it unchanged; showing the person as
+signed in from `GET /v1/me` is the console's (`docs/console-handoff/2026-12-29-sign-in-from-auth-cookie.md`).
 
 **The token source** (`tokens`, `docs/2026-11-11-design-identity.md` §9) is the node's own credential
 at that issuer: `App.TokenSource`, a `domain.TokenSource` asked for an access token by

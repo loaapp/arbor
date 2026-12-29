@@ -380,6 +380,19 @@ func WithSignInURL(u string) Option {
 	return func(d *Deps) { d.SignInURL = u }
 }
 
+// WithAuthCookie declares a cookie that carries the caller's token and the
+// scheme its value is presented under, for a deployment whose sign-in leaves
+// the token in a cookie (the option beside Config.AuthCookies, --auth-cookie).
+// It may be given more than once, each cookie a candidate credential beside
+// the Authorization header's, in the order declared; the authenticator
+// chooses among them, and one chosen from a cookie counts on a request from
+// the node's own origin only. Checked at boot (a name RFC 6265 allows, a
+// lower-case token scheme, no name under two schemes; docs/model.md, "The
+// auth cookies").
+func WithAuthCookie(name, scheme string) Option {
+	return func(d *Deps) { d.AuthCookies = append(d.AuthCookies, httpapi.AuthCookie{Name: name, Scheme: scheme}) }
+}
+
 // WithAuthorizer replaces how coarse scopes are decided from an identity
 // (auth.ScopeTable by default).
 func WithAuthorizer(z httpapi.Authorizer) Option {

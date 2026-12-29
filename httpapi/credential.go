@@ -75,12 +75,17 @@ func loopback(remoteAddr string) bool {
 	return domain.IsLoopbackHost(strings.Trim(host, "[]"))
 }
 
-// authenticate is who the request's caller is: its credential, read once,
-// through the node's chain behind delegation.
+// authenticate is who the request's caller is: its candidate credentials,
+// read once, through the node's chain behind delegation, which chooses among
+// them; then the edge's rules for a cookie (cookieRules).
 func (s *Server) authenticate(r *http.Request) (domain.Identity, bool, error) {
-	c, err := credentialOf(r, s.deps.PublicURL)
+	c, err := s.credential(r)
 	if err != nil {
 		return domain.Identity{}, true, err
 	}
-	return s.deps.Authentication.Authenticate(r.Context(), c, strings.TrimSpace(r.Header.Get(HeaderOnBehalfOf)))
+	id, from, handled, err := s.deps.Authentication.Authenticate(r.Context(), c, strings.TrimSpace(r.Header.Get(HeaderOnBehalfOf)))
+	if len(c.Cookies) == 0 {
+		return id, handled, err
+	}
+	return s.cookieRules(r, c, id, from, handled, err)
 }

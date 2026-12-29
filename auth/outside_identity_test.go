@@ -86,11 +86,11 @@ func TestUserTokenCarriesItsName(t *testing.T) {
 func TestStaticCarriesAnOutsideIdentity(t *testing.T) {
 	want := domain.Identity{Subject: "user:95c9", Audience: "member", Name: "Pat", Issuer: outsideIssuer, Apps: []string{"demo"}}
 	s := auth.NewStatic(map[string]domain.Identity{"tok": want})
-	got, handled, err := s.Authenticate(ctx, domain.Credential{Scheme: domain.CredentialBearer, Token: "tok"})
+	got, _, handled, err := s.Authenticate(ctx, domain.Credential{Scheme: domain.CredentialBearer, Token: "tok"})
 	require.NoError(t, err)
 	require.True(t, handled)
 	assert.Equal(t, want, got)
 	got.Apps[0] = "other"
-	again, _, _ := s.Authenticate(ctx, domain.Credential{Scheme: domain.CredentialBearer, Token: "tok"})
+	again, _, _, _ := s.Authenticate(ctx, domain.Credential{Scheme: domain.CredentialBearer, Token: "tok"})
 	assert.Equal(t, []string{"demo"}, again.Apps, "each call its own list")
 }
