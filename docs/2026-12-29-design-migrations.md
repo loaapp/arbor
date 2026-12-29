@@ -1,6 +1,6 @@
 # The production migration path
 
-Type: design. Status: draft, for the owner's decisions (§15). Nothing built by this document. Size: **L** (eight waves, M1 to M8, §14). Public specs only.
+Type: design. Status: accepted 2026-12-29; the owner took every recommendation in §15 (M-D1 to M-D8). Nothing built by this document. Size: **L** (eight waves, M1 to M8, §14). Public specs only.
 
 CLAUDE.md's "No backwards compatibility" ends with the first production release: "The first production release must ship a migration path (versioned, approved migrations whose entry point is this check), and this section's rule ends with it" (owner, 2026-11-18). Two later rulings shape it: a live fleet's upgrade "goes version to version" (owner, 2026-12-15, "kind of like Kubernetes"), and migration stays separate from a node's start. The order of work is encryption, then this, then attachments (owner, 2026-12-26 and 2026-12-28). Encryption is built (C1 to C11), so what a migration may do to a sealed column is settled by the code and §7 only has to say how to live with it. Where this document and the code disagree, the code wins; file references are to `main` at 2026-12-29.
 
@@ -256,7 +256,7 @@ Each wave is a pull request with its own proofs, small enough to review alone. M
 
 **M8. The cut.** The baseline: every store's version 1, the first shapes and `archive` golden, the codes renamed (`schema_outdated` to `schema_drift`, `procedures_outdated` removed), `release.yml`'s `migrations` job (§11), `docs/upgrading.md` and `docs/model.md`'s deployment section, `CLAUDE.md`'s rewritten section (§12), the roadmap row closed. Lands in the pull request that precedes the first production tag, with the coordinator's word and a dispatched integration run, the migrated-database grid and a release-candidate rehearsal against the previous tag. *Red first:* the release job fails a tree whose `schema.lock` has an `unreleased` entry, and one whose rehearsal database differs from a bootstrap.
 
-## 15. Decisions for the owner
+## 15. Decisions (accepted by the owner 2026-12-29: every recommendation below)
 
 - **M-D1. The unit of a version.** (a) One per store, with a schema release per tag and a compatibility floor in the database; (b) one number per binary. *Recommended: (a)*: the stores already own their tables and no step spans two of them; one shared history would put every change in one merge-conflict queue.
 - **M-D2. The runner.** (a) Our own, about 300 lines over `database/sql` and pgx; (b) golang-migrate or goose under a wrapper. *Recommended: (a)*: no library gives per-store versions, a floor, Go steps with the key source or the shape comparison, and its one version row would be ours to work around.
