@@ -102,10 +102,10 @@ const CredentialBearer = "bearer"
 
 // Authenticator turns a credential into the caller's identity, choosing
 // among the request's candidates (the Authorization header and the declared
-// cookies, Credential.Cookies) and saying which it used (from): the edge
-// holds a cookie to rules the header is not (same-origin only), whichever
-// candidate wins. An authenticator that uses a cookie and says it used the
-// header takes the cookie out of the rules; the contract suite checks it.
+// cookies, Credential.Cookies) and saying which it used (from), an honest
+// report for the tests and any audit. The edge's safety rules do not rest on
+// it: on a request from another origin the edge drops the cookies before the
+// authenticator is asked (httpapi), so no authenticator sees one there.
 // ok false:
 // the credential is not this authenticator's to judge, and the next one
 // looks. ok with an error: it was, and it failed.

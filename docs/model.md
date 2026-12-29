@@ -5012,18 +5012,22 @@ the `bearer` scheme and otherwise steps aside, and the chain then answers `auth.
 ("credential scheme not accepted") as it does for a header of a scheme nobody takes.
 `auth/authtest`'s `Candidates` scenario holds every authenticator to this.
 
-The edge keeps the safety rules, whichever candidate wins. A browser sends a cookie by itself, so
-when the chosen candidate came from a cookie the request must be **same-origin**:
-`http.CrossOriginProtection`'s judgement (`Sec-Fetch-Site`; else `Origin` against `Host`), the
-node's `--public-url` trusted as an origin, asked of the request as if it were a write, so a safe
-method is judged too. On a request from another origin (a listed `--cors-origins` origin
-included: CORS still answers it, with credentials, but the cookie never counts there) a safe
-method gets no identity from the cookie (it is anonymous, as when the cookie is bad, so another
-origin learns nothing of whether the cookie is good), and an unsafe method, or one of the GET
-routes that does more than read (`httpapi`'s `effectfulGets`: `GET /v1/admin/check`), is refused,
-403 `auth.forbidden.cross_origin`, with a reason that says why. A request that sends the header
-and is judged by it is none of the cookie's business. `/healthz`'s operator view asks whether the
-request's credential authenticated (whichever candidate), not whether it sent a header.
+The edge keeps the safety rules itself, before any authenticator is asked, so they never rest on
+what an authenticator chooses or reports. A browser sends a cookie by itself, so a cookie reaches
+an authenticator only on a **same-origin** request: `http.CrossOriginProtection`'s judgement
+(`Sec-Fetch-Site`; else `Origin` against `Host`), the node's `--public-url` trusted as an origin,
+asked of the request as if it were a write, so a safe method is judged too. On a request from
+another origin (a listed `--cors-origins` origin included: CORS still answers it, with
+credentials, but the cookie never counts there) the edge drops every cookie candidate. With no
+`Authorization` header left, a method that is not safe, or one of the GET routes that does more
+than read (`httpapi`'s `effectfulGets`: `GET /v1/admin/check`, held to the route table by
+`TestEffectfulGetsAreRoutes`), is refused before authenticating, 403
+`auth.forbidden.cross_origin`, with a reason that says why; any other request is authenticated
+with what is left, the header or nothing (a read is anonymous), so another origin learns nothing
+of whether the cookie is good. A custom authenticator that uses a cookie and reports the header
+changes none of it (`TestNoAuthenticatorSeesACookieFromAnotherOrigin`); `CredentialOrigin` is an
+honest report for tests and audit. `/healthz`'s operator view asks whether the request's
+credential authenticated (whichever candidate), not whether it sent a header.
 
 A candidate's value is a credential: never logged, traced, journaled or passed to an app (it
 lives in `Credential` for the length of the request; `TestTheAuthCookieValueIsNeverRecorded` reads

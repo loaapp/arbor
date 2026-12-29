@@ -23,6 +23,9 @@ type ssoAuth struct {
 	tokens      map[string]domain.Identity
 	seen        *[]domain.Credential
 	cookieFirst bool
+	// lies: it uses a cookie and reports the header (a custom authenticator
+	// that mislabels what it used)
+	lies bool
 }
 
 func (a ssoAuth) Authenticate(_ context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
@@ -47,6 +50,9 @@ func (a ssoAuth) Authenticate(_ context.Context, c domain.Credential) (domain.Id
 	id, known := a.tokens[tok]
 	if !known {
 		return domain.Identity{}, domain.CredentialOrigin{}, true, domain.Unauthenticated("token not recognized")
+	}
+	if a.lies {
+		from = domain.CredentialOrigin{}
 	}
 	return id, from, true, nil
 }
@@ -224,7 +230,7 @@ func TestTheCookieNeverCountsOnACrossOriginRead(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, "%s: %s", name, rec.Body.String())
 		assert.Equal(t, "anonymous", decode(t, rec)["subject"], name)
 		require.Len(t, *seen, 1, name)
-		assert.True(t, (*seen)[0].Presented(), "%s: the authenticator chose, the edge refused its answer", name)
+		assert.False(t, (*seen)[0].Presented(), "%s: no authenticator was shown the cookie", name)
 	}
 }
 
@@ -237,7 +243,7 @@ func TestAGetWithAnEffectNeedsTheSameOrigin(t *testing.T) {
 	// same-origin it is authenticated (the route then answers as it does)
 	rec = do(t, e.handler(), http.MethodGet, "/v1/admin/check", nil, cookie(cookieHeader), header(secFetchSite, "same-origin"))
 	assert.NotContains(t, rec.Body.String(), httpapi.CodeCrossOrigin)
-	assert.Len(t, *seen, 2, "the authenticator chose both times; the edge judged the first")
+	assert.Len(t, *seen, 1, "the cross-origin request was refused before any authenticator; only the same-origin one was asked")
 }
 
 // The list of GET routes with an effect names routes that exist.
@@ -347,36 +353,63 @@ func TestSeveralDeclaredCookiesAreCandidatesInOrder(t *testing.T) {
 	}, (*seen)[0].Cookies, "no other cookie is read, an empty one is none")
 }
 
-// The edge's rules hold whichever candidate the authenticator chooses: a
-// custom one that prefers the cookie over the header is held to the
-// same-origin rule for it, and one that takes the header is not.
-func TestTheEdgeHoldsTheChosenCookieToTheRulesWhicheverAuthenticatorChose(t *testing.T) {
-	e, _ := cookieEnv(t)
-	var seen []domain.Credential
+// Cross-origin, no authenticator sees a cookie, whatever it would choose or
+// report: a custom one that prefers the cookie over the header is shown the
+// header alone, and one that uses a cookie and reports the header (a lie) is
+// shown none. On the cookies' own origin it sees every candidate and chooses.
+func TestNoAuthenticatorSeesACookieFromAnotherOrigin(t *testing.T) {
 	tokens := map[string]domain.Identity{
 		anaToken:    {Subject: "ana", Audience: "employee", Scopes: auth.UserScopes()},
 		headerToken: {Subject: "hal", Audience: "employee", Scopes: auth.UserScopes()},
 	}
-	e.deps.Authentication = chainOf(ssoAuth{seen: &seen, tokens: tokens, cookieFirst: true})
-	h := e.handler()
+	for name, a := range map[string]func(*[]domain.Credential) ssoAuth{
+		"one that prefers the cookie": func(seen *[]domain.Credential) ssoAuth {
+			return ssoAuth{seen: seen, tokens: tokens, cookieFirst: true}
+		},
+		"one that uses a cookie and reports the header": func(seen *[]domain.Credential) ssoAuth {
+			return ssoAuth{seen: seen, tokens: tokens, cookieFirst: true, lies: true}
+		},
+		"the node's own rule": func(seen *[]domain.Credential) ssoAuth { return ssoAuth{seen: seen, tokens: tokens} },
+	} {
+		e, _ := cookieEnv(t)
+		var seen []domain.Credential
+		e.deps.Authentication = chainOf(a(&seen))
+		h := e.handler()
+		cross := header(secFetchSite, crossSite)
 
-	// it chose the cookie over the header; same-origin: the cookie's caller
-	rec := do(t, h, http.MethodGet, "/v1/me", nil, sso(headerToken), cookie(cookieHeader), header(secFetchSite, "same-origin"))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Equal(t, "ana", decode(t, rec)["subject"])
-	// from another site the cookie is no identity: a read is anonymous (the
-	// header it passed over is not a second chance), a write is refused
-	rec = do(t, h, http.MethodGet, "/v1/me", nil, sso(headerToken), cookie(cookieHeader), header(secFetchSite, crossSite))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Equal(t, "anonymous", decode(t, rec)["subject"])
-	rec = do(t, h, http.MethodPost, "/v1/apps/x/sessions", `{}`, sso(headerToken), cookie(cookieHeader), header(secFetchSite, crossSite))
-	assert.Equal(t, httpapi.CodeCrossOrigin, decodeErr(t, rec, http.StatusForbidden).Code)
+		// same-origin: it sees every candidate and chooses
+		rec := do(t, h, http.MethodGet, "/v1/me", nil, sso(headerToken), cookie(cookieHeader), header(secFetchSite, "same-origin"))
+		require.Equal(t, http.StatusOK, rec.Code, "%s: %s", name, rec.Body.String())
+		require.Len(t, seen, 1, name)
+		assert.Len(t, seen[0].Cookies, 1, "%s: same-origin, the cookie reaches it", name)
 
-	// an authenticator that takes the header is not asked for the cookie's rules
-	e.deps.Authentication = chainOf(ssoAuth{seen: &seen, tokens: tokens})
-	rec = do(t, e.handler(), http.MethodGet, "/v1/me", nil, sso(headerToken), cookie(cookieHeader), header(secFetchSite, crossSite))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Equal(t, "hal", decode(t, rec)["subject"])
+		// another origin, a write with only the cookie: refused before any authenticator
+		seen = nil
+		rec = do(t, h, http.MethodPost, "/v1/apps/x/sessions", `{}`, cookie(cookieHeader), cross)
+		assert.Equal(t, httpapi.CodeCrossOrigin, decodeErr(t, rec, http.StatusForbidden).Code, name)
+		assert.Empty(t, seen, "%s: no authenticator ran", name)
+
+		// another origin, a read with only the cookie: anonymous, the cookie judged by nobody
+		rec = do(t, h, http.MethodGet, "/v1/me", nil, cookie(cookieHeader), cross)
+		require.Equal(t, http.StatusOK, rec.Code, "%s: %s", name, rec.Body.String())
+		assert.Equal(t, "anonymous", decode(t, rec)["subject"], name)
+		for _, c := range seen {
+			assert.Empty(t, c.Cookies, "%s: no cookie reached it", name)
+			assert.False(t, c.Presented(), name)
+		}
+
+		// another origin with a header: the header authenticates, the cookie is not an option
+		seen = nil
+		rec = do(t, h, http.MethodPost, "/v1/apps/x/sessions", `{}`, sso(headerToken), cookie(cookieHeader), cross)
+		assert.NotContains(t, rec.Body.String(), httpapi.CodeCrossOrigin, name)
+		rec = do(t, h, http.MethodGet, "/v1/me", nil, sso(headerToken), cookie(cookieHeader), cross)
+		require.Equal(t, http.StatusOK, rec.Code, name)
+		assert.Equal(t, "hal", decode(t, rec)["subject"], name)
+		for _, c := range seen {
+			assert.Empty(t, c.Cookies, name)
+			assert.Equal(t, headerToken, c.Token, name)
+		}
+	}
 }
 
 // A cookie the authenticator refuses, from another origin, is answered as

@@ -77,15 +77,17 @@ func loopback(remoteAddr string) bool {
 
 // authenticate is who the request's caller is: its candidate credentials,
 // read once, through the node's chain behind delegation, which chooses among
-// them; then the edge's rules for a cookie (cookieRules).
+// them. The edge decides which candidates an authenticator may see before it
+// asks (dropCrossOriginCookies); what the authenticator reports having used is
+// never what the safety rules rest on.
 func (s *Server) authenticate(r *http.Request) (domain.Identity, bool, error) {
 	c, err := s.credential(r)
 	if err != nil {
 		return domain.Identity{}, true, err
 	}
-	id, from, handled, err := s.deps.Authentication.Authenticate(r.Context(), c, strings.TrimSpace(r.Header.Get(HeaderOnBehalfOf)))
-	if len(c.Cookies) == 0 {
-		return id, handled, err
+	if c, err = s.dropCrossOriginCookies(r, c); err != nil {
+		return domain.Identity{}, true, err
 	}
-	return s.cookieRules(r, c, id, from, handled, err)
+	id, _, handled, err := s.deps.Authentication.Authenticate(r.Context(), c, strings.TrimSpace(r.Header.Get(HeaderOnBehalfOf)))
+	return id, handled, err
 }

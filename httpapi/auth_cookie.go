@@ -25,14 +25,16 @@ import (
 // chosen candidate is a cookie to rules the header's is not, whichever
 // authenticator chose it:
 //
-//   - The cookie counts only on a same-origin request (the standard library's
-//     http.CrossOriginProtection: Sec-Fetch-Site, else Origin against Host
-//     and the public URL). On a request from another origin, listed in
-//     --cors-origins or not, it is no credential: a safe method is answered
-//     as anonymous, and where the request could change something (a method
-//     that is not safe, and the GET routes in effectfulGets) it is refused,
+//   - A cookie reaches an authenticator only on a same-origin request (the
+//     standard library's http.CrossOriginProtection: Sec-Fetch-Site, else
+//     Origin against Host and the public URL). On a request from another
+//     origin, listed in --cors-origins or not, the edge drops the cookies
+//     before it asks: with no Authorization header left, a safe method is
+//     anonymous, and where the request could change something (a method that
+//     is not safe, and the GET routes in effectfulGets) it is refused,
 //     auth.forbidden.cross_origin, with a reason that says why. A listed
-//     origin's page can never act as, or read as, the signed-in person.
+//     origin's page can never act as, or read as, the signed-in person, and
+//     no authenticator, honest or not, is the one that keeps it so.
 //   - A candidate's value is a credential: handed to the authenticators,
 //     never logged, traced, journaled or passed on.
 //   - An empty cookie is no candidate; two cookies of one name with different
@@ -191,29 +193,26 @@ func (s *Server) credential(r *http.Request) (domain.Credential, error) {
 	return c, nil
 }
 
-// cookieRules is the edge's judgement of an authenticator's answer to a
-// request that carried cookie candidates (the rest of the rules are the
-// authenticator's): handled, from, err are what it answered. On a request
-// from the cookies' own origin nothing changes. On another origin an answer
-// made from a cookie is not an identity: where the request could change
-// something it is refused, else the caller is anonymous. An authenticator
-// that refused the request when the cookies were the only candidates was
-// refusing a cookie, and is answered the same way, so another origin learns
-// nothing of whether the cookie is good.
-func (s *Server) cookieRules(r *http.Request, c domain.Credential, id domain.Identity, from domain.CredentialOrigin, handled bool, err error) (domain.Identity, bool, error) {
-	if s.sameOrigin(r) {
-		return id, handled, err
+// dropCrossOriginCookies is the edge's rule for the cookies, made before any
+// authenticator is asked, so it never rests on what an authenticator reports.
+// On a request from the cookies' own origin nothing changes: the
+// authenticator sees every candidate and chooses. On another origin no
+// authenticator sees a cookie: they are dropped from the credential. If that
+// leaves no Authorization header and the request could change something (a
+// method that is not safe, or a route in effectfulGets) it is refused,
+// auth.forbidden.cross_origin, before authenticating; else the request is
+// authenticated with what is left, the header, or nothing (anonymous), so
+// another origin learns nothing of whether a cookie is good.
+func (s *Server) dropCrossOriginCookies(r *http.Request, c domain.Credential) (domain.Credential, error) {
+	if len(c.Cookies) == 0 || s.sameOrigin(r) {
+		return c, nil
 	}
-	viaCookie := err == nil && handled && from.FromCookie() ||
-		err != nil && c.Scheme == "" && domain.HasCode(err, domain.CodeUnauthenticated)
-	if !viaCookie {
-		return id, handled, err
-	}
-	if !safeMethod(r.Method) || effectfulGets()[r.Pattern] {
-		return domain.Identity{}, true, domain.New(CodeCrossOrigin,
+	c.Cookies = nil
+	if c.Scheme == "" && (!safeMethod(r.Method) || effectfulGets()[r.Pattern]) {
+		return domain.Credential{}, domain.New(CodeCrossOrigin,
 			"the sign-in cookie is not accepted on a request from another origin; send the credential in an Authorization header, or make the request from the node's own origin")
 	}
-	return domain.Anonymous(), false, nil
+	return c, nil
 }
 
 // ParseAuthCookies reads every --auth-cookie value ("<name>=<scheme>") and
