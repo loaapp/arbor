@@ -19,7 +19,7 @@ import (
 type recording struct{ seen *[]domain.Credential }
 
 func (r recording) Authenticate(_ context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
-	*r.seen = append(*r.seen, c)
+	*r.seen = append(*r.seen, c.WithBodySHA256(nil)) // the edge's body source is a function; a test compares the rest
 	return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 }
 
