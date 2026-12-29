@@ -66,7 +66,11 @@ func sessionWhere(f domain.SessionFilter, tally bool) []*sq {
 		w(`s.status = ?`, string(f.Status))
 	}
 	if f.ExternalID != "" {
-		w(`s.external_id = ? AND s.external_id <> ''`, f.ExternalID) // session_external_id_idx's condition (externalIDTakenQuery)
+		if f.ExternalIDAlt != "" {
+			w(`s.external_id IN (?, ?) AND s.external_id <> ''`, f.ExternalID, f.ExternalIDAlt)
+		} else {
+			w(`s.external_id = ? AND s.external_id <> ''`, f.ExternalID)
+		} // session_external_id_idx's condition (externalIDTakenQuery)
 	}
 	if f.Partition != "" {
 		w(`s.partition = ?`, f.Partition)
@@ -87,7 +91,11 @@ func sessionWhere(f domain.SessionFilter, tally bool) []*sq {
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		w(`EXISTS (SELECT 1 FROM json_each(s.labels) l WHERE l.key = ? AND l.value = ?)`, k, f.Labels[k])
+		if alt := f.LabelAlts[k]; alt != "" {
+			w(`EXISTS (SELECT 1 FROM json_each(s.labels) l WHERE l.key = ? AND l.value IN (?, ?))`, k, f.Labels[k], alt)
+		} else {
+			w(`EXISTS (SELECT 1 FROM json_each(s.labels) l WHERE l.key = ? AND l.value = ?)`, k, f.Labels[k])
+		}
 	}
 	if f.Participant != "" {
 		// session_subject's key leads with the subject: the index

@@ -13,6 +13,10 @@ const (
 	className       = "kernel.name"
 	classSuccessor  = "kernel.successor"
 	classExport     = "kernel.export"
+	// the sealed texts beside the digest forms of a flagged control field (content/kernel/pii.go)
+	classPIIExternal = "kernel.pii.external_id"
+	classPIILabel    = "kernel.pii.label"
+	classPIIInstance = "kernel.pii.instance_key"
 )
 
 // bodyClass is the class of a sealed text in a payload's stored form: the

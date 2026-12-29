@@ -31,47 +31,57 @@ func TestNoPIIRefusesADoneContext(t *testing.T) {
 	assert.True(t, domain.HasCode(err, "unavailable"))
 }
 
-func TestCheckNoPIIPassesCleanValuesAndSkipsTheDefault(t *testing.T) {
+func guardOf(det domain.PIIDetector) domain.PIIGuard {
+	return domain.PIIGuard{Detector: det, Digest: domain.PlainDigester{}}
+}
+
+func TestPIIGuardAsksNoOneForTheDefaultOrAnEmptyValue(t *testing.T) {
 	ctx := context.Background()
 	m := piitest.NewMemory()
-	require.NoError(t, domain.CheckNoPII(ctx, m, domain.AppScope("care"),
-		domain.PIIValue{Field: "external_id", Where: domain.PIIWhereExternalID, Value: "order-1042"}))
-	// the default never calls out: not even for a value it would flag
-	require.NoError(t, domain.CheckNoPII(ctx, nil, domain.AppScope("care"),
-		domain.PIIValue{Field: "external_id", Where: domain.PIIWhereExternalID, Value: "ann@example.com"}))
-	require.NoError(t, domain.CheckNoPII(ctx, domain.NoPII{}, domain.AppScope("care"),
-		domain.PIIValue{Field: "external_id", Where: domain.PIIWhereExternalID, Value: "ann@example.com"}))
-	assert.Equal(t, 1, m.Calls(), "only the first check reached the detector: the default never calls out")
-}
-
-func TestCheckNoPIIRefusesAFlaggedValueNamingKindsAndCountsNeverTheText(t *testing.T) {
-	ctx := context.Background()
-	const secret = "ann@example.com"
-	err := domain.CheckNoPII(ctx, piitest.NewMemory(), domain.AppScope("care"),
-		domain.PIIValue{Field: "labels.owner", Where: domain.PIIWhereLabel, Value: "mail " + secret + " or bob@example.org"},
-		domain.PIIValue{Field: "external_id", Where: domain.PIIWhereExternalID, Value: "fine"})
-	require.Error(t, err)
-	assert.True(t, domain.HasCode(err, domain.CodePIIFound), "%v", err)
-	assert.False(t, domain.IsRetryable(err))
-	de := domain.As(err)
-	require.NotNil(t, de)
-	require.Len(t, de.Details, 1, "one detail for the one field that holds it")
-	assert.Equal(t, "labels.owner", de.Details[0].Field)
-	assert.Contains(t, de.Details[0].Message, "email")
-	assert.Contains(t, de.Details[0].Message, "2")
-	for _, text := range []string{de.Reason, de.Details[0].Message, de.Details[0].Code, err.Error()} {
-		assert.NotContains(t, text, secret)
-		assert.NotContains(t, text, "example.org")
-		assert.NotContains(t, text, "example.com")
+	for _, g := range []domain.PIIGuard{{}, guardOf(nil), guardOf(domain.NoPII{}), {Detector: m}} {
+		assert.False(t, g.Active())
+		flagged, err := g.Flagged(ctx, "care", domain.PIIWhereExternalID, "external_id", "ann@example.com")
+		require.NoError(t, err)
+		assert.False(t, flagged)
 	}
+	g := guardOf(m)
+	assert.True(t, g.Active())
+	flagged, err := g.Flagged(ctx, "care", domain.PIIWhereExternalID, "external_id", "")
+	require.NoError(t, err)
+	assert.False(t, flagged)
+	assert.Equal(t, 0, m.Calls(), "nothing reached the detector")
 }
 
-func TestCheckNoPIIWithTheDetectorDownFailsRetryablyAndNeverPasses(t *testing.T) {
+func TestPIIGuardFlagsAValueAndNamesItByItsDigestForm(t *testing.T) {
 	ctx := context.Background()
+	g := guardOf(piitest.NewMemory())
+	flagged, err := g.Flagged(ctx, "care", domain.PIIWhereLabel, "labels.owner", "ann@example.com")
+	require.NoError(t, err)
+	assert.True(t, flagged)
+	clean, err := g.Flagged(ctx, "care", domain.PIIWhereLabel, "labels.owner", "order-1042")
+	require.NoError(t, err)
+	assert.False(t, clean)
+	form, err := g.Form(ctx, "care", "ann@example.com")
+	require.NoError(t, err)
+	assert.True(t, domain.IsPIIForm(form))
+	assert.NotContains(t, form, "ann")
+	again, _ := g.Form(ctx, "care", "ann@example.com")
+	assert.Equal(t, form, again, "the form is deterministic")
+	other, _ := g.Form(ctx, "care", "bob@example.com")
+	assert.NotEqual(t, form, other)
+}
+
+func TestPIIGuardRefusesAValueSpelledAsADigestFormWhenItIsNotFlagged(t *testing.T) {
+	_, err := guardOf(piitest.NewMemory()).Flagged(context.Background(), "care", domain.PIIWhereExternalID, "external_id", domain.PIIFormPrefix+"abc")
+	require.Error(t, err)
+	assert.True(t, domain.HasCode(err, domain.CodePIIForm))
+	assert.False(t, domain.IsRetryable(err))
+}
+
+func TestPIIGuardWithTheDetectorDownFailsRetryablyAndNeverPasses(t *testing.T) {
 	m := piitest.NewMemory()
 	m.SetDown(true)
-	err := domain.CheckNoPII(ctx, m, domain.AppScope("care"),
-		domain.PIIValue{Field: "external_id", Where: domain.PIIWhereExternalID, Value: "order-1042"})
+	_, err := guardOf(m).Flagged(context.Background(), "care", domain.PIIWhereExternalID, "external_id", "order-1042")
 	require.Error(t, err, "an unchecked value is not a clean one")
 	assert.True(t, domain.HasCode(err, domain.CodePIIDetectorUnavailable))
 	assert.True(t, domain.IsRetryable(err))
@@ -83,21 +93,14 @@ func (brokenDetector) Detect(context.Context, domain.ScopeKey, string, string) (
 	return domain.PIIFinding{}, errors.New("connection reset by peer at 10.0.0.7")
 }
 
-func TestCheckNoPIIMakesAnEmbeddersPlainErrorRetryableAndKeepsItsCauseOutOfTheReason(t *testing.T) {
-	err := domain.CheckNoPII(context.Background(), brokenDetector{}, domain.AppScope("care"),
-		domain.PIIValue{Field: "external_id", Where: domain.PIIWhereExternalID, Value: "ann@example.com"})
+func TestPIIGuardMakesAnEmbeddersPlainErrorRetryableAndKeepsItsCauseOutOfTheReason(t *testing.T) {
+	_, err := guardOf(brokenDetector{}).Flagged(context.Background(), "care", domain.PIIWhereExternalID, "external_id", "ann@example.com")
 	require.Error(t, err)
 	assert.True(t, domain.HasCode(err, domain.CodePIIDetectorUnavailable))
 	assert.True(t, domain.IsRetryable(err))
 	de := domain.As(err)
 	require.NotNil(t, de)
 	assert.False(t, strings.Contains(de.Reason, "ann@example.com"), "the value is never in a reason")
-}
-
-func TestCheckNoPIIRefusesABadScope(t *testing.T) {
-	err := domain.CheckNoPII(context.Background(), piitest.NewMemory(), domain.ScopeKey("nope"),
-		domain.PIIValue{Field: "f", Where: domain.PIIWhereLabel, Value: "x"})
-	assert.True(t, domain.HasCode(err, "req.invalid"))
 }
 
 func TestPIIKindsSummaryCountsEachKind(t *testing.T) {

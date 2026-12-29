@@ -46,6 +46,18 @@ func Seal(inner domain.CoordinationStore, cipher domain.ContentCipher) *Store {
 	return &Store{CoordinationStore: inner, k: codec{c: cipher}, sealed: true}
 }
 
+// WithPIIDetector makes the codec ask det about the control fields it stores
+// (an external id, a label's value, an actor's instance key) and store a
+// flagged one as its digest form with the sealed text beside it
+// (docs/2026-12-26-design-content-encryption.md §14A). Nil, or
+// domain.NoPII: nothing is asked. It returns s; the identity codec ignores it.
+func (s *Store) WithPIIDetector(det domain.PIIDetector) *Store {
+	if s.sealed {
+		s.k.pii = det
+	}
+	return s
+}
+
 // Unwrap is the store the codec sits over.
 func (s *Store) Unwrap() domain.CoordinationStore { return s.CoordinationStore }
 
@@ -100,6 +112,12 @@ func (s *Store) GetSession(ctx context.Context, id string) (domain.Session, erro
 
 // FindSessions opens each session found.
 func (s *Store) FindSessions(ctx context.Context, f domain.SessionFilter) ([]domain.Session, error) {
+	if s.sealed {
+		var err error
+		if f, err = s.k.filterAlts(ctx, f); err != nil {
+			return nil, err
+		}
+	}
 	out, err := s.CoordinationStore.FindSessions(ctx, f)
 	if err != nil || !s.sealed {
 		return out, err
@@ -326,6 +344,18 @@ func (s *Store) CommitStep(ctx context.Context, c domain.StepCommit, now time.Ti
 		return err
 	}
 	return s.CoordinationStore.CommitStep(ctx, c, now)
+}
+
+// TallySessions counts the sessions the filter admits, a flagged value found
+// by its digest form as FindSessions finds it.
+func (s *Store) TallySessions(ctx context.Context, f domain.SessionFilter, q domain.TallyQuery) (domain.SessionTally, error) {
+	if s.sealed {
+		var err error
+		if f, err = s.k.filterAlts(ctx, f); err != nil {
+			return domain.SessionTally{}, err
+		}
+	}
+	return s.CoordinationStore.TallySessions(ctx, f, q)
 }
 
 // AppendEvents seals the events' payloads.

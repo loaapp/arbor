@@ -36,9 +36,9 @@ func standardModules(ctx context.Context, given []module.Module, stores Stores, 
 	}
 	if sealer != nil {
 		// a node that seals keeps a note's text sealed under its scope (wave C7)
-		store = memsealed.Wrap(store, *sealer)
+		store = memsealed.Wrap(store, *sealer).WithPIIDetector(pii)
 	}
-	mem := memmod.New(store, clock).WithPIIDetector(pii)
+	mem := memmod.New(store, clock)
 	return append(append([]module.Module{}, given...), mem), mem, nil
 }
 

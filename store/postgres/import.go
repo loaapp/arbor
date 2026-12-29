@@ -71,7 +71,7 @@ func importRows(plan domain.ForkPlan, calls []domain.LifecycleCall) (importArgs,
 	var a importArgs
 	a.session = mustJSON(map[string]any{
 		"id": ses.ID, "app": ses.App, "release_version": ses.Release, "revision": ses.Revision, "status": string(ses.Status),
-		"grants": orNoGrants(ses.Grants), "labels": orNoLabels(ses.Labels), "params": rawOrNull(ses.Params), "created_at": usec(ses.CreatedAt.UTC()),
+		"grants": orNoGrants(ses.Grants), "labels": orNoLabels(ses.Labels), "label_sealed": orNoLabels(ses.LabelSealed), "params": rawOrNull(ses.Params), "created_at": usec(ses.CreatedAt.UTC()),
 		"closed_at": utcp(ses.ClosedAt), "meter": orNoMeter(ses.Meter), "entry_agent": ses.EntryAgent, "caps": orNoCaps(ses.Caps),
 		"build": ses.Build, "manifest": rawOrNull(ses.Manifest), "kind": string(ses.Kind.OrLive()),
 		"outcome": ses.Outcome, "origin_app": ses.OriginApp, "origin_partition": ses.OriginPartition,
@@ -85,7 +85,7 @@ func importRows(plan domain.ForkPlan, calls []domain.LifecycleCall) (importArgs,
 			"max_lifetime_at": usec(ag.MaxLifetimeAt.UTC()), "created_at": usec(ag.CreatedAt.UTC()), "closed_at": utcp(ag.ClosedAt),
 			"meter": orNoMeter(ag.Meter), "subtree": orNoMeter(ag.Subtree), "idle_secs": int64(ag.Idle.D() / time.Second),
 			"granted": orNoAddresses(ag.Granted), "caps": orNoCaps(ag.Caps), "name": ag.Name, "state_release": ag.StateRelease,
-			"instance_key": ag.InstanceKey, "ledger_head": ag.LedgerHead, "projection": rawOrNull(ag.Projection), "initial_projection": rawOrNull(ag.InitialProjection), "closed_pos": ag.ClosedPos,
+			"instance_key": ag.InstanceKey, "instance_key_sealed": ag.InstanceKeySealed, "ledger_head": ag.LedgerHead, "projection": rawOrNull(ag.Projection), "initial_projection": rawOrNull(ag.InitialProjection), "closed_pos": ag.ClosedPos,
 			"final_epoch": ag.FinalEpoch, "spawned_session_step": ag.SpawnedSessionStep, "last_session_step": ag.LastSessionStep, "principal_kind": string(ag.Principal.Kind), "principal_participant": ag.Principal.Participant,
 		})
 	}

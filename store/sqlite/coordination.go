@@ -1678,8 +1678,15 @@ func (s *Store) CommitStep(ctx context.Context, c domain.StepCommit, now time.Ti
 			}
 			for k, v := range c.Out.Labels {
 				ses.Labels[k] = v
+				delete(ses.LabelSealed, k)
+				if sv, ok := c.LabelSealed[k]; ok {
+					if ses.LabelSealed == nil {
+						ses.LabelSealed = map[string]string{}
+					}
+					ses.LabelSealed[k] = sv
+				}
 			}
-			if _, err := t.Exec(`UPDATE session SET labels = ? WHERE id = ?`, mustJSON(ses.Labels), a.SessionID); err != nil {
+			if _, err := t.Exec(`UPDATE session SET labels = ?, label_sealed = ? WHERE id = ?`, mustJSON(ses.Labels), labelSealedText(ses.LabelSealed), a.SessionID); err != nil {
 				return err
 			}
 		}

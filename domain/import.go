@@ -139,6 +139,10 @@ type ImportCmd struct {
 	Kind SessionKind
 	// Labels are put over the archive's labels.
 	Labels map[string]string
+	// LabelSealed are the sealed values of the flagged labels among Labels,
+	// whose value is then the digest form (PIIForm); a sealing decorator
+	// sets it.
+	LabelSealed map[string]string `json:"-"`
 	// Caps are session caps added after the archive's (an until's stop).
 	Caps []Cap
 	// By is the subject importing: every subject principal of the
@@ -585,8 +589,20 @@ func PlanImportRows(cmd ImportCmd, now time.Time, alloc func() int64) (ForkPlan,
 		if plan.Session.Labels == nil {
 			plan.Session.Labels = map[string]string{}
 		}
+		sealed := map[string]string{}
+		for k, v := range plan.Session.LabelSealed {
+			sealed[k] = v
+		}
 		for k, v := range cmd.Labels {
 			plan.Session.Labels[k] = v
+			delete(sealed, k)
+			if s, ok := cmd.LabelSealed[k]; ok {
+				sealed[k] = s
+			}
+		}
+		plan.Session.LabelSealed = nil
+		if len(sealed) > 0 {
+			plan.Session.LabelSealed = sealed
 		}
 	}
 	return plan, src, nil

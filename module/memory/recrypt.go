@@ -1,6 +1,11 @@
 package memory
 
-import "github.com/loaapp/arbor/domain"
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/loaapp/arbor/domain"
+)
 
 // The classes the sealed store (module/memory/sealed) seals the note's text
 // and the call's request digest under; the recrypt re-seals under the same,
@@ -71,6 +76,54 @@ func (m *Module) RecryptTables() []domain.SealedTable {
 				return "(" + sess + " OR (session_id = '' AND app = ?))", append(args, scope.App())
 			},
 			Columns: []domain.SealedColumn{{Name: "digest", Class: text(recryptClassCallDigest)}},
+		},
+	}
+}
+
+var _ domain.ModuleRecryptForms = (*Module)(nil)
+
+// RecryptForms implements domain.ModuleRecryptForms: a note whose key the PII
+// detector flagged is keyed by the key's digest form (module/memory/sealed)
+// and holds the key in its sealed description; a replaced digest key of the
+// app's scope names it again.
+func (m *Module) RecryptForms() []domain.FormTable {
+	rehash := func(_ context.Context, row domain.RecryptRow, open func(class, sealed string) (string, error), form func(string) (string, error)) (map[string]string, error) {
+		if !domain.IsPIIForm(row["note_key"]) {
+			return nil, nil
+		}
+		desc, err := open(recryptClassDescription, row["description"])
+		if err != nil {
+			return nil, err
+		}
+		var e struct {
+			Key string `json:"key"`
+		}
+		if err := json.Unmarshal([]byte(desc), &e); err != nil {
+			return nil, err
+		}
+		f, err := form(e.Key)
+		if err != nil {
+			return nil, err
+		}
+		if f == row["note_key"] {
+			return nil, nil
+		}
+		return map[string]string{"note_key": f}, nil
+	}
+	return []domain.FormTable{
+		{
+			Name: "memory_note", Key: []domain.SealedKey{{Name: "app"}, {Name: "partition_id"}, {Name: "session_id"}, {Name: "among"}, {Name: "owner"}, {Name: "note_key"}},
+			Extra: []string{"description"}, Columns: []domain.SealedColumn{{Name: "note_key"}},
+			Where:  func(app string) (string, []any) { return "app = ? AND note_key LIKE 'pii1.%'", []any{app} },
+			Rehash: rehash,
+		},
+		{
+			Name: "memory_note_revision", Key: []domain.SealedKey{{Name: "app"}, {Name: "session_id"}, {Name: "among"}, {Name: "owner"}, {Name: "note_key"}, {Name: "seq", Int: true}},
+			Extra: []string{"description"}, Columns: []domain.SealedColumn{{Name: "note_key"}},
+			Where: func(app string) (string, []any) {
+				return "app = ? AND note_key LIKE 'pii1.%' AND deleted = 0", []any{app}
+			},
+			Rehash: rehash,
 		},
 	}
 }

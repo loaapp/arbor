@@ -137,9 +137,17 @@ type Session struct {
 	// takes from its predecessor and an import is given anew. The stores
 	// derive it from the id (PlacementOf) and fill it on every read; a
 	// write never sets it. "" is the default placement.
-	Placement  string `content:"clear"`
-	ExternalID string `content:"detect"` // the caller's own key, unique per app (§7.1); "" = none
-	EntryAgent string `content:"clear"`  // the entry root's id: whose reply is the answer and whose outcome is the session's (§7.5a)
+	Placement string `content:"clear"`
+	// ExternalID is the caller's own key, unique per app (§7.1); "" = none.
+	// A store holds it clear, or, when the PII detector flagged it, as its
+	// digest form (PIIForm) with the sealed text in ExternalSealed; a
+	// sealing node's reads give the plaintext back.
+	ExternalID string `content:"detect"`
+	// ExternalSealed is the sealed ExternalID of a flagged one (class
+	// kernel.pii.external_id); "" for a clear one, and always "" on a read
+	// through the content codec.
+	ExternalSealed string `content:"seal" json:"-"`
+	EntryAgent     string `content:"clear"` // the entry root's id: whose reply is the answer and whose outcome is the session's (§7.5a)
 	// Definition is the pinned definition (definition.go): the app, its
 	// release, revision and partition, the build's digest, the tree and the
 	// params, produced by the catalog at creation and never changed (a fork
@@ -149,9 +157,20 @@ type Session struct {
 	Status SessionStatus `content:"clear"`
 	// Kind is live or replay (SessionKind), set at creation or fork and
 	// never changed; a store reads it back as live when it was written "".
-	Kind   SessionKind       `content:"clear"`
-	Grants []Grant           `content:"clear"`
+	Kind   SessionKind `content:"clear"`
+	Grants []Grant     `content:"clear"`
+	// Labels are the session's labels. A store holds a value clear, or, when
+	// the PII detector flagged it, as its digest form (PIIForm) with the
+	// sealed text in LabelSealed under the same key; a sealing node's reads
+	// give the plaintext back, and LabelDigests the digest form of each
+	// that was flagged (what telemetry stamps, never the value).
 	Labels map[string]string `content:"detect"`
+	// LabelSealed are the sealed values of the flagged labels (class
+	// kernel.pii.label); empty on a read through the content codec.
+	LabelSealed map[string]string `content:"seal" json:"-"`
+	// LabelDigests are the digest forms of the flagged labels of a session
+	// read through the content codec; never stored, never written.
+	LabelDigests map[string]string `content:"clear" json:"-"`
 	// Meter is every agent's sums, added at every commit; Caps are the
 	// session's caps (scope session): the budget policy's
 	// (BudgetConfig.Caps) and the settings', pinned at creation, changed
@@ -218,11 +237,19 @@ const DefaultFindLimit = 100
 type SessionFilter struct {
 	App        string
 	ExternalID string // the caller's key; needs App to be unique
+	// ExternalIDAlt also matches the sessions stored under it: the digest
+	// form of ExternalID (PIIForm), which a sealing node fills whenever
+	// App is named, so a lookup finds the id whether it was stored clear
+	// or flagged. "" matches only ExternalID.
+	ExternalIDAlt string
 	// Status keeps the sessions of that status; "" keeps every one but the
 	// archived (an archived session is listed only when asked for);
 	// SessionStatusAll keeps every one, the archived included.
-	Status    SessionStatus
-	Labels    map[string]string
+	Status SessionStatus
+	Labels map[string]string
+	// LabelAlts are, by label name, the digest form of the value Labels
+	// gives it: a session matches the pair when it holds either.
+	LabelAlts map[string]string
 	Partition string // the session's partition; "" = any (not "no partition")
 	// OriginApp and OriginPartition keep the imports whose rows came from
 	// that partition of that app (Session.OriginApp, OriginPartition): the

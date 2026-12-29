@@ -583,7 +583,7 @@ BEGIN
     INSERT INTO agent (id, session_id, parent_id, path, definition_urn, modules, status, state, epoch,
                        lease_holder, lease_expires_at, last_turn_at, turn_count, failed_turns,
                        max_lifetime_at, created_at, closed_at, idle_secs, granted, caps,
-                       name, state_release, instance_key, projection, initial_projection, principal_kind, principal_participant)
+                       name, state_release, instance_key, instance_key_sealed, projection, initial_projection, principal_kind, principal_participant)
     VALUES (p_a.id, p_a.session_id, nullif(p_a.parent_id, ''), p_path, p_a.definition_urn,
             coalesce(p_a.modules, '{}'::jsonb), coalesce(nullif(p_a.status, ''), 'initializing'),
             p_a.state, coalesce(p_a.epoch, 0),
@@ -592,7 +592,7 @@ BEGIN
             p_a.last_turn_at, coalesce(p_a.turn_count, 0), coalesce(p_a.failed_turns, 0),
             p_a.max_lifetime_at, coalesce(p_a.created_at, p_default_created), p_a.closed_at,
             coalesce(p_a.idle_secs, 0), coalesce(p_a.granted, '[]'::jsonb), coalesce(p_a.caps, '[]'::jsonb),
-            coalesce(p_a.name, ''), coalesce(p_a.state_release, ''), coalesce(p_a.instance_key, ''),
+            coalesce(p_a.name, ''), coalesce(p_a.state_release, ''), coalesce(p_a.instance_key, ''), coalesce(p_a.instance_key_sealed, ''),
             p_a.projection, p_a.projection, coalesce(p_a.principal_kind, ''), coalesce(p_a.principal_participant, ''));
 END;
 $$;
@@ -2316,10 +2316,10 @@ BEGIN
     PERFORM _partition_not_erasing(v_s);
     PERFORM _partition_admits(v_s);
 
-    INSERT INTO session (id, app, release_version, revision, status, grants, labels, params, created_at, closed_at, external_id, entry_agent, caps, participants, partition, partition_mode, build, manifest, predecessor, kind)
+    INSERT INTO session (id, app, release_version, revision, status, grants, labels, params, created_at, closed_at, external_id, external_sealed, label_sealed, entry_agent, caps, participants, partition, partition_mode, build, manifest, predecessor, kind)
     VALUES (v_s.id, v_s.app, coalesce(v_s.release_version, ''), coalesce(v_s.revision, 0), coalesce(nullif(v_s.status, ''), 'running'),
             coalesce(v_s.grants, '[]'::jsonb), coalesce(v_s.labels, '{}'::jsonb), v_s.params,
-            v_s.created_at, v_s.closed_at, nullif(v_s.external_id, ''), nullif(v_s.entry_agent, ''), _jsonb_array(v_s.caps),
+            v_s.created_at, v_s.closed_at, nullif(v_s.external_id, ''), coalesce(v_s.external_sealed, ''), coalesce(v_s.label_sealed, '{}'::jsonb), nullif(v_s.entry_agent, ''), _jsonb_array(v_s.caps),
             coalesce(v_s.participants, '[]'::jsonb), coalesce(v_s.partition, ''), coalesce(v_s.partition_mode, ''), coalesce(v_s.build, ''), v_s.manifest,
             coalesce(v_s.predecessor, ''), coalesce(nullif(v_s.kind, ''), 'live'));
     IF coalesce(v_s.predecessor, '') <> '' THEN
@@ -3162,7 +3162,8 @@ CREATE OR REPLACE FUNCTION commit_step(
     p_sends jsonb, p_labels jsonb, p_meter jsonb,
     p_spawn_bindings jsonb, p_subscribe jsonb,
     p_done boolean, p_max_depth integer, p_now timestamptz,
-    p_session text DEFAULT NULL, p_scope text DEFAULT NULL, p_entries_digest text DEFAULT NULL)
+    p_session text DEFAULT NULL, p_scope text DEFAULT NULL, p_entries_digest text DEFAULT NULL,
+    p_label_sealed jsonb DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql
 SET enable_seqscan = off
 AS $$
@@ -3695,7 +3696,10 @@ BEGIN
         END LOOP;
     END IF;
     IF p_labels IS NOT NULL AND jsonb_typeof(p_labels) = 'object' AND p_labels <> '{}'::jsonb THEN
-        UPDATE session s SET labels = s.labels || p_labels WHERE s.id = ag.session_id;
+        -- a label written again drops its sealed text, and a flagged one brings its own
+        UPDATE session s SET labels = s.labels || p_labels,
+                             label_sealed = (s.label_sealed - ARRAY(SELECT jsonb_object_keys(p_labels))) || coalesce(p_label_sealed, '{}'::jsonb)
+         WHERE s.id = ag.session_id;
     END IF;
     IF p_done THEN
         -- state_release: the release that last wrote the state (model.md §6)
@@ -4619,7 +4623,7 @@ BEGIN
              WHERE t.session_id = p_from AND v_ids ? t.agent_id AND t.pos <= p_at
              GROUP BY e.key) x
      WHERE v <> 0;
-    INSERT INTO session (id, app, release_version, revision, status, grants, labels, params, created_at, closed_at, meter,
+    INSERT INTO session (id, app, release_version, revision, status, grants, labels, label_sealed, params, created_at, closed_at, meter,
                          external_id, entry_agent, caps, forked_from, partition, partition_mode, build, manifest,
                          fork_ids, fork_end, kind, fork_rekey_one_pass, origin_app, origin_partition)
     VALUES (p_new, v_origin.app, coalesce(p_definition ->> 'release', v_origin.release_version),
@@ -4630,7 +4634,7 @@ BEGIN
                           THEN jsonb_build_object('agent_id', v_ids ->> (g ->> 'agent_id')) ELSE '{}'::jsonb END)
                  ORDER BY ord), '[]'::jsonb)
                FROM jsonb_array_elements(coalesce(v_origin.grants, '[]'::jsonb)) WITH ORDINALITY x(g, ord)),
-            coalesce(v_origin.labels, '{}'::jsonb), coalesce(p_params, v_origin.params), p_now, NULL, v_spent,
+            coalesce(v_origin.labels, '{}'::jsonb), coalesce(v_origin.label_sealed, '{}'::jsonb), coalesce(p_params, v_origin.params), p_now, NULL, v_spent,
             NULL, coalesce(v_ids ->> v_origin.entry_agent, v_origin.entry_agent),
             -- the origin's caps, then the ones the fork adds (domain.ForkCmd.Caps)
             coalesce(v_origin.caps, '[]'::jsonb) || coalesce(p_caps, '[]'::jsonb),
@@ -4688,7 +4692,7 @@ BEGIN
         INSERT INTO agent (id, session_id, parent_id, path, definition_urn, modules, status, state, epoch,
                            lease_holder, lease_expires_at, last_turn_at, turn_count, failed_turns,
                            max_lifetime_at, created_at, closed_at, meter, subtree, idle_secs, granted, caps,
-                           name, state_release, instance_key, projection, initial_projection, closed_pos, final_epoch, principal_kind, principal_participant,
+                           name, state_release, instance_key, instance_key_sealed, projection, initial_projection, closed_pos, final_epoch, principal_kind, principal_participant,
                            spawned_session_step, last_session_step)
         -- ledger_head is set below, once the copied index rows are in
         VALUES (v_ids ->> v_a.id, p_new, CASE WHEN v_a.parent_id IS NULL THEN NULL ELSE coalesce(v_ids ->> v_a.parent_id, v_a.parent_id) END,
@@ -4704,7 +4708,7 @@ BEGIN
                 (SELECT coalesce(jsonb_agg(CASE WHEN g LIKE '@%' THEN g ELSE v_ids ->> g END ORDER BY ord), '[]'::jsonb)
                    FROM jsonb_array_elements_text(v_a.granted) WITH ORDINALITY x(g, ord) WHERE g LIKE '@%' OR v_ids ? g),
                 v_a.caps,
-                v_a.name, v_a.state_release, v_a.instance_key,
+                v_a.name, v_a.state_release, v_a.instance_key, v_a.instance_key_sealed,
                 -- the projection as of p_at: its newest step's, else the one it was created with
                 _with_enc(_fork_rekey_json(coalesce((SELECT t.projection FROM turn_step t WHERE t.agent_id = v_a.id AND t.pos <= p_at
                                               AND t.projection IS NOT NULL ORDER BY t.pos DESC LIMIT 1), v_a.initial_projection), v_ids),
@@ -4918,11 +4922,11 @@ BEGIN
         RAISE EXCEPTION 'conflict.duplicate: binding "%" already exists', v_dup;
     END IF;
 
-    INSERT INTO session (id, app, release_version, revision, status, grants, labels, params, created_at, closed_at, meter,
+    INSERT INTO session (id, app, release_version, revision, status, grants, labels, label_sealed, params, created_at, closed_at, meter,
                          external_id, entry_agent, caps, forked_from, partition, partition_mode, build, manifest, kind, outcome,
                          origin_app, origin_partition)
     VALUES (v_id, p_session ->> 'app', coalesce(p_session ->> 'release_version', ''), coalesce((p_session ->> 'revision')::int, 0),
-            p_session ->> 'status', coalesce(p_session -> 'grants', '[]'::jsonb), coalesce(p_session -> 'labels', '{}'::jsonb),
+            p_session ->> 'status', coalesce(p_session -> 'grants', '[]'::jsonb), coalesce(p_session -> 'labels', '{}'::jsonb), coalesce(p_session -> 'label_sealed', '{}'::jsonb),
             CASE WHEN jsonb_typeof(p_session -> 'params') = 'null' THEN NULL ELSE p_session -> 'params' END,
             (p_session ->> 'created_at')::timestamptz, (p_session ->> 'closed_at')::timestamptz,
             coalesce(p_session -> 'meter', '{}'::jsonb), NULL, nullif(p_session ->> 'entry_agent', ''),
@@ -4936,14 +4940,14 @@ BEGIN
     INSERT INTO agent (id, session_id, parent_id, path, definition_urn, modules, status, state, epoch,
                        lease_holder, lease_expires_at, last_turn_at, turn_count, failed_turns,
                        max_lifetime_at, created_at, closed_at, meter, subtree, idle_secs, granted, caps,
-                       name, state_release, instance_key, ledger_head, projection, initial_projection, closed_pos, final_epoch, principal_kind, principal_participant,
+                       name, state_release, instance_key, instance_key_sealed, ledger_head, projection, initial_projection, closed_pos, final_epoch, principal_kind, principal_participant,
                        spawned_session_step, last_session_step)
     SELECT r.id, r.session_id, r.parent_id, r.path, r.definition_urn, coalesce(r.modules, '{}'::jsonb), r.status,
            r.state, r.epoch,
            NULL, NULL, r.last_turn_at, r.turn_count, r.failed_turns,
            r.max_lifetime_at, r.created_at, r.closed_at, coalesce(r.meter, '{}'::jsonb), coalesce(r.subtree, '{}'::jsonb),
            r.idle_secs, coalesce(r.granted, '[]'::jsonb), coalesce(r.caps, '[]'::jsonb),
-           coalesce(r.name, ''), coalesce(r.state_release, ''), coalesce(r.instance_key, ''), r.ledger_head,
+           coalesce(r.name, ''), coalesce(r.state_release, ''), coalesce(r.instance_key, ''), coalesce(r.instance_key_sealed, ''), r.ledger_head,
            CASE WHEN jsonb_typeof(r.projection) = 'null' THEN NULL ELSE r.projection END,
            CASE WHEN jsonb_typeof(r.initial_projection) = 'null' THEN NULL ELSE r.initial_projection END, r.closed_pos, coalesce(r.final_epoch, 0),
            coalesce(r.principal_kind, ''), coalesce(r.principal_participant, ''),

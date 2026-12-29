@@ -81,11 +81,6 @@ type CreateSession struct {
 	}
 	Clock domain.Clock
 	IDs   domain.IDGen
-	// PII is the PII detector (docs/2026-12-26-design-content-encryption.md
-	// §14A): the external id and the labels a caller gives are control
-	// fields, stored in clear, and a value it flags is refused
-	// (req.invalid.pii). Nil, or domain.NoPII: nothing is checked.
-	PII domain.PIIDetector
 	// Placer places a new session (docs/2026-11-07-design-placement.md): its answer
 	// for the app and the partition is the id's prefix (domain.PlacedID).
 	// nil: domain.PlaceByApp. A successor takes its predecessor's placement.
@@ -314,9 +309,6 @@ func (u CreateSession) prepare(ctx context.Context, cmd CreateSessionCmd) (openi
 	caller := domain.AppCaller(identity, cmd.App)
 	if !cmd.scheduled && !cmd.nodeID {
 		if err := refuseExternalID(identity, cmd.ExternalID); err != nil {
-			return opening{}, err
-		}
-		if err := u.checkNoPII(ctx, cmd); err != nil {
 			return opening{}, err
 		}
 		if cmd.ExternalID == "" && cmd.Key != "" {
@@ -2060,25 +2052,4 @@ func pinPool(params json.RawMessage, pool int64) (json.RawMessage, error) {
 		return nil, domain.Internal("encode session params", err)
 	}
 	return out, nil
-}
-
-// checkNoPII runs the PII detector over the control fields a caller gave:
-// the external id and each label's value (domain.CheckNoPII: refused with
-// the kinds and counts found, never the text; unavailable when the detector
-// is). A replay copies its origin's labels, which were checked when they
-// were given, and is not asked.
-func (u CreateSession) checkNoPII(ctx context.Context, cmd CreateSessionCmd) error {
-	if domain.IsNoPII(u.PII) || cmd.Kind == domain.SessionReplay {
-		return nil
-	}
-	values := []domain.PIIValue{{Field: "external_id", Where: domain.PIIWhereExternalID, Value: cmd.ExternalID}}
-	keys := make([]string, 0, len(cmd.Labels))
-	for k := range cmd.Labels {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		values = append(values, domain.PIIValue{Field: "labels." + k, Where: domain.PIIWhereLabel, Value: cmd.Labels[k]})
-	}
-	return domain.CheckNoPII(ctx, u.PII, domain.AppScope(cmd.App), values...)
 }

@@ -2229,6 +2229,13 @@ func (s *CoordinationStore) CommitStep(ctx context.Context, c domain.StepCommit,
 		}
 		for k, v := range c.Out.Labels {
 			ses.Labels[k] = v
+			delete(ses.LabelSealed, k)
+			if sv, ok := c.LabelSealed[k]; ok {
+				if ses.LabelSealed == nil {
+					ses.LabelSealed = map[string]string{}
+				}
+				ses.LabelSealed[k] = sv
+			}
 		}
 	}
 	if c.Out.Done {
@@ -3661,6 +3668,12 @@ func cloneSession(s domain.Session) domain.Session {
 		c.Labels = make(map[string]string, len(s.Labels))
 		for k, v := range s.Labels {
 			c.Labels[k] = v
+		}
+	}
+	if s.LabelSealed != nil {
+		c.LabelSealed = make(map[string]string, len(s.LabelSealed))
+		for k, v := range s.LabelSealed {
+			c.LabelSealed[k] = v
 		}
 	}
 	c.Params = append(json.RawMessage(nil), s.Params...)

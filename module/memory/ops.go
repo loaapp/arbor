@@ -273,10 +273,6 @@ func (m *Module) Write(ctx context.Context, v Viewer, d Decl, callID string, op 
 	if err := Within(op.Key, sc, d); err != nil {
 		return Result{}, err
 	}
-	if err := domain.CheckNoPII(ctx, m.pii, domain.AppScope(v.App),
-		domain.PIIValue{Field: "key", Where: domain.PIIWhereNoteKey, Value: op.Key}); err != nil {
-		return Result{}, err
-	}
 	if len(op.Text) > MaxTextBytes {
 		return Result{}, domain.Invalid(fmt.Sprintf("note %q is %d bytes; at most %d", op.Key, len(op.Text), MaxTextBytes), domain.FieldDetail("text", "range.size", fmt.Sprintf("at most %d bytes", MaxTextBytes)))
 	}

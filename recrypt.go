@@ -78,7 +78,7 @@ func buildRecrypt(cfg Config, content contentPlan, raw any, sealedBlobs *content
 		return refusedRecrypt{"this node keeps its rows in memory: the recrypt walks a SQL database"}
 	}
 	conn := conner.SQLConn()
-	planes := []domain.RecryptPlane{sqlplane.New("kernel", conn, sqlplane.KernelTables(), sqlplane.KernelLedgerBlobs()...)}
+	planes := []domain.RecryptPlane{sqlplane.New("kernel", conn, sqlplane.KernelTables(), append(sqlplane.KernelLedgerBlobs(), sqlplane.KernelForms()...)...)}
 	if sealedBlobs != nil {
 		blobs, err := sealedBlobs.Recrypt(func(ctx context.Context, scope domain.ScopeKey) ([]string, error) {
 			return sqlplane.SessionIDs(ctx, conn, scope)
@@ -91,7 +91,13 @@ func buildRecrypt(cfg Config, content contentPlan, raw any, sealedBlobs *content
 	for _, name := range registry.Names() {
 		m, _ := registry.Get(name)
 		if r, ok := m.(domain.ModuleRecrypt); ok {
-			planes = append(planes, sqlplane.New(name, conn, r.RecryptTables()))
+			var forms []sqlplane.Unit
+			if f, ok := m.(domain.ModuleRecryptForms); ok {
+				for _, t := range f.RecryptForms() {
+					forms = append(forms, sqlplane.Forms(t))
+				}
+			}
+			planes = append(planes, sqlplane.New(name, conn, r.RecryptTables(), forms...))
 		}
 	}
 	settle := content.keyTTL

@@ -246,6 +246,8 @@ CREATE TABLE IF NOT EXISTS session (
     -- row, never changed; '' for every session not made by an import (and
     -- for an import of an archive with no partition)
     origin_app TEXT NOT NULL DEFAULT '', origin_partition TEXT NOT NULL DEFAULT '',
+    -- a flagged external id and flagged labels (domain.PIIGuard): the column holds the digest form, these the sealed text
+    external_sealed TEXT NOT NULL DEFAULT '', label_sealed TEXT NOT NULL DEFAULT '{}',
     -- the session's placement (domain.PlacementOf), derived from its id
     placement TEXT GENERATED ALWAYS AS (PLACEMENT_OF(id)) STORED
 );
@@ -281,6 +283,8 @@ CREATE TABLE IF NOT EXISTS agent (
     name TEXT NOT NULL DEFAULT '',
     max_lifetime_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, closed_at INTEGER,
     state_release TEXT NOT NULL DEFAULT '', instance_key TEXT NOT NULL DEFAULT '',
+    -- the sealed key of a flagged instance (domain.PIIGuard): instance_key and name hold the digest form
+    instance_key_sealed TEXT NOT NULL DEFAULT '',
     ledger_head INTEGER NOT NULL DEFAULT 0, projection TEXT NULL,
     -- the projection it was created with (domain.Agent.InitialProjection), never changed
     initial_projection TEXT NULL, closed_pos INTEGER NOT NULL DEFAULT 0,

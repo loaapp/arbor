@@ -35,11 +35,6 @@ type Roots struct {
 	Archives ArchiveReader // nil: an archived session's roots are unavailable
 	Clock    domain.Clock
 	IDs      domain.IDGen
-	// PII is the PII detector: an instance key the caller chose is a
-	// control field, stored in clear, and one it flags is refused
-	// (req.invalid.pii). A key the node mints or derives from the caller's
-	// identity is not asked. Nil, or domain.NoPII: nothing is checked.
-	PII domain.PIIDetector
 }
 
 // FindRoot is the row the caller reaches by the root's name, never making
@@ -160,9 +155,6 @@ func (u Roots) OpenInstance(ctx context.Context, c domain.Caller, name, key stri
 	}
 	if key == "" {
 		key = u.IDs.NewID()
-	} else if err := domain.CheckNoPII(ctx, u.PII, domain.AppScope(session.App),
-		domain.PIIValue{Field: "key", Where: domain.PIIWhereInstanceKey, Value: key}); err != nil {
-		return RootTarget{}, err
 	}
 	if err := domain.CheckInstanceKey(key); err != nil {
 		return RootTarget{}, err

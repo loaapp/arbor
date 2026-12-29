@@ -14,18 +14,21 @@ import (
 // memory note's key) and on what a search index is built from, never on a
 // body (those are sealed already).
 //
-// What a finding does here: a control field a detector flags is refused
-// (CheckNoPII, req.invalid.pii), naming the field, the kinds and their
-// counts and never the text. The brief's other consequence, a flagged value
-// sealed and found by its keyed digest, is not built (the brief's "Built"
-// note says why). The detector never sends a value off the node unless the
-// embedder's own implementation does: the one that ships (content/pii) is
+// What a finding does (owner D5): a control field a detector flags is stored
+// sealed and found by the keyed digest of its text (PIIGuard): the column that
+// is the field's key (external_id, a label's value, instance_key, a note's
+// key) holds the digest form (PIIForm) in place of the text, so the unique
+// indexes, equality filters and joins keep working on it, and the sealed text
+// sits beside it for the readers allowed to see it. A value that is not
+// flagged stays clear. The detector never sends a value off the node unless
+// the embedder's own implementation does: the one that ships (content/pii) is
 // patterns and checksums in process.
 
 // Codes of the detector seam.
 const (
-	// CodePIIFound refuses a control field that holds personal data.
-	CodePIIFound = "req.invalid.pii"
+	// CodePIIForm refuses a control field, not flagged, whose text begins
+	// with PIIFormPrefix: that spelling is the digest form's alone.
+	CodePIIForm = "req.invalid.pii_form"
 	// CodePIIDetectorUnavailable is a detector that could not answer (down,
 	// timed out, a done context): retryable. A value is never written
 	// because the detector was away.
@@ -97,12 +100,58 @@ func IsNoPII(d PIIDetector) bool {
 	return ok
 }
 
-// PIIValue is one control field's value to check: Field is its name as a
-// caller says it (an error detail's field), Where its class.
-type PIIValue struct {
-	Field string
-	Where string
-	Value string
+// PIIFormPrefix begins the digest form of a flagged control field.
+const PIIFormPrefix = "pii1."
+
+// PIIForm is the digest form a flagged control field is stored as: the
+// prefix and the keyed digest (Digester) of its text under the app's scope.
+func PIIForm(digest string) string { return PIIFormPrefix + digest }
+
+// IsPIIForm reports whether s is spelled as a digest form.
+func IsPIIForm(s string) bool { return strings.HasPrefix(s, PIIFormPrefix) }
+
+// PIIGuard is a PII detector with the Digester that names what it flags: how
+// a sealing store decides, for one control field, whether to keep it clear
+// or as its digest form. The zero value is inactive.
+type PIIGuard struct {
+	Detector PIIDetector
+	Digest   Digester
+}
+
+// Active says the guard has a detector other than the default; an inactive
+// guard changes nothing.
+func (g PIIGuard) Active() bool { return !IsNoPII(g.Detector) && g.Digest != nil }
+
+// Flagged asks the detector about one control field's value under the app's
+// scope. A detector that cannot answer is unavailable.pii_detector
+// (retryable; an embedder's plain error crosses by its code alone, its words
+// kept out), so the field is never written clear because the detector was
+// away; a value that is not flagged yet is spelled as a digest form is
+// refused (req.invalid.pii_form). Never logged: only the answer returns.
+func (g PIIGuard) Flagged(ctx context.Context, app, where, field, value string) (bool, error) {
+	if !g.Active() || value == "" {
+		return false, nil
+	}
+	f, err := g.Detector.Detect(ctx, AppScope(app), where, value)
+	if err != nil {
+		if HasCode(err, CodePIIDetectorUnavailable) {
+			return false, err
+		}
+		return false, New(CodePIIDetectorUnavailable, "the PII detector could not check "+field+"; try again").WithCause(err).WithRetryable(true)
+	}
+	if !f.Flagged && IsPIIForm(value) {
+		return false, New(CodePIIForm, "a control field may not begin with "+PIIFormPrefix).WithDetails(FieldDetail(field, "reserved", "that spelling is the form the node stores a flagged value as"))
+	}
+	return f.Flagged, nil
+}
+
+// Form is value's digest form under the app's scope.
+func (g PIIGuard) Form(ctx context.Context, app, value string) (string, error) {
+	d, err := g.Digest.Digest(ctx, AppScope(app), []byte(value))
+	if err != nil {
+		return "", err
+	}
+	return PIIForm(d), nil
 }
 
 // PIISummary says what spans hold, by kind and count in kind order
@@ -125,46 +174,4 @@ func PIISummary(spans []PIISpan) string {
 		parts[i] = fmt.Sprintf("%s %d", k, count[k])
 	}
 	return strings.Join(parts, ", ")
-}
-
-// CheckNoPII runs det over the values and refuses the call when one holds
-// personal data (req.invalid.pii, one detail per field: its kinds and
-// counts, never the text), or when the detector could not answer
-// (unavailable.pii_detector, retryable). With no detector, or the default,
-// it does nothing. What it found is in no log and no span: the error is all
-// there is, and it holds the kinds and counts alone.
-func CheckNoPII(ctx context.Context, det PIIDetector, scope ScopeKey, values ...PIIValue) error {
-	if IsNoPII(det) {
-		return nil
-	}
-	if err := scope.Check("scope"); err != nil {
-		return err
-	}
-	var found []Detail
-	for _, v := range values {
-		if v.Value == "" {
-			continue
-		}
-		f, err := det.Detect(ctx, scope, v.Where, v.Value)
-		if err != nil {
-			if HasCode(err, CodePIIDetectorUnavailable) {
-				return err
-			}
-			// the embedder's own error: its words may hold the value or an
-			// address, so only the code crosses
-			return New(CodePIIDetectorUnavailable, "the PII detector could not check "+v.Field+"; try again").WithCause(err).WithRetryable(true)
-		}
-		if f.Flagged {
-			found = append(found, FieldDetail(v.Field, "pii", "holds personal data ("+PIISummary(f.Spans)+")"))
-		}
-	}
-	if len(found) == 0 {
-		return nil
-	}
-	fields := make([]string, len(found))
-	for i, d := range found {
-		fields[i] = d.Field
-	}
-	return New(CodePIIFound, "a control field holds personal data ("+strings.Join(fields, ", ")+"): external ids, labels, instance keys and note keys are stored in clear; put personal data in a body, which is sealed").
-		WithDetails(found...).WithRetryable(false)
 }

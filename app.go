@@ -767,6 +767,16 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	// content-encryption.md §9): it seals every content field on the way in
 	// and opens it on the way out where the node seals (planContent).
 	contentSealed := content.sealed
+	// the PII detector (content/kernel/pii.go): a value it flags is stored
+	// sealed, so a node that seals nothing cannot run one
+	pii, err := piiDetectorOf(cfg, deps)
+	if err != nil {
+		return nil, err
+	}
+	if !domain.IsNoPII(pii) && !contentSealed {
+		return nil, domain.Invalid("a PII detector seals what it flags, so the node needs content encryption",
+			domain.FieldDetail("pii_detector", "needs_content_encryption", "give the node a root key (--master-key-ref) or --content-encryption on, or turn the detector off"))
+	}
 	// the digester names every ref and state hash: keyed under the
 	// partition's digest key on a sealing node (the cipher itself), the
 	// plain SHA-256 on a node that seals nothing
@@ -785,7 +795,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	rawCoord := stores.Coord               // the kernel's rows as stored, for the consistency check's listing
 	if contentSealed {
 		// from here every module and use case reads the kernel through the codec
-		stores.Coord = contentkernel.Seal(stores.Coord, sealing)
+		stores.Coord = contentkernel.Seal(stores.Coord, sealing).WithPIIDetector(pii)
 		// the blobs, sealed under the scope their home is placed on (a
 		// session's home by the session's row, which the sealed kernel
 		// store reads)
@@ -805,10 +815,6 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	// The resource modules (modules.go): one registry, refused at build
 	// when two share a name; wired to the catalog, the kernel's lifecycle,
 	// the loop, the script host and the edge below.
-	pii, err := piiDetectorOf(cfg, deps)
-	if err != nil {
-		return nil, err
-	}
 	mods, mem, err := standardModules(ctx, deps.Modules, stores, clock, deps.moduleSealer, pii)
 	if err != nil {
 		return nil, err
@@ -918,13 +924,13 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		nodeCaps = append(nodeCaps, domain.CapabilityName(name))
 	}
 	capabilities := func() []string { return nodeCaps }
-	a.CreateSession = usecase.CreateSession{Coord: stores.Coord, Catalog: stores.Catalog, Clock: clock, IDs: ids, PII: pii, Placer: placer, Tokens: issuer, BaseModel: baseModel, ModelAPIs: modelAPIs, Modules: registry, Capabilities: capabilities, Settings: settingsWalk,
+	a.CreateSession = usecase.CreateSession{Coord: stores.Coord, Catalog: stores.Catalog, Clock: clock, IDs: ids, Placer: placer, Tokens: issuer, BaseModel: baseModel, ModelAPIs: modelAPIs, Modules: registry, Capabilities: capabilities, Settings: settingsWalk,
 		Opening: modules, Following: modules, Dev: cfg.Dev, Faults: kernelFaults,
 		// a split route's cohort draw, from the node's injected randomness
 		// (set below, before any session is created)
 		Ramp: func() int { return a.random.Intn(100) }}
 	a.PostMessage = usecase.PostMessage{Coord: stores.Coord, Artifacts: stores.Artifacts, Clock: clock, IDs: ids, Dev: cfg.Dev}
-	a.Roots = usecase.Roots{Coord: stores.Coord, Clock: clock, IDs: ids, PII: pii}
+	a.Roots = usecase.Roots{Coord: stores.Coord, Clock: clock, IDs: ids}
 	a.Tail = usecase.Tail{Coord: stores.Coord, Ephemeral: stores.Ephemeral, Clock: clock}
 	a.Blobs = usecase.Blobs{Artifacts: stores.Artifacts, Clock: clock, Settings: usecase.ReadLiveSettings{Catalog: stores.Catalog}.Do}
 	a.JoinParticipant = usecase.JoinParticipant{Coord: stores.Coord, Clock: clock, IDs: ids}

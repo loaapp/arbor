@@ -9,6 +9,7 @@ import (
 
 	"github.com/loaapp/arbor/content/sealtest"
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/piitest"
 	mem "github.com/loaapp/arbor/module/memory"
 	"github.com/loaapp/arbor/module/memory/sealed"
 	"github.com/loaapp/arbor/module/memory/store/memory"
@@ -23,6 +24,14 @@ func TestContract(t *testing.T) {
 // under its scope and every behaviour the contract names is unchanged
 func TestContractSealed(t *testing.T) {
 	storetest.Run(t, func(*testing.T) mem.Store { return sealed.Wrap(memory.New(), sealtest.New().Sealer) })
+}
+
+// a flagged note key through the codec (storetest.RunPII)
+func TestFlaggedKeys(t *testing.T) {
+	storetest.RunPII(t, func(*testing.T) storetest.PIIStores {
+		raw := memory.New()
+		return storetest.PIIStores{Sealed: sealed.Wrap(raw, sealtest.New().Sealer).WithPIIDetector(piitest.NewMemory()), Raw: raw}
+	})
 }
 
 func TestDown(t *testing.T) {

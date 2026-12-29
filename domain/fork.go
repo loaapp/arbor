@@ -761,9 +761,11 @@ func PlanFork(src ForkSource, cmd ForkCmd, now time.Time, alloc func() int64) (F
 		Grants:     ForkGrants(ses.Grants, cmd.By, ids),
 		Labels:     copyLabels(ses.Labels),
 		Meter:      spent,
-		Caps:       forkCaps(ses.Caps, cmd.Caps),
-		CreatedAt:  now,
-		ForkedFrom: &ForkOrigin{Session: ses.ID, At: at, AsOf: cmd.AsOf},
+		// a flagged label's sealed text goes with its digest form
+		LabelSealed: copyLabels(ses.LabelSealed),
+		Caps:        forkCaps(ses.Caps, cmd.Caps),
+		CreatedAt:   now,
+		ForkedFrom:  &ForkOrigin{Session: ses.ID, At: at, AsOf: cmd.AsOf},
 		// a fork of an import copies the rows the import copied: it is found
 		// by the partition they came from, as the import is
 		OriginApp: ses.OriginApp, OriginPartition: ses.OriginPartition,

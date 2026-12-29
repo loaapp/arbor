@@ -19,6 +19,9 @@ func (k codec) sealAgent(ctx context.Context, owner domain.ContentOwner, a domai
 		return a, err
 	}
 	a.Content = owner
+	if a, err = k.sealInstanceKey(ctx, scope, a); err != nil {
+		return a, err
+	}
 	if a.State, _, err = k.sealPlain(ctx, scope, classState, a.State, false); err != nil {
 		return a, err
 	}
@@ -30,11 +33,14 @@ func (k codec) sealAgent(ctx context.Context, owner domain.ContentOwner, a domai
 }
 
 func (k codec) openAgent(ctx context.Context, a domain.Agent) (domain.Agent, error) {
-	if len(a.State) == 0 && len(a.Projection) == 0 && len(a.InitialProjection) == 0 {
+	if len(a.State) == 0 && len(a.Projection) == 0 && len(a.InitialProjection) == 0 && a.InstanceKeySealed == "" {
 		return a, nil
 	}
 	scope, err := readScope(a.Content, "actor "+a.ID)
 	if err != nil {
+		return a, err
+	}
+	if a, err = k.openInstanceKey(ctx, scope, a); err != nil {
 		return a, err
 	}
 	if a.State, err = k.openPlain(ctx, scope, classState, a.State); err != nil {
@@ -202,6 +208,11 @@ func (k codec) sealCommit(ctx context.Context, c domain.StepCommit) (domain.Step
 	scope, err := scopeOf(c.Content, "a commit")
 	if err != nil {
 		return c, err
+	}
+	if len(c.Out.Labels) > 0 {
+		if c, err = k.sealCommitLabels(ctx, scope, c.Content.App, c); err != nil {
+			return c, err
+		}
 	}
 	out := c.Out
 	if out.Recorded, c.EntriesDigest, err = k.sealPlain(ctx, scope, classBody, out.Recorded, true); err != nil {
@@ -383,16 +394,22 @@ func (k codec) sealSession(ctx context.Context, s domain.Session) (domain.Sessio
 	if s.Participants, err = k.sealParticipants(ctx, scope, s.Participants); err != nil {
 		return s, "", err
 	}
-	s.Outcome, err = k.sealOutcome(ctx, scope, s.Outcome)
+	if s.Outcome, err = k.sealOutcome(ctx, scope, s.Outcome); err != nil {
+		return s, "", err
+	}
+	s, err = k.sealControl(ctx, scope, s)
 	return s, scope, err
 }
 
 func (k codec) openSession(ctx context.Context, s domain.Session) (domain.Session, error) {
-	if len(s.Params) == 0 && len(s.Participants) == 0 && s.Outcome == nil {
+	if len(s.Params) == 0 && len(s.Participants) == 0 && s.Outcome == nil && s.ExternalSealed == "" && len(s.LabelSealed) == 0 {
 		return s, nil
 	}
 	scope := domain.ContentScope(s)
-	var err error
+	s, err := k.openControl(ctx, scope, s)
+	if err != nil {
+		return s, err
+	}
 	if len(s.Params) > 0 {
 		if s.Params, err = k.openHead(ctx, scope, classParams, s.Params, nil, false, false); err != nil {
 			return s, err

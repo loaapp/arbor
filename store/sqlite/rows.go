@@ -22,17 +22,17 @@ const sessionCols = "id, external_id, entry_agent, app, release_version, status,
 // placement the table derives from the id, and the clock's offset
 // (Sessions.AdvanceClock's), the outcome the close wrote and the origin an
 // import recorded.
-const sessionReadCols = sessionCols + ", placement, clock_offset_ms, outcome, origin_app, origin_partition"
+const sessionReadCols = sessionCols + ", placement, clock_offset_ms, outcome, origin_app, origin_partition, external_sealed, label_sealed"
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanSession(r scanner) (domain.Session, error) {
 	var s domain.Session
-	var status, grants, labels, participants, meter, caps string
+	var status, grants, labels, participants, meter, caps, labelSealed string
 	var params, forked, manifest, archive, outcome sql.NullString
 	var created, offsetMS int64
 	var closed sql.NullInt64
-	if err := r.Scan(&s.ID, &s.ExternalID, &s.EntryAgent, &s.App, &s.Release, &status, &grants, &labels, &params, &meter, &caps, &created, &closed, &forked, &participants, &s.Revision, &s.Partition, &s.PartitionMode, &s.Build, &manifest, &archive, &s.Successor, &s.Predecessor, &s.Kind, &s.Placement, &offsetMS, &outcome, &s.OriginApp, &s.OriginPartition); err != nil {
+	if err := r.Scan(&s.ID, &s.ExternalID, &s.EntryAgent, &s.App, &s.Release, &status, &grants, &labels, &params, &meter, &caps, &created, &closed, &forked, &participants, &s.Revision, &s.Partition, &s.PartitionMode, &s.Build, &manifest, &archive, &s.Successor, &s.Predecessor, &s.Kind, &s.Placement, &offsetMS, &outcome, &s.OriginApp, &s.OriginPartition, &s.ExternalSealed, &labelSealed); err != nil {
 		return domain.Session{}, err
 	}
 	if outcome.Valid && outcome.String != "" {
@@ -69,6 +69,11 @@ func scanSession(r scanner) (domain.Session, error) {
 	if err := json.Unmarshal([]byte(labels), &s.Labels); err != nil {
 		return domain.Session{}, fmt.Errorf("decode labels: %w", err)
 	}
+	if labelSealed != "" && labelSealed != "{}" {
+		if err := json.Unmarshal([]byte(labelSealed), &s.LabelSealed); err != nil {
+			return domain.Session{}, fmt.Errorf("decode label_sealed: %w", err)
+		}
+	}
 	if participants != "" && participants != "[]" {
 		if err := json.Unmarshal([]byte(participants), &s.Participants); err != nil {
 			return domain.Session{}, fmt.Errorf("decode participants: %w", err)
@@ -98,8 +103,8 @@ func (t *tx) insertSession(s domain.Session) error {
 	if s.Outcome != nil {
 		outcome = mustJSON(s.Outcome)
 	}
-	_, err := t.Exec(`INSERT INTO session (`+sessionCols+`, outcome, origin_app, origin_partition) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, '', ?, ?, ?, ?, ?)`,
-		s.ID, s.ExternalID, s.EntryAgent, s.App, s.Release, string(s.Status), mustJSON(grants), mustJSON(labels), jsonText(s.Params), meterText(s.Meter), capsText(s.Caps), ns(s.CreatedAt), nsp(s.ClosedAt), forked, participantsJSON(s.Participants), s.Revision, s.Partition, string(s.PartitionMode), s.Build, jsonText(s.Manifest), s.Predecessor, string(s.Kind.OrLive()), outcome, s.OriginApp, s.OriginPartition)
+	_, err := t.Exec(`INSERT INTO session (`+sessionCols+`, outcome, origin_app, origin_partition, external_sealed, label_sealed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, '', ?, ?, ?, ?, ?, ?, ?)`,
+		s.ID, s.ExternalID, s.EntryAgent, s.App, s.Release, string(s.Status), mustJSON(grants), mustJSON(labels), jsonText(s.Params), meterText(s.Meter), capsText(s.Caps), ns(s.CreatedAt), nsp(s.ClosedAt), forked, participantsJSON(s.Participants), s.Revision, s.Partition, string(s.PartitionMode), s.Build, jsonText(s.Manifest), s.Predecessor, string(s.Kind.OrLive()), outcome, s.OriginApp, s.OriginPartition, s.ExternalSealed, labelSealedText(s.LabelSealed))
 	if err != nil {
 		return err
 	}
@@ -121,6 +126,15 @@ func (t *tx) indexSubjects(sessionID string, ps []domain.Participant) error {
 		}
 	}
 	return nil
+}
+
+// labelSealedText is the label_sealed column: the sealed texts of the flagged
+// labels by name, "{}" for none.
+func labelSealedText(m map[string]string) string {
+	if len(m) == 0 {
+		return "{}"
+	}
+	return mustJSON(m)
 }
 
 func participantsJSON(ps []domain.Participant) string {
@@ -157,7 +171,7 @@ func (t *tx) getSession(id string) (domain.Session, bool, error) {
 const agentCols = "id, session_id, parent_id, path, definition_urn, modules, status, state, epoch, lease_holder, lease_expires_at, " +
 	"last_turn_at, turn_count, failed_turns, meter, idle_nanos, max_lifetime_at, created_at, closed_at, granted, caps, subtree, " +
 	"name, state_release, instance_key, ledger_head, projection, closed_pos, final_epoch, principal_kind, principal_participant, " +
-	"spawned_session_step, last_session_step, initial_projection, content_scope"
+	"spawned_session_step, last_session_step, initial_projection, instance_key_sealed, content_scope"
 
 func scanAgent(r scanner) (domain.Agent, error) {
 	var a domain.Agent
@@ -169,7 +183,7 @@ func scanAgent(r scanner) (domain.Agent, error) {
 	if err := r.Scan(&a.ID, &a.SessionID, &a.ParentID, &a.Path, &a.DefinitionURN, &modules, &status, &state, &a.Epoch, &a.LeaseHolder, &leaseExp,
 		&lastTurn, &a.TurnCount, &a.FailedTurns, &meter, &idle, &maxLife, &created, &closed, &granted, &caps, &subtree,
 		&a.Name, &a.StateRelease, &a.InstanceKey, &a.LedgerHead, &projection, &a.ClosedPos, &a.FinalEpoch, &principalKind, &a.Principal.Participant,
-		&a.SpawnedSessionStep, &a.LastSessionStep, &initialProjection, &scope); err != nil {
+		&a.SpawnedSessionStep, &a.LastSessionStep, &initialProjection, &a.InstanceKeySealed, &scope); err != nil {
 		return domain.Agent{}, err
 	}
 	var err error
@@ -211,11 +225,11 @@ func (t *tx) insertAgent(a domain.Agent) error {
 	if a.Status == "" {
 		a.Status = domain.AgentInitializing
 	}
-	_, err := t.Exec(`INSERT INTO agent (`+agentCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+scopeOfSession("?")+`)`,
+	_, err := t.Exec(`INSERT INTO agent (`+agentCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, `+scopeOfSession("?")+`)`,
 		a.ID, a.SessionID, a.ParentID, a.Path, a.DefinitionURN, mustJSON(modules), string(a.Status), jsonText(a.State), a.Epoch, a.LeaseHolder, nsp(a.LeaseExpiresAt),
 		nsp(a.LastTurnAt), a.TurnCount, a.FailedTurns, meterText(a.Meter), int64(a.Idle), ns(a.MaxLifetimeAt), ns(a.CreatedAt), nsp(a.ClosedAt), mustJSON(orNoAddresses(a.Granted)), capsText(a.Caps), meterText(a.Subtree),
 		a.Name, a.StateRelease, a.InstanceKey, a.LedgerHead, jsonText(a.Projection), a.ClosedPos, a.FinalEpoch, string(a.Principal.Kind), a.Principal.Participant,
-		a.SpawnedSessionStep, a.LastSessionStep, jsonText(a.InitialProjection), a.SessionID)
+		a.SpawnedSessionStep, a.LastSessionStep, jsonText(a.InitialProjection), a.InstanceKeySealed, a.SessionID)
 	return err
 }
 

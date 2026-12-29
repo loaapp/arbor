@@ -213,7 +213,7 @@ func (f SessionFilter) MatchesOutcome(s Session) bool {
 // the rows it tallies. agents reads the session's agents, called only when a
 // field needs them (NeedsMe).
 func (f SessionFilter) MatchesSession(s Session, agents func() []Agent) bool {
-	if f.App != "" && s.App != f.App || f.ExternalID != "" && s.ExternalID != f.ExternalID || f.Partition != "" && s.Partition != f.Partition ||
+	if f.App != "" && s.App != f.App || f.ExternalID != "" && s.ExternalID != f.ExternalID && (f.ExternalIDAlt == "" || s.ExternalID != f.ExternalIDAlt) || f.Partition != "" && s.Partition != f.Partition ||
 		f.OriginApp != "" && s.OriginApp != f.OriginApp || f.OriginPartition != "" && s.OriginPartition != f.OriginPartition {
 		return false
 	}
@@ -227,7 +227,7 @@ func (f SessionFilter) MatchesSession(s Session, agents func() []Agent) bool {
 		return false
 	}
 	for k, v := range f.Labels {
-		if got, ok := s.Labels[k]; !ok || got != v {
+		if got, ok := s.Labels[k]; !ok || got != v && (f.LabelAlts[k] == "" || got != f.LabelAlts[k]) {
 			return false
 		}
 	}

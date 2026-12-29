@@ -46,7 +46,6 @@ const (
 type Module struct {
 	store Store
 	clock domain.Clock
-	pii   domain.PIIDetector
 }
 
 var _ module.Module = (*Module)(nil)
@@ -54,15 +53,6 @@ var _ module.Module = (*Module)(nil)
 // New is the module over store, stamping writes with clock.
 func New(store Store, clock domain.Clock) *Module {
 	return &Module{store: store, clock: clock}
-}
-
-// WithPIIDetector makes the module ask det about a note's key before it
-// writes one (docs/2026-12-26-design-content-encryption.md §14A): a key is
-// a control field, stored in clear, and one det flags is refused
-// (req.invalid.pii). Nil, or domain.NoPII: nothing is asked. It returns m.
-func (m *Module) WithPIIDetector(det domain.PIIDetector) *Module {
-	m.pii = det
-	return m
 }
 
 // Store is the module's store.
