@@ -96,6 +96,12 @@ type ConsistencyCheck struct {
 		domain.Sessions
 		domain.SnapshotReader
 	}
+	// Rows is the kernel's session rows as stored, unopened (nil: Coord): the
+	// sweep lists sessions and reads their rows through it, so a session whose
+	// scope's key is destroyed is still listed and reported (content.unreadable)
+	// instead of failing the listing of its page, which opens every session's
+	// params. The check reads only a row's clear head from it.
+	Rows      domain.Sessions
 	Blobs     domain.ArtifactStore // nil: no blob is looked for
 	Archives  ArchiveReader        // nil: archived sessions are skipped
 	Ephemeral interface {
@@ -238,6 +244,15 @@ func (r *checkRun) unreadable(s domain.Session, check, what string, err error) e
 	if domain.IsRetryable(err) {
 		return err
 	}
+	if domain.ContentUnreadable(err) {
+		// a sealed value that does not open is its own finding, whatever
+		// was being read: the check opens what it reads and never calls a
+		// destroyed key a row that is missing (docs/2026-12-26-design-
+		// content-encryption.md §14)
+		r.findings = append(r.findings, domain.CheckFinding{Check: domain.CheckContent, Severity: domain.CheckSeverityError, App: s.App, Partition: s.Partition, Session: s.ID,
+			What: "content.unreadable", Detail: fmt.Sprintf("the session's content does not open (%s: %s)", domain.CodeOf(err), domain.As(err).Reason)})
+		return nil
+	}
 	r.findings = append(r.findings, domain.CheckFinding{Check: check, Severity: domain.CheckSeverityError, App: s.App, Partition: s.Partition, Session: s.ID,
 		What: what, Detail: fmt.Sprintf("the session's data could not be read: %v", err)})
 	return nil
@@ -262,6 +277,14 @@ func (r *checkRun) keep(fs []domain.CheckFinding) {
 			r.findings = append(r.findings, f)
 		}
 	}
+}
+
+// rows is the store the sweep lists sessions through.
+func (u *ConsistencyCheck) rows() domain.Sessions {
+	if u.Rows != nil {
+		return u.Rows
+	}
+	return u.Coord
 }
 
 // Do runs one call of the sweep.
@@ -381,7 +404,7 @@ func (h checkHost) OwesLifecycleCalls(ctx context.Context, id string) (bool, err
 
 func (h checkHost) SessionExists(ctx context.Context, id string) (bool, error) {
 	_, err := h.coord.GetSession(ctx, id)
-	if domain.HasCode(err, "not_found") {
+	if domain.IsGone(err) {
 		return false, nil
 	}
 	return err == nil, err
@@ -497,8 +520,8 @@ func (u *ConsistencyCheck) stale(ctx context.Context, cmd CheckCmd, cur *checkCu
 func (u *ConsistencyCheck) sweepSessions(ctx context.Context, cmd CheckCmd, cur *checkCursor, run *checkRun) (bool, error) {
 	for run.left() > 0 {
 		if cur.Session != nil {
-			s, err := u.Coord.GetSession(ctx, cur.Session.ID)
-			if domain.HasCode(err, "not_found") {
+			s, err := u.rows().GetSession(ctx, cur.Session.ID)
+			if domain.IsGone(err) {
 				cur.Session = nil // purged since: nothing is left to check
 				continue
 			}
@@ -523,7 +546,7 @@ func (u *ConsistencyCheck) sweepSessions(ctx context.Context, cmd CheckCmd, cur 
 		}
 		limit := min(run.left(), 25)
 		f := domain.SessionFilter{App: cmd.App, Partition: cmd.Partition, Status: domain.SessionStatusAll, Kind: domain.SessionKindAny, After: cur.After, Limit: limit}
-		page, err := u.Coord.FindSessions(ctx, f)
+		page, err := u.rows().FindSessions(ctx, f)
 		if err != nil {
 			return false, err
 		}
@@ -561,7 +584,7 @@ func (u *ConsistencyCheck) checkSession(ctx context.Context, s domain.Session, c
 	for run.left() > 0 {
 		limit := run.left()
 		snap, err := domain.SessionSnapshotOf(ctx, u.Coord, domain.SnapshotQuery{SessionIDs: []string{s.ID}, Ledger: true, Bindings: true, AfterPos: cs.Pos, Limit: limit})
-		if domain.HasCode(err, "not_found") {
+		if domain.IsGone(err) {
 			run.findings = run.findings[:mark]
 			return true, nil // purged since
 		}
@@ -643,7 +666,7 @@ func (u *ConsistencyCheck) hasBlob(ctx context.Context, session, ref string) (bo
 		if err == nil {
 			return true, nil
 		}
-		if !domain.HasCode(err, "not_found") {
+		if !domain.IsGone(err) {
 			return false, err
 		}
 	}
@@ -664,7 +687,7 @@ func (u *ConsistencyCheck) checkArchive(ctx context.Context, s domain.Session, r
 	}
 	arc, err := u.Archives.Read(ctx, s)
 	switch {
-	case domain.HasCode(err, "not_found"):
+	case domain.IsGone(err):
 		run.read++
 		finding(domain.CheckSeverityError, "blob.archive", "the archive file %s of the archived session is not in the blob store", s.Archive.Ref)
 		return nil
@@ -783,7 +806,7 @@ func (u *ConsistencyCheck) DoResidue(ctx context.Context, cmd ResidueCmd) (Check
 		run.read++
 		if _, err := u.Coord.GetSession(ctx, id); err == nil {
 			add(id, "residue.session", "the session's row is still there")
-		} else if !domain.HasCode(err, "not_found") {
+		} else if !domain.IsGone(err) {
 			return CheckAnswer{}, err
 		}
 		if u.Blobs != nil {
@@ -809,7 +832,11 @@ func (u *ConsistencyCheck) DoResidue(ctx context.Context, cmd ResidueCmd) (Check
 		if u.Ephemeral != nil {
 			for _, k := range domain.SessionKeys(id, cmd.Actors) {
 				run.read++
-				if present, err := u.keyPresent(ctx, k, now); err != nil {
+				if present, err := u.keyPresent(ctx, k, now); domain.ContentUnreadable(err) {
+					// there, and sealed under a key that is gone: still residue,
+					// and never "absent" because it cannot be opened
+					add(id, "residue.key", "the ephemeral key %s is still there (its content does not open)", k.Name)
+				} else if err != nil {
 					return CheckAnswer{}, err
 				} else if present {
 					add(id, "residue.key", "the ephemeral key %s is still there", k.Name)

@@ -399,6 +399,19 @@ reserved name is a second guard, not the only one. A path an external manager re
 refused when its last segment is a reserved name (`kv/prod/coding-host-key`), an accepted
 over-refusal.
 
+**Content encryption's configuration (C9, 2026-12-29).** Whether content is sealed is the
+environment's and the node's, never an app's, so none of it is a key of the app's
+configuration: it is the node's policy as flags (§1's "the node's own policy as flags"),
+since the cipher and its key cache are one per node and a settings document is per app.
+`--content-encryption auto|on|off`, `--allow-clear-content`, `--content-key-ttl`,
+`--content-key-stale-ok`, `--content-segment-kib`, `--content-search-index-ttl` and
+`--exchanges-otel-content-unprotected` (`docs/model.md` §5.6 and §6 hold their words). The
+rule for the key source: content is sealed with the secret plane's cipher's key source
+unless the embedder gave another (`arbor.WithContentKeySource`, `WithContentCipher`), and an
+erase destroys the scope in both, so the key a partition's erase destroys is never only
+the plane's. None of these flags takes a secret or defaults to an environment value that
+holds one.
+
 ## 8. The build
 
 Three waves, small ones, before the coding toolset's W2 adds a dozen keys of its own.

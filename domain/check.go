@@ -19,6 +19,7 @@ const (
 	CheckBlob     = "blob"     // a blob a row names, not in the blob store
 	CheckPosition = "position" // a position a row names that no row holds, or rows out of order
 	CheckCounter  = "counter"  // a counter that is not what the rows it counts add up to
+	CheckContent  = "content"  // sealed content that does not open: its key destroyed, or a value that is not the node's
 )
 
 // The severities of a finding: an error is a defect the node should never

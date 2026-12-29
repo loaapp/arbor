@@ -3,6 +3,7 @@ package arbor
 import (
 	"context"
 	artifactssealed "github.com/loaapp/arbor/module/artifacts/sealed"
+	"time"
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/module"
@@ -23,7 +24,7 @@ import (
 
 // withArtifactsModule adds the artifacts module to mods, and returns it
 // (nil when a composer gave its own, or the node keeps no artifacts).
-func withArtifactsModule(ctx context.Context, mods []module.Module, stores Stores, clock domain.Clock, sealer *domain.ModuleSealer) ([]module.Module, *artmod.Module, error) {
+func withArtifactsModule(ctx context.Context, mods []module.Module, stores Stores, clock domain.Clock, sealer *domain.ModuleSealer, indexTTL time.Duration) ([]module.Module, *artmod.Module, error) {
 	for _, m := range mods {
 		if m != nil && m.Name() == artmod.Name {
 			return mods, nil, nil
@@ -40,7 +41,7 @@ func withArtifactsModule(ctx context.Context, mods []module.Module, stores Store
 		// a node that seals keeps a version's patch sealed under its scope (wave C7)
 		store = artifactssealed.Wrap(store, *sealer)
 	}
-	m := artmod.New(artmod.Deps{Store: store, Blobs: stores.Artifacts, Kernel: artifactsKernel{Sessions: stores.Coord, Settings: stores.Catalog}, Clock: clock})
+	m := artmod.New(artmod.Deps{Store: store, Blobs: stores.Artifacts, Kernel: artifactsKernel{Sessions: stores.Coord, Settings: stores.Catalog}, Clock: clock, IndexTTL: indexTTL})
 	return append(append([]module.Module{}, mods...), m), m, nil
 }
 

@@ -37,6 +37,9 @@ const DefaultKeyTTL = time.Minute
 // DefaultSegmentSize is a stream's segment: 1 MiB.
 const DefaultSegmentSize = 1 << 20
 
+// MaxSegmentKiB is the largest segment a stream may have, in KiB.
+const MaxSegmentKiB = maxSegmentSize >> 10
+
 const (
 	maxSegmentSize = 16 << 20
 	tagSize        = 16
@@ -55,6 +58,14 @@ type Cipher struct {
 	// SegmentSize is the plaintext size of a stream's segment
 	// (DefaultSegmentSize when 0); a stream carries its own in its header.
 	SegmentSize int
+	// KeyTTL bounds a subkey, and a data or digest key whose source gave no
+	// Expires (DefaultKeyTTL when 0): content.key_ttl, --content-key-ttl.
+	KeyTTL time.Duration
+	// StaleOK lets a key held past its Expires seal and open while its
+	// source is unavailable (unavailable.cipher_key), the keys held in this
+	// process only: a key the source says is gone (not_found.cipher_key, a
+	// destroyed scope) is never served again. --content-key-stale-ok.
+	StaleOK bool
 
 	mu    sync.RWMutex
 	cur   map[domain.ScopeKey]*held
@@ -94,6 +105,20 @@ func (c *Cipher) entropy() io.Reader {
 		return rand.Reader
 	}
 	return c.Entropy
+}
+
+func (c *Cipher) keyTTL() time.Duration {
+	if c.KeyTTL <= 0 {
+		return DefaultKeyTTL
+	}
+	return c.KeyTTL
+}
+
+// stale says a key source's failure may be answered with the key held past
+// its time: the source could not be reached (never: it said the key is
+// gone) and the cipher was told to ride it out.
+func (c *Cipher) stale(err error) bool {
+	return c.StaleOK && domain.HasCode(err, domain.CodeCipherUnavailable)
 }
 
 func (c *Cipher) segment() int {
@@ -139,7 +164,7 @@ func (c *Cipher) keyed(dk domain.DataKey) (*held, error) {
 	}
 	exp := dk.Expires
 	if exp.IsZero() {
-		exp = c.clock.Now().Add(DefaultKeyTTL)
+		exp = c.clock.Now().Add(c.keyTTL())
 	}
 	return &held{id: dk.ID, version: dk.Version, aead: aead, expires: exp}, nil
 }
@@ -155,6 +180,9 @@ func (c *Cipher) current(ctx context.Context, scope domain.ScopeKey) (*held, err
 	}
 	dk, err := c.source.DataKey(ctx, scope, 0)
 	if err != nil {
+		if ok && c.stale(fail(err)) {
+			return h, nil
+		}
 		return nil, fail(err)
 	}
 	h, err = c.keyed(dk)
@@ -180,6 +208,9 @@ func (c *Cipher) at(ctx context.Context, scope domain.ScopeKey, version int) (*h
 	}
 	dk, err := c.source.DataKey(ctx, scope, version)
 	if err != nil {
+		if ok && c.stale(fail(err)) {
+			return h, nil
+		}
 		return nil, fail(err)
 	}
 	h, err = c.keyed(dk)
@@ -204,10 +235,13 @@ func (c *Cipher) subkey(ctx context.Context, scope domain.ScopeKey, version int,
 	}
 	key, err := c.source.Subkey(ctx, scope, version, purpose)
 	if err != nil {
+		if ok && c.stale(fail(err)) {
+			return s.key, nil
+		}
 		return nil, fail(err)
 	}
 	c.mu.Lock()
-	c.subs[k] = sub{key: key, expires: now.Add(DefaultKeyTTL)}
+	c.subs[k] = sub{key: key, expires: now.Add(c.keyTTL())}
 	c.mu.Unlock()
 	return key, nil
 }
@@ -223,11 +257,14 @@ func (c *Cipher) digestKey(ctx context.Context, scope domain.ScopeKey) ([]byte, 
 	}
 	dk, err := c.source.DigestKey(ctx, scope, 0)
 	if err != nil {
+		if ok && c.stale(fail(err)) {
+			return d.key, nil
+		}
 		return nil, fail(err)
 	}
 	exp := dk.Expires
 	if exp.IsZero() {
-		exp = now.Add(DefaultKeyTTL)
+		exp = now.Add(c.keyTTL())
 	}
 	c.mu.Lock()
 	c.dkeys[scope] = sub{key: dk.Key, expires: exp}

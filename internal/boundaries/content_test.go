@@ -52,12 +52,12 @@ var kernelContentClasses = map[string]string{
 
 // The catalog is the author's code and configuration, not tenant content
 // (§1, A.4): every method is control. The directory's name and attributes
-// are personal data, sealed under the environment's scope in C9.
+// are personal data, sealed under the environment's scope (directory/sealed, C9).
 var catalogContentClass = "ctl"
 
 var directoryContentClasses = map[string]string{
 	"PutIdentity": "in", "ListIdentities": "out", "GetIdentity": "out", "RedeemInvite": "both", // the name an invite is redeemed with
-	"RevokeIdentity": "out", "PutInvite": "ctl",
+	"RevokeIdentity": "out", "PutInvite": "in",
 }
 
 func TestEveryStoreMethodIsClassedForContent(t *testing.T) {

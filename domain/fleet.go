@@ -474,6 +474,13 @@ const WarningIdentityIssuer = "identity_issuer_unreachable"
 // the key.
 const WarningFleetKey = "fleet_key_unavailable"
 
+// WarningContentInClear is a node that stores content (what users, models
+// and tools say, state, notes, documents) in clear: it has no key to seal
+// it with (--master-key-ref, or an embedder's key source), or an operator
+// turned encryption off (--content-encryption off with --allow-clear-content).
+// docs/2026-12-26-design-content-encryption.md §14.
+const WarningContentInClear = "content_in_clear"
+
 // WarningCodingSandboxNone is a node that allows coding.sandbox none
 // (--coding-sandbox lists none): a workspace's commands may run with no OS
 // isolation, a dev box's choice.

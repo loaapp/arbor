@@ -160,3 +160,63 @@ func TestTheDigestIsHMACUnderTheDigestKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEqual(t, got, moved)
 }
+
+// noExpiry is a key source whose digest keys carry no Expires.
+type noExpiry struct{ *ciphertest.Fake }
+
+func (n noExpiry) DigestKey(ctx context.Context, s domain.ScopeKey, g int) (domain.DigestKey, error) {
+	dk, err := n.Fake.DigestKey(ctx, s, g)
+	dk.Expires = time.Time{}
+	return dk, err
+}
+
+// KeyTTL bounds a key whose source gave no expiry, so a node's
+// --content-key-ttl decides how long such a key sits in its memory.
+func TestKeyTTLBoundsAKeyWithNoExpiry(t *testing.T) {
+	ctx := context.Background()
+	clock := ciphertest.NewClock(t0())
+	fake := ciphertest.NewFake(clock)
+	c := cipher.New(noExpiry{fake}, clock)
+	c.KeyTTL = 10 * time.Second
+	scope := domain.PartitionScope("app", "p")
+	_, err := c.Digest(ctx, scope, []byte("x"))
+	require.NoError(t, err)
+	_, err = c.Digest(ctx, scope, []byte("y"))
+	require.NoError(t, err)
+	before := fake.CallsOf("DigestKey")
+	clock.Advance(11 * time.Second)
+	_, err = c.Digest(ctx, scope, []byte("z"))
+	require.NoError(t, err)
+	assert.Greater(t, fake.CallsOf("DigestKey"), before, "the digest key is asked for again past the TTL")
+}
+
+// With StaleOK a key held past its time still opens while the key service
+// is unreachable; without it the value does not open; and a key the source
+// says is gone is never served stale.
+func TestAStaleKeyServesOnlyWhileTheSourceIsUnavailable(t *testing.T) {
+	ctx := context.Background()
+	scope := domain.PartitionScope("app", "p")
+	for _, stale := range []bool{false, true} {
+		clock := ciphertest.NewClock(t0())
+		fake := ciphertest.NewFake(clock)
+		c := cipher.New(fake, clock)
+		c.StaleOK = stale
+		sealed, err := c.Seal(ctx, scope, "kernel.body", []byte("x"))
+		require.NoError(t, err)
+		clock.Advance(ciphertest.DefaultTTL + time.Minute)
+		fake.SetDown(true)
+		got, err := c.Open(ctx, scope, "kernel.body", sealed)
+		if stale {
+			require.NoError(t, err)
+			assert.Equal(t, "x", string(got))
+			_, err = c.Seal(ctx, scope, "kernel.body", []byte("y"))
+			require.NoError(t, err, "a seal rides it out too")
+		} else {
+			assert.True(t, domain.HasCode(err, domain.CodeCipherUnavailable), "%v", err)
+		}
+		fake.SetDown(false)
+		require.NoError(t, fake.Destroy(ctx, scope))
+		_, err = c.Open(ctx, scope, "kernel.body", sealed)
+		assert.True(t, domain.HasCode(err, domain.CodeCipherKey), "stale=%v: a destroyed key is gone, not stale: %v", stale, err)
+	}
+}

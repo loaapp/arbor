@@ -68,20 +68,20 @@ const (
 // redeem retires the tokens of the one before. RevokedAt set: no token of it
 // verifies.
 type ManagedIdentity struct {
-	Subject    string
-	Name       string
-	Audience   domain.Audience
-	Attributes map[string]string
-	CreatedBy  string
-	CreatedAt  time.Time
-	RevokedAt  *time.Time
-	InvitedAt  time.Time
-	RedeemedAt *time.Time
-	Generation int
+	Subject    string            `content:"clear"`
+	Name       string            `content:"seal"`
+	Audience   domain.Audience   `content:"clear"`
+	Attributes map[string]string `content:"seal"`
+	CreatedBy  string            `content:"clear"`
+	CreatedAt  time.Time         `content:"clear"`
+	RevokedAt  *time.Time        `content:"clear"`
+	InvitedAt  time.Time         `content:"clear"`
+	RedeemedAt *time.Time        `content:"clear"`
+	Generation int               `content:"clear"`
 	// InviteExpiresAt is when the identity's open invite lapses (its
 	// newest invite's ExpiresAt, PlanInvite); nil once it is redeemed or
 	// revoked, and for a row no invite made.
-	InviteExpiresAt *time.Time
+	InviteExpiresAt *time.Time `content:"clear"`
 }
 
 // Revoked reports whether the identity's tokens are refused.
@@ -118,15 +118,15 @@ func HashInviteCode(code string) string {
 // attributes. Code is random (≥ 128 bits, URL-safe); a store keeps only
 // HashInviteCode(Code), so it is the key by its hash and never read back.
 type Invite struct {
-	Code       string
-	Subject    string
-	Name       string // "" = the redeemer picks it
-	Audience   domain.Audience
-	Attributes map[string]string
-	CreatedBy  string
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
-	RedeemedAt *time.Time
+	Code       string            `content:"clear"`
+	Subject    string            `content:"clear"`
+	Name       string            `content:"seal"` // "" = the redeemer picks it
+	Audience   domain.Audience   `content:"clear"`
+	Attributes map[string]string `content:"seal"`
+	CreatedBy  string            `content:"clear"`
+	CreatedAt  time.Time         `content:"clear"`
+	ExpiresAt  time.Time         `content:"clear"`
+	RedeemedAt *time.Time        `content:"clear"`
 }
 
 // Store is the directory's storage: the managed identities and their
@@ -217,8 +217,12 @@ func PlanRedeem(inv Invite, cur ManagedIdentity, name string, now time.Time) (In
 	if name == "" {
 		return Invite{}, ManagedIdentity{}, domain.Invalid("a display name is required", domain.FieldDetail("name", "required", "pick a display name"))
 	}
-	if err := ValidateIdentityName(name); err != nil {
-		return Invite{}, ManagedIdentity{}, err
+	// a sealed name was checked as plaintext by the sealing store that
+	// made it (directory/sealed); its length is not a display name's
+	if !domain.IsSealed(name) {
+		if err := ValidateIdentityName(name); err != nil {
+			return Invite{}, ManagedIdentity{}, err
+		}
 	}
 	t := now
 	inv.RedeemedAt = &t

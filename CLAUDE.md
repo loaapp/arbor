@@ -20,7 +20,11 @@ usecase/              use cases (commands and queries); imports domain, catalog,
                       usecase/check.go is the consistency checker (docs/2026-12-16-design-consistency-checker.md): a read-only
                       sweep, bounded by a budget of rows and resumed by a cursor, of closed and archived sessions against the
                       kernel's stores and the modules' rows (ModuleChecker), and the residue of an erase or a purge; one runs at
-                      a time on a node, it reports and changes nothing
+                      a time on a node, it reports and changes nothing. It reads through the sealing codecs, so it verifies by
+                      opening: a value that does not open (a destroyed scope's key, not_found.cipher_key, a tampered or plain
+                      one) is the finding content.unreadable (check `content`), never a row or blob that is missing (domain.IsGone
+                      excludes a destroyed key from "not found") and never a clean pass; a residue check counts a key it cannot
+                      open as still there
 runtime/              the node: dispatch, claims, turns, commits, watchdog, pump; imports domain and telemetry only
 module/               the resource module interface (docs/2026-10-04-design-resource.md): Module and its six faces, the Registry,
                       Serve (a route's action checked first); module/moduletest: Run (the checks every module's tests
@@ -276,6 +280,12 @@ catalog/              the definition plane beside the kernel (docs/2026-10-04-de
                       catalogtest (the contract suite, Publish for fixtures); CodeOf is the engine's view: code by digest
 directory/            who may sign in, the edge's (5c): managed identities and invites, directory.Store with
                       store/memory|sqlite|postgres (directory_ tables) and directorytest; read by auth and the identity routes
+directory/sealed/     the content codec over the directory's store (docs/2026-12-26-design-content-encryption.md §14, wave C9):
+                      an identity's and an invite's display name and attributes are personal data, sealed under the environment's
+                      scope (classes directory.pii.name, directory.pii.attributes; the attributes whole as the one key `$enc`); the
+                      subject, audience, dates, generation and code hash stay clear (the sign-in's keys). A redeemer's name is
+                      checked as plaintext, then sealed (directory.PlanRedeem admits a sealed name). The root wraps the store where
+                      the node seals, before the authenticator reads it. Imports domain and directory
 secrets/              the secret plane, a third plane beside the catalog and the directory (docs/model.md §5.6,
                       docs/configuration-model.md §7): secrets.Store over secret_record (secrets and wrapped keys by
                       scope: env, app/<app>, app/<app>/partition/<key>, app/<app>/participant/<subject>), with
@@ -297,14 +307,19 @@ content/cipher/       the built-in content cipher (docs/2026-12-26-design-conten
                       domain.ParseSealed), the keyed HMAC-SHA-256 digest under the scope's digest key (C6, D15: a key of its own, random, never derived from the data key, never moved by Rotate, replaced only by KeySource.ReplaceDigestKey, destroyed with the scope; lineage `<scope>#d<n>`, `domain.DigestKey`), STREAM-style chunked
                       AEAD for blobs (1 MiB segments). Imports domain only; key derivation is domain.DeriveKey alone
                       (TestContentCryptoStaysApart). Its suite is domain/ciphertest (Fake, an in-memory KMS-like KeySource);
-                      arbor.WithContentKeySource / WithContentCipher plug another (the kernel's content seals through them since C3)
+                      arbor.WithContentKeySource / WithContentCipher plug another (the kernel's content seals through them since C3).
+                      A node seals by default (--content-encryption auto) whenever its secret plane's cipher has a key source (the root
+                      key's envelope cipher, secrets.CipherOver's source): one source backs both, and a partition's erase (scopeEraser,
+                      content_plan.go) destroys the scope in the content cipher and in the secret plane's, so an embedder's second source
+                      never leaves content readable. KeyTTL and StaleOK (--content-key-ttl, --content-key-stale-ok) bound the keys held
+                      in memory: a stale key serves only while the source is unavailable, never one it says is destroyed
 content/kernel/       the content codec over the kernel's store (docs/2026-12-26-design-content-encryption.md §9, waves C2 and
                       C3): a stateless decorator in the shape of store/routed. Wrap is the identity (a clear node); Seal(inner,
                       cipher) seals every content field on a write and opens it on a read, through a domain.ContentCipher, under
                       the write's scope {app, partition} (the class and the scope are bound as associated data), and refuses a
                       write that states no scope (conflict.content_scope, on every write path: commit, message, events,
                       participant, root instance, fork, import). The root seals where a content cipher or key source is given
-                      (app.go, beneath the chaos decorator; a test configuration until C9). Imports domain only. The stored form:
+                      (app.go, beneath the chaos decorator; planContent decides: --content-encryption auto|on|off). Imports domain only. The stored form:
                       a payload whose rule (domain.PayloadPolicy) is a head is `{<clear head members>, "$enc": <seal of the whole
                       original>}`, so a read returns the original bytes exactly (the head, which SQL may rewrite or read, wins
                       where it differs); a payload with no head is a JSON string of the sealed text; an outcome's
@@ -637,6 +652,7 @@ created fresh; an old database is deleted, not migrated.
 
 - OTEL from day one: traces, metrics, and logs (slog via the OTEL bridge so every log line carries trace/span IDs). Accept W3C trace headers inbound; propagate them on every outbound call (LLM, tools, Postgres); the ephemeral store's Redis calls carry no span yet.
 - **Facets** are typed constants in `telemetry`, promoted from the domain model, stamped identically on spans, logs, and metrics: `session.id`, `session.kind`, `agent.id`, `agent.parent_id`, `agent.definition_urn`, `agent.phase`, `turn.epoch`, `turn.step`, `message.kind`, `message.seq`, `node.id`, `bundle.app`, `bundle.release`, `bundle.revision`, `identity.subject`, `module.name`, `model.provider`, `session.label.<k>`, `session.partition`. Add a facet when a domain entity gains an ID; never invent ad-hoc attribute names.
+- **Telemetry carries no sealed content** (docs/2026-12-26-design-content-encryption.md §14, wave C9): spans, logs and metrics never hold the plaintext of what a node seals (a prompt, a reply, a tool result, a note, state, an error's reason copied from content). A node that seals refuses `--exchanges-otel content` and `--trace-store-content` at boot unless `--exchanges-otel-content-unprotected` is given, and then warns at every start naming the exporter; `TestTelemetryCarriesNoSealedContent` plants a string in a turn and greps the span, log and metric stores. The session's `events` stream and telemetry keys stay clear in the ephemeral store because of this rule.
 - Telemetry is dual-written: in-memory store (queryable by `arbor trace ...` today, admin UI later) and an exporter (OTLP now; Redis/Elastic APM later). The OTLP trace export puts an app's spans (those with `bundle.app`) under the app's `service.name` (`telemetry.AppServiceExporter`); the node's own is `--service-name` (env `OTEL_SERVICE_NAME`) or `arbor`, and logs and metrics keep it.
 - Span naming: `arbor.<layer>.<operation>` (e.g. `arbor.turn.step`, `arbor.llm.generate`). A turn is a trace (its own root span, linked to the trace context of the messages that woke it); a session is never one trace, since a long conversation would make a trace too large for a backend: the `session.id` facet joins its turns.
 

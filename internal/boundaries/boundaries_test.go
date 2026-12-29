@@ -77,6 +77,8 @@ var allowed = map[string][]string{
 	"directory":               {"domain"},
 	"directory/store":         {"domain", "directory", "storeerr"},
 	"directory/directorytest": {"domain", "directory"},
+	// the content codec over the directory's store (C9)
+	"directory/sealed": {"domain", "directory"},
 	// a module's packages see the module interface; the module package
 	// itself (exact, below) sees domain alone
 	"module": {"domain", "module"},
@@ -366,7 +368,7 @@ func TestLayering(t *testing.T) {
 		"storeerr", "storeerr/sqliteerr", "storeerr/pgerr", "storeerr/rediserr",
 		"uplink", "uplink/edge", "uplink/uplinktest",
 		"catalog", "catalog/catalogtest", "catalog/store/memory", "catalog/store/sqlite", "catalog/store/postgres",
-		"directory", "directory/directorytest", "directory/store/memory", "directory/store/sqlite", "directory/store/postgres"} {
+		"directory", "directory/directorytest", "directory/sealed", "directory/store/memory", "directory/store/sqlite", "directory/store/postgres"} {
 		if pkgs[must] == nil {
 			t.Errorf("package %s not found: the boundary rules no longer match the layout", must)
 		}

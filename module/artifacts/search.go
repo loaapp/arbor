@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/textindex"
@@ -80,6 +81,7 @@ type searchKey struct{ app, scope, kind string }
 // their paths, in order: a write anywhere moves it).
 type searchEntry struct {
 	sig      string
+	built    time.Time
 	ix       *textindex.Index
 	versions map[string]Version
 }
@@ -102,6 +104,34 @@ func (m *Module) dropIndexes(app string) {
 	m.mu.Unlock()
 }
 
+// indexExpired is whether an index is older than the module's IndexTTL.
+func (m *Module) indexExpired(e *searchEntry) bool {
+	return m.ttl > 0 && !m.clock.Now().Before(e.built.Add(m.ttl))
+}
+
+// ExpireIndexes drops the search indexes past the module's IndexTTL and
+// says how many went: the text they were built from leaves this process's
+// memory when its time is up, not at the next search that would rebuild
+// it. The root calls it on a timer; a module with no IndexTTL drops none.
+func (m *Module) ExpireIndexes() int {
+	if m.ttl <= 0 {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for k, e := range m.indexes {
+		if m.indexExpired(e) {
+			delete(m.indexes, k)
+			n++
+		}
+	}
+	return n
+}
+
+// IndexTTL is how long a search index is kept (0: until its scope moves).
+func (m *Module) IndexTTL() time.Duration { return m.ttl }
+
 // index is the kind's index in scope, rebuilt when its versions moved.
 func (m *Module) index(ctx context.Context, key searchKey) (*searchEntry, error) {
 	live, err := m.store.List(ctx, Filter{App: key.app, Scopes: []string{key.scope}, Kind: key.kind})
@@ -116,7 +146,7 @@ func (m *Module) index(ctx context.Context, key searchKey) (*searchEntry, error)
 	m.mu.Lock()
 	e, ok := m.indexes[key]
 	m.mu.Unlock()
-	if ok && e.sig == sig {
+	if ok && e.sig == sig && !m.indexExpired(e) {
 		return e, nil
 	}
 	files := map[string]string{}
@@ -129,7 +159,7 @@ func (m *Module) index(ctx context.Context, key searchKey) (*searchEntry, error)
 		files[searchFile(v)] = string(data)
 		versions[v.Path()] = v
 	}
-	e = &searchEntry{sig: sig, ix: textindex.New(files), versions: versions}
+	e = &searchEntry{sig: sig, built: m.clock.Now(), ix: textindex.New(files), versions: versions}
 	m.mu.Lock()
 	if len(m.indexes) >= searchIndexMax {
 		m.indexes = map[searchKey]*searchEntry{}
