@@ -464,7 +464,7 @@ func diagnoseRed(t *testing.T, column string, c *held, cells map[string]*cellOf,
 // column, green or red, so a run that does not flip still says how near the
 // tie is. It was #12ff4e until F-6 (2026-12-16) added the session's origin
 // columns to its select list: the same statement, keyed anew by its text.
-const watchedCell = "#21475d"
+const watchedCell = "#3e3331"
 
 // rerunFunc runs a probe again on c with the planner settings sets in force
 // (each SET ... reset after) and returns the plans auto_explain logged.

@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS session (
     created_at      timestamptz NOT NULL,
     closed_at       timestamptz,
     external_id     text,
+    -- a flagged external id and flagged labels (domain.PIIGuard): external_id and the label's value hold the
+    -- digest form, these the sealed text
+    external_sealed text        NOT NULL DEFAULT '',
+    label_sealed    jsonb       NOT NULL DEFAULT '{}'::jsonb,
     entry_agent     text        COLLATE "C",
     -- the pinned definition's build digest (the code) and tree (the
     -- release's manifest)
@@ -168,6 +172,8 @@ CREATE TABLE IF NOT EXISTS agent (
     -- (session, definition, key), the definition and key both in the name
     -- "<definition>[<key>]"; '' for every other agent.
     instance_key     text        NOT NULL DEFAULT '',
+    -- the sealed key of a flagged instance (domain.PIIGuard): instance_key and name hold the digest form
+    instance_key_sealed text     NOT NULL DEFAULT '',
     -- the index of the newest entry of the agent's own ledger (actor_ledger;
     -- 0 = none): commit_step allocates from it and moves it, under the row lock
     -- and the epoch fence

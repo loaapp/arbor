@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/content/sealtest"
+	"github.com/loaapp/arbor/domain/piitest"
 	mem "github.com/loaapp/arbor/module/memory"
 	"github.com/loaapp/arbor/module/memory/sealed"
 	"github.com/loaapp/arbor/module/memory/store/sqlite"
@@ -39,6 +40,15 @@ func TestContractSealed(t *testing.T) {
 		s, err := sqlite.New(openKernel(t).DB())
 		require.NoError(t, err)
 		return sealed.Wrap(s, sealtest.New().Sealer)
+	})
+}
+
+// a flagged note key through the codec (storetest.RunPII)
+func TestFlaggedKeys(t *testing.T) {
+	storetest.RunPII(t, func(t *testing.T) storetest.PIIStores {
+		raw, err := sqlite.New(openKernel(t).DB())
+		require.NoError(t, err)
+		return storetest.PIIStores{Sealed: sealed.Wrap(raw, sealtest.New().Sealer).WithPIIDetector(piitest.NewMemory()), Raw: raw}
 	})
 }
 

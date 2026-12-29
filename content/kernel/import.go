@@ -63,6 +63,18 @@ func (k codec) sealArchive(ctx context.Context, owner domain.ContentOwner, scope
 	if a.Session.Participants, err = k.sealParticipants(ctx, scope, a.Session.Participants); err != nil {
 		return err
 	}
+	if a.Session, err = k.sealControl(ctx, scope, a.Session); err != nil {
+		return err
+	}
+	if len(cmd.Labels) > 0 {
+		app := cmd.App
+		if app == "" {
+			app = a.Session.App
+		}
+		if cmd.Labels, cmd.LabelSealed, err = k.sealLabels(ctx, scope, app, cmd.Labels); err != nil {
+			return err
+		}
+	}
 	if a.Session.Outcome, err = k.sealOutcome(ctx, scope, a.Session.Outcome); err != nil {
 		return err
 	}

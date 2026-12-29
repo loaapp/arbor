@@ -14,6 +14,7 @@ package sealed
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/loaapp/arbor/domain"
@@ -33,13 +34,57 @@ const (
 // DeletePartition, SessionsAfter, SessionRows, Delete).
 type Store struct {
 	mem.Store
-	m domain.ModuleSealer
+	m   domain.ModuleSealer
+	pii domain.PIIDetector
 }
 
 var _ mem.Store = (*Store)(nil)
 
 // Wrap puts the codec over inner.
 func Wrap(inner mem.Store, m domain.ModuleSealer) *Store { return &Store{Store: inner, m: m} }
+
+// WithPIIDetector makes the store ask det about a note's key and keep a
+// flagged one as its digest form (domain.PIIForm), which the store's unique
+// key and every lookup then use in place of the text; the key itself is kept
+// sealed beside the note's description (keyEnvelope), so a reader allowed to
+// see the note gets its key back. Nil, or domain.NoPII: nothing is asked.
+func (s *Store) WithPIIDetector(det domain.PIIDetector) *Store {
+	s.pii = det
+	return s
+}
+
+func (s *Store) guard() domain.PIIGuard { return domain.PIIGuard{Detector: s.pii, Digest: s.m.Cipher} }
+
+// keyEnvelope is what a flagged note's sealed description holds in place of
+// the description alone: the key and the description. The row's note key
+// begins with domain.PIIFormPrefix, which no other key may, so a reader
+// knows an envelope by the key alone.
+type keyEnvelope struct {
+	Key         string `json:"key"`
+	Description string `json:"description"`
+}
+
+// storedRef is ref with its key as the store holds it: the digest form when
+// the detector flags it, and the key itself otherwise.
+func (s *Store) storedRef(ctx context.Context, r mem.Ref) (mem.Ref, bool, error) {
+	g := s.guard()
+	flagged, err := g.Flagged(ctx, r.App, domain.PIIWhereNoteKey, "key", r.Key)
+	if err != nil || !flagged {
+		return r, false, err
+	}
+	form, err := g.Form(ctx, r.App, r.Key)
+	r.Key = form
+	return r, err == nil, err
+}
+
+// formOf is the digest form of key, "" when the node asks no detector.
+func (s *Store) formOf(ctx context.Context, app, key string) (string, error) {
+	g := s.guard()
+	if !g.Active() || key == "" || domain.IsPIIForm(key) {
+		return "", nil
+	}
+	return g.Form(ctx, app, key)
+}
 
 // Unwrap is the store the codec sits over.
 func (s *Store) Unwrap() mem.Store { return s.Store }
@@ -53,6 +98,13 @@ func (s *Store) open(ctx context.Context, scope domain.ScopeKey, n mem.Note) (me
 	var err error
 	if n.Description, err = s.m.Open(ctx, scope, ClassDescription, n.Description); err != nil {
 		return mem.Note{}, err
+	}
+	if domain.IsPIIForm(n.Key) {
+		var e keyEnvelope
+		if err := json.Unmarshal([]byte(n.Description), &e); err != nil {
+			return mem.Note{}, domain.New(domain.CodeContentUnsealed, "a note stored under a digest key holds no sealed key").WithCause(err)
+		}
+		n.Key, n.Description = e.Key, e.Description
 	}
 	if n.Text, err = s.m.Open(ctx, scope, ClassBody, n.Text); err != nil {
 		return mem.Note{}, err
@@ -88,9 +140,16 @@ func (s *Store) Delete(ctx context.Context, ref mem.Ref, call mem.Call) (mem.Res
 	if err != nil {
 		return mem.Result{}, err
 	}
-	r, err := s.Store.Delete(ctx, ref, call)
+	stored, _, err := s.storedRef(ctx, ref)
+	if err != nil {
+		return mem.Result{}, err
+	}
+	r, err := s.Store.Delete(ctx, stored, call)
 	if err != nil {
 		return r, err
+	}
+	if r.Key == stored.Key { // a repeated call answers with its first result, whatever its key
+		r.Key = ref.Key
 	}
 	return s.openResult(ctx, scope, r)
 }
@@ -109,6 +168,21 @@ func (s *Store) Put(ctx context.Context, w mem.Write) (mem.Result, error) {
 	if w.Call, err = s.sealedCall(ctx, scope, w.Call); err != nil {
 		return mem.Result{}, err
 	}
+	key := w.Ref.Key
+	ref, flagged, err := s.storedRef(ctx, w.Ref)
+	if err != nil {
+		return mem.Result{}, err
+	}
+	w.Ref = ref
+	// a flagged key's note holds its key in its description: both are the
+	// text the write is compared by and sealed as
+	envelope := func(desc string) (string, error) {
+		if !flagged {
+			return desc, nil
+		}
+		b, err := json.Marshal(keyEnvelope{Key: key, Description: desc})
+		return string(b), err
+	}
 	cur, ok, err := s.Store.Get(ctx, w.Ref)
 	if err != nil {
 		return mem.Result{}, err
@@ -120,8 +194,11 @@ func (s *Store) Put(ctx context.Context, w mem.Write) (mem.Result, error) {
 		}
 		if plain.Text == w.Text && plain.Description == w.Description {
 			w.Description, w.Text = cur.Description, cur.Text
-			return s.put(ctx, scope, w)
+			return s.put(ctx, scope, w, key)
 		}
+	}
+	if w.Description, err = envelope(w.Description); err != nil {
+		return mem.Result{}, err
 	}
 	if w.Description, err = s.m.Seal(ctx, scope, ClassDescription, w.Description); err != nil {
 		return mem.Result{}, err
@@ -129,13 +206,16 @@ func (s *Store) Put(ctx context.Context, w mem.Write) (mem.Result, error) {
 	if w.Text, err = s.m.Seal(ctx, scope, ClassBody, w.Text); err != nil {
 		return mem.Result{}, err
 	}
-	return s.put(ctx, scope, w)
+	return s.put(ctx, scope, w, key)
 }
 
-func (s *Store) put(ctx context.Context, scope domain.ScopeKey, w mem.Write) (mem.Result, error) {
+func (s *Store) put(ctx context.Context, scope domain.ScopeKey, w mem.Write, key string) (mem.Result, error) {
 	r, err := s.Store.Put(ctx, w)
 	if err != nil {
 		return r, err
+	}
+	if r.Key == w.Ref.Key {
+		r.Key = key
 	}
 	return s.openResult(ctx, scope, r)
 }
@@ -143,6 +223,14 @@ func (s *Store) put(ctx context.Context, scope domain.ScopeKey, w mem.Write) (me
 // Get opens the note.
 func (s *Store) Get(ctx context.Context, ref mem.Ref) (mem.Note, bool, error) {
 	n, ok, err := s.Store.Get(ctx, ref)
+	if err == nil && !ok {
+		// the note a flagged key is kept under, whatever the detector says now
+		var form string
+		if form, err = s.formOf(ctx, ref.App, ref.Key); err == nil && form != "" {
+			ref.Key = form
+			n, ok, err = s.Store.Get(ctx, ref)
+		}
+	}
 	if err != nil || !ok {
 		return n, ok, err
 	}
@@ -160,6 +248,18 @@ func (s *Store) List(ctx context.Context, f mem.Filter) ([]mem.Note, error) {
 	notes, err := s.Store.List(ctx, f)
 	if err != nil {
 		return nil, err
+	}
+	if form, err := s.formOf(ctx, f.App, f.Key); err != nil {
+		return nil, err
+	} else if form != "" {
+		// a key is one note stored under its text or under its digest form
+		g := f
+		g.Key = form
+		more, err := s.Store.List(ctx, g)
+		if err != nil {
+			return nil, err
+		}
+		notes = append(notes, more...)
 	}
 	scopes := map[string]domain.ScopeKey{}
 	out := make([]mem.Note, len(notes))

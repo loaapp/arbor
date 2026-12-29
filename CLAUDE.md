@@ -430,7 +430,27 @@ content/recrypt/sqlplane/
                       and sealed again, each ref followed through domain.RecryptRefs, and written back as a textual replacement guarded
                       by the value read (a live writer's row is read again by the next pass). The ledger_blob rows are rewritten in
                       one transaction with the rows that name them (the new sha inserted, turn_step.entries_ref and
-                      outbox_event.payload_ref moved, the old row deleted with its last user). Imports domain only
+                      outbox_event.payload_ref moved, the old row deleted with its last user). sqlplane.Forms (domain.FormTable, the kernel's and the
+                      memory module's) names the digest forms of the PII detector's flagged control fields again from the sealed texts
+                      beside them when the digest key of an app's scope is replaced (an app-scope job, over every row of the app). Imports domain only
+content/pii/          the PII detector that ships (docs/2026-12-26-design-content-encryption.md §14A, wave C11): domain.PIIDetector over
+                      patterns and checksums in process, never a call off the node: a card number (Luhn and a brand's length and
+                      prefix), an IBAN (mod 97), a US social security number (the SSA's own refusals), an email, a phone (E.164, or
+                      North American with separators). It finds identifiers, not sensitive facts. The node asks a detector about the
+                      control fields it stores (an external id, a label's value, an instance key, a memory note's key) in the content
+                      codecs (content/kernel/pii.go, module/memory/sealed: WithPIIDetector), on every write, and stores a value it
+                      flags sealed and found by its keyed digest (owner D5): the column that is the field's key holds the digest form
+                      pii1.<digest under the app's scope> (domain.PIIForm, domain.PIIGuard), the text sealed in a column beside it
+                      (session.external_sealed, label_sealed, agent.instance_key_sealed; a note's key in its sealed description), so
+                      the unique indexes, the filters (SessionFilter.ExternalIDAlt, LabelAlts: the clear value or its form) and the
+                      actor's name work on the stored form, a read through the codec gives the text back, and a replaced digest key
+                      of the app's scope names the forms again (domain.FormTable, sqlplane.Forms). A value that is not flagged stays
+                      clear; one spelled as a form is req.invalid.pii_form; a detector that cannot answer is unavailable.pii_detector
+                      (retryable) and nothing is written; a detector on a node that seals nothing is refused at boot. The default is
+                      domain.NoPII, which flags nothing and is never called (domain.IsNoPII); --pii-detector builtin turns this one
+                      on, arbor.WithPIIDetector gives the embedder's own (it wins), and arbor sends no value to an outside detector
+                      unless an embedder wired one. Its suite is domain/piitest (Run; Memory, a table of patterns with SetDown,
+                      FailNext and call counts). What a detector finds is in no log, span or metric. Imports domain only
 content/sealtest/     what the tests of the modules' sealed stores share (a path ending in test): a domain.ModuleSealer over the
                       built-in cipher and the fake key source, and Sessions standing in for the kernel's rows. Imports domain,
                       domain/ciphertest and content/cipher

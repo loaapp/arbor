@@ -2813,6 +2813,26 @@ kernel's tables and each module's are described as `domain.SealedTable`s and wal
 the blob store by `content/artifact`'s plane; a replaced digest key (the only way one is made) moves each blob to its new name
 and every ref that names one follows. A recrypt of one partition leaves every other scope as it was.
 
+#### The PII detector
+
+`domain.PIIDetector` (`docs/2026-12-26-design-content-encryption.md` §14A, wave C11) classifies one value: flagged or not, the kinds
+and byte offsets found, a redacted copy with typed markers, and safe terms. The node asks it about the control fields it stores,
+the ones the content policy marks `detect`: an external id, a label's value, an instance key and a memory note's key. A value it
+flags is **stored sealed and found by its keyed digest** (owner D5): the column that is the field's key holds the digest form,
+`pii1.<keyed digest under the app's scope>` (`domain.PIIForm`), and the text is sealed in a column beside it, under the session's
+content scope. So the unique indexes, the duplicate checks, the listing's filters and the actor's name keep working on the stored
+form, a partition's erase makes the text unreadable and leaves a digest nobody can turn back, and a read through the content codec
+gives the text back (a grant is judged on it). A value that is not flagged stays clear. The opener's lookup and the labels' filter
+match the clear value or its digest form whenever the node has a detector, so a value written before the detector was turned on is
+found too. A detector that cannot answer is `unavailable.pii_detector` (retryable) and nothing is written; a node with a detector
+and no content encryption does not boot. The default, `domain.NoPII`, flags nothing and is never called. `--pii-detector builtin`
+runs `content/pii` (card numbers by Luhn and a brand's prefix, IBANs by mod 97, US social security numbers, emails, phones), in
+process, so no value leaves the node; an embedder's own is `arbor.WithPIIDetector`, and that is the only way a value goes to an
+outside detector. It finds identifiers, not sensitive facts. What it finds is in no log, span or metric (a span carries a flagged
+label's digest form). A replaced digest key of the app's scope names every form again from its sealed text (`domain.FormTable`,
+the recrypt of §2.12). The contract suites are `domain/piitest` (the detector), `coordtest.RunPII` (the kernel's stores) and
+`storetest.RunPII` (the memory module's).
+
 ### 2.14 Stress tests
 
 The contract suite scripts one interleaving per scenario; the stress test

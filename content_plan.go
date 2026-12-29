@@ -7,6 +7,7 @@ import (
 	"time"
 
 	contentcipher "github.com/loaapp/arbor/content/cipher"
+	"github.com/loaapp/arbor/content/pii"
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/secrets"
 	"github.com/loaapp/arbor/telemetry"
@@ -83,9 +84,47 @@ func ParseContentEncryption(v string) (string, error) {
 		domain.FieldDetail("content_encryption", "one_of", "auto, on or off"))
 }
 
+// The values of --pii-detector.
+const (
+	PIIDetectorOff     = "off"
+	PIIDetectorBuiltin = "builtin"
+)
+
+// ParsePIIDetector reads a --pii-detector value: empty is off.
+func ParsePIIDetector(v string) (string, error) {
+	switch v {
+	case "", PIIDetectorOff:
+		return PIIDetectorOff, nil
+	case PIIDetectorBuiltin:
+		return v, nil
+	}
+	return "", domain.Invalid("unknown pii-detector mode",
+		domain.FieldDetail("pii_detector", "one_of", "off or builtin"))
+}
+
+// piiDetectorOf is the detector the node asks about control fields: the
+// embedder's (WithPIIDetector), else the one --pii-detector names, else
+// the default that flags nothing.
+func piiDetectorOf(cfg Config, deps Deps) (domain.PIIDetector, error) {
+	if deps.PIIDetector != nil {
+		return deps.PIIDetector, nil
+	}
+	mode, err := ParsePIIDetector(cfg.PIIDetector)
+	if err != nil {
+		return nil, err
+	}
+	if mode == PIIDetectorBuiltin {
+		return pii.New(), nil
+	}
+	return domain.NoPII{}, nil
+}
+
 // check reads the content flags' ranges.
 func (c Config) checkContent() error {
 	if _, err := ParseContentEncryption(c.ContentEncryption); err != nil {
+		return err
+	}
+	if _, err := ParsePIIDetector(c.PIIDetector); err != nil {
 		return err
 	}
 	if c.ContentKeyTTL < 0 {

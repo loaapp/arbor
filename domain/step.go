@@ -399,11 +399,16 @@ type StepCommit struct {
 	// store names a blob by the digest when given and by the SHA-256 of the
 	// stored bytes when not (a node that seals nothing).
 	EntriesDigest string `json:"-"`
-	AgentID       string
-	Epoch         int64
-	Step          int    // 1-based, must be the previous step + 1 within the epoch
-	Node          string // committing node; becomes the hint on spawn notices
-	Out           Step
+	// LabelSealed are the sealed values of the labels in Out.Labels that the
+	// PII detector flagged, whose Out.Labels value is then the digest form
+	// (PIIForm). A sealing decorator sets it; a store merges it into the
+	// session's Session.LabelSealed beside the labels.
+	LabelSealed map[string]string `json:"-"`
+	AgentID     string
+	Epoch       int64
+	Step        int    // 1-based, must be the previous step + 1 within the epoch
+	Node        string // committing node; becomes the hint on spawn notices
+	Out         Step
 }
 
 // CommittedStep is the step row a store keeps for c, committed at now

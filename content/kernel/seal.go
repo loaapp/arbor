@@ -39,7 +39,12 @@ const encMember = "$enc"
 const heldCount = "held_n"
 
 // codec seals and opens kernel values with a content cipher.
-type codec struct{ c domain.ContentCipher }
+type codec struct {
+	c domain.ContentCipher
+	// pii is the PII detector asked about the control fields (pii.go); nil
+	// asks no one
+	pii domain.PIIDetector
+}
 
 // scopeOf is the scope a row's content is sealed under, refusing a row
 // that states none: a sealed node never seals under a scope it guessed.

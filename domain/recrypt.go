@@ -98,6 +98,36 @@ type SealedTable struct {
 	Unrehashable bool
 }
 
+// FormTable is a table with a clear column that holds the digest form of a
+// text sealed beside it (PIIGuard: an external id, a label, an instance key, a
+// note's key), which a replaced digest key of the app's scope makes stale:
+// the recrypt opens each sealed text and writes the form the new generation
+// gives. It is walked over every row of the app, whichever partition's scope
+// the text is sealed under, since the form's digest is the app's.
+type FormTable struct {
+	Name string
+	// Key is the table's primary key in scan order.
+	Key []SealedKey
+	// Extra are the other columns Rehash reads.
+	Extra []string
+	// Columns are the columns Rehash may write, and read.
+	Columns []SealedColumn
+	// Where selects the rows of the app (SQL, ? for each argument).
+	Where func(app string) (cond string, args []any)
+	// Rehash returns the new text of each column of the row it changes, by
+	// column name. open opens a sealed text under the class given (the scope
+	// is the text's own); form is the digest form of a text under the app's
+	// current digest generation.
+	Rehash func(ctx context.Context, row RecryptRow, open func(class, sealed string) (string, error), form func(plain string) (string, error)) (map[string]string, error)
+}
+
+// A ModuleRecryptForms is the face of a module that keeps digest forms
+// (module.Recrypter's twin): the tables whose forms a replaced digest key
+// of the app's scope re-hashes.
+type ModuleRecryptForms interface {
+	RecryptForms() []FormTable
+}
+
 // A ModuleRecrypt is the face of a module that keeps sealed values at rest
 // (module.Recrypter): the tables, each with the columns that hold sealed
 // values or names of blobs.

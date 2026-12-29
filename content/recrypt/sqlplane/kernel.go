@@ -1,6 +1,9 @@
 package sqlplane
 
 import (
+	"context"
+	"encoding/json"
+
 	"github.com/loaapp/arbor/domain"
 )
 
@@ -37,6 +40,19 @@ func KernelTables() []domain.SealedTable {
 					}
 					return ""
 				}},
+				// a flagged external id and flagged labels, sealed beside the digest forms
+				{Name: "external_sealed", Class: func(_ domain.RecryptRow, p string) string {
+					if p == "" {
+						return classPIIExternal
+					}
+					return ""
+				}},
+				{Name: "label_sealed", Type: domain.ColumnJSONB, Class: func(_ domain.RecryptRow, p string) string {
+					if p != "" {
+						return classPIILabel // a member named for its label
+					}
+					return ""
+				}},
 				// the archive record names the archive file, a blob of the session's home
 				{Name: "archive", Type: domain.ColumnJSONB, Class: func(domain.RecryptRow, string) string { return "" },
 					Homes: func(row domain.RecryptRow, _ domain.ScopeKey) []string { return []string{row["id"]} }},
@@ -49,6 +65,12 @@ func KernelTables() []domain.SealedTable {
 				{Name: "state", Class: wholeOrHead(classState), Homes: sessionHome},
 				{Name: "projection", Type: domain.ColumnJSONB, Class: projectionClass},
 				{Name: "initial_projection", Type: domain.ColumnJSONB, Class: projectionClass},
+				{Name: "instance_key_sealed", Class: func(_ domain.RecryptRow, p string) string {
+					if p == "" {
+						return classPIIInstance
+					}
+					return ""
+				}},
 			},
 		},
 		{
@@ -116,5 +138,94 @@ func wholeOrHead(class string) func(domain.RecryptRow, string) string {
 			return class
 		}
 		return ""
+	}
+}
+
+// KernelForms are the kernel's tables whose clear columns hold the digest
+// forms of a flagged control field (content/kernel/pii.go): re-hashed from
+// the sealed texts beside them when the digest key of the app's scope is
+// replaced.
+func KernelForms() []Unit {
+	return []Unit{
+		Forms(domain.FormTable{
+			Name: "session", Key: []domain.SealedKey{{Name: "id"}},
+			Extra:   []string{"external_sealed", "label_sealed"},
+			Columns: []domain.SealedColumn{{Name: "external_id"}, {Name: "labels", Type: domain.ColumnJSONB}},
+			Where: func(app string) (string, []any) {
+				return "app = ? AND (external_sealed <> '' OR label_sealed <> '{}')", []any{app}
+			},
+			Rehash: func(_ context.Context, row domain.RecryptRow, open func(class, sealed string) (string, error), form func(string) (string, error)) (map[string]string, error) {
+				out := map[string]string{}
+				if sealed := row["external_sealed"]; sealed != "" {
+					plain, err := open(classPIIExternal, sealed)
+					if err != nil {
+						return nil, err
+					}
+					f, err := form(plain)
+					if err != nil {
+						return nil, err
+					}
+					if f != row["external_id"] {
+						out["external_id"] = f
+					}
+				}
+				var sealed, labels map[string]string
+				if err := json.Unmarshal([]byte(row["label_sealed"]), &sealed); err != nil || len(sealed) == 0 {
+					return out, nil
+				}
+				if err := json.Unmarshal([]byte(row["labels"]), &labels); err != nil {
+					return nil, err
+				}
+				changed := false
+				for key, text := range sealed {
+					plain, err := open(classPIILabel, text)
+					if err != nil {
+						return nil, err
+					}
+					f, err := form(plain)
+					if err != nil {
+						return nil, err
+					}
+					if labels[key] != f {
+						labels[key], changed = f, true
+					}
+				}
+				if changed {
+					b, _ := json.Marshal(labels)
+					out["labels"] = string(b)
+				}
+				return out, nil
+			},
+		}),
+		Forms(domain.FormTable{
+			Name: "agent", Key: []domain.SealedKey{{Name: "id"}},
+			Extra:   []string{"instance_key_sealed", "definition_urn"},
+			Columns: []domain.SealedColumn{{Name: "instance_key"}, {Name: "name"}},
+			Where: func(app string) (string, []any) {
+				return "instance_key_sealed <> '' AND session_id IN (SELECT id FROM session WHERE app = ?)", []any{app}
+			},
+			Rehash: func(_ context.Context, row domain.RecryptRow, open func(class, sealed string) (string, error), form func(string) (string, error)) (map[string]string, error) {
+				plain, err := open(classPIIInstance, row["instance_key_sealed"])
+				if err != nil {
+					return nil, err
+				}
+				f, err := form(plain)
+				if err != nil {
+					return nil, err
+				}
+				_, template, _, err := domain.ParseDefinitionURN(row["definition_urn"])
+				if err != nil {
+					return nil, err
+				}
+				out := map[string]string{}
+				if f != row["instance_key"] {
+					out["instance_key"] = f
+				}
+				if name := domain.InstanceName(template, f); name != row["name"] {
+					out["name"] = name
+				}
+				return out, nil
+			},
+		}),
 	}
 }

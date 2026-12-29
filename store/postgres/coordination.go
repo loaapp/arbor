@@ -126,11 +126,11 @@ const watchBuffer = 256
 
 // Column lists, in the order the scan functions expect.
 const (
-	sessionCols = "id, app, release_version, status, grants, labels, params, created_at, closed_at, meter, coalesce(external_id, ''), coalesce(entry_agent, ''), caps, forked_from, participants, revision, partition, partition_mode, build, manifest, archive, successor, predecessor, kind, placement, clock_offset_ms, outcome, origin_app, origin_partition"
+	sessionCols = "id, app, release_version, status, grants, labels, params, created_at, closed_at, meter, coalesce(external_id, ''), coalesce(entry_agent, ''), caps, forked_from, participants, revision, partition, partition_mode, build, manifest, archive, successor, predecessor, kind, placement, clock_offset_ms, outcome, origin_app, origin_partition, external_sealed, label_sealed"
 	agentCols   = "id, session_id, parent_id, path, definition_urn, modules, status, state, epoch, " +
 		"lease_holder, lease_expires_at, last_turn_at, turn_count, failed_turns, max_lifetime_at, created_at, closed_at, meter, idle_secs, granted, caps, subtree, " +
 		"name, state_release, instance_key, ledger_head, projection, closed_pos, final_epoch, principal_kind, principal_participant, " +
-		"spawned_session_step, last_session_step, initial_projection, content_scope"
+		"spawned_session_step, last_session_step, initial_projection, instance_key_sealed, content_scope"
 	messageCols = "seq, message_id, session_id, to_agent, from_agent, kind, payload, deliver_at, " +
 		"trace_context, created_at, processed_at, processed_epoch, processed_pos, via, speaker, withdrawn"
 	stepCols    = "agent_id, epoch, step, entries, processed, final, committed_at, meter, pos, notes, session_step, projection, session_id, content_scope"
@@ -699,14 +699,19 @@ func commitCall(c domain.StepCommit, now time.Time) (string, []any, error) {
 	if withdraw == nil {
 		withdraw = []string{}
 	}
+	// the sealed texts of the flagged labels: NULL for none
+	var labelSealed any
+	if len(c.LabelSealed) > 0 {
+		labelSealed = mustJSON(c.LabelSealed)
+	}
 	return `SELECT commit_step($1, $2, $3, $4, $5::text, $6::jsonb, $7::bigint[], $8::text[], $9::text, $10, $11::jsonb,
-		                    $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17, $18, $19, $20, $21, $22)`,
+		                    $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17, $18, $19, $20, $21, $22, $23::jsonb)`,
 		[]any{c.AgentID, c.Epoch, c.Step, c.Node,
 			jsonArg(c.Out.Recorded), notesJSON(c.Out.Notes), c.Out.Consumed, withdraw,
 			jsonArg(c.Out.State), status, jsonArg(c.Out.Projection),
 			mustJSON(sends), labels, mustJSON(meter),
 			mustJSON(spawnBinds), mustJSON(subscribe),
-			c.Out.Done, domain.MaxTreeDepth, now, c.SessionID, scopeArg(c.Content), c.EntriesDigest}, nil
+			c.Out.Done, domain.MaxTreeDepth, now, c.SessionID, scopeArg(c.Content), c.EntriesDigest, labelSealed}, nil
 }
 
 // sendJSON is one send as commit_step reads it (domain.Send); an actor
@@ -1050,31 +1055,33 @@ func (s *CoordinationStore) listen(ctx context.Context, channel string, deliver 
 // does.
 
 type sessionJSON struct {
-	ID            string               `json:"id"`
-	ExternalID    string               `json:"external_id,omitempty"`
-	EntryAgent    string               `json:"entry_agent,omitempty"`
-	App           string               `json:"app"`
-	Release       string               `json:"release_version"`
-	Build         string               `json:"build"`
-	Manifest      json.RawMessage      `json:"manifest"`
-	Revision      int                  `json:"revision"`
-	Status        string               `json:"status"`
-	Grants        []domain.Grant       `json:"grants"`
-	Labels        map[string]string    `json:"labels"`
-	Params        json.RawMessage      `json:"params"`
-	CreatedAt     *time.Time           `json:"created_at"`
-	ClosedAt      *time.Time           `json:"closed_at"`
-	Caps          []domain.Cap         `json:"caps"`
-	Participants  []domain.Participant `json:"participants"`
-	Partition     string               `json:"partition"`
-	PartitionMode string               `json:"partition_mode"`
-	Predecessor   string               `json:"predecessor"`
-	Kind          string               `json:"kind"`
+	ID             string               `json:"id"`
+	ExternalID     string               `json:"external_id,omitempty"`
+	ExternalSealed string               `json:"external_sealed,omitempty"`
+	LabelSealed    map[string]string    `json:"label_sealed,omitempty"`
+	EntryAgent     string               `json:"entry_agent,omitempty"`
+	App            string               `json:"app"`
+	Release        string               `json:"release_version"`
+	Build          string               `json:"build"`
+	Manifest       json.RawMessage      `json:"manifest"`
+	Revision       int                  `json:"revision"`
+	Status         string               `json:"status"`
+	Grants         []domain.Grant       `json:"grants"`
+	Labels         map[string]string    `json:"labels"`
+	Params         json.RawMessage      `json:"params"`
+	CreatedAt      *time.Time           `json:"created_at"`
+	ClosedAt       *time.Time           `json:"closed_at"`
+	Caps           []domain.Cap         `json:"caps"`
+	Participants   []domain.Participant `json:"participants"`
+	Partition      string               `json:"partition"`
+	PartitionMode  string               `json:"partition_mode"`
+	Predecessor    string               `json:"predecessor"`
+	Kind           string               `json:"kind"`
 }
 
 func toSessionJSON(s domain.Session) sessionJSON {
 	return sessionJSON{
-		ID: s.ID, ExternalID: s.ExternalID, EntryAgent: s.EntryAgent, App: s.App, Release: s.Release, Build: s.Build, Manifest: rawOrNull(s.Manifest), Revision: s.Revision, Status: string(s.Status),
+		ID: s.ID, ExternalID: s.ExternalID, ExternalSealed: s.ExternalSealed, LabelSealed: s.LabelSealed, EntryAgent: s.EntryAgent, App: s.App, Release: s.Release, Build: s.Build, Manifest: rawOrNull(s.Manifest), Revision: s.Revision, Status: string(s.Status),
 		Grants: s.Grants, Labels: s.Labels, Params: rawOrNull(s.Params),
 		CreatedAt: tsp(s.CreatedAt), ClosedAt: tsq(s.ClosedAt), Caps: orNoCaps(s.Caps), Participants: usecs(s.Participants), Partition: s.Partition, PartitionMode: string(s.PartitionMode),
 		Predecessor: s.Predecessor, Kind: string(s.Kind.OrLive()),
@@ -1084,32 +1091,33 @@ func toSessionJSON(s domain.Session) sessionJSON {
 type agentJSON struct {
 	// ContentScope is the scope the caller states (RootInstance.Content),
 	// read by ensure_root_instance and never stored.
-	ContentScope   string                     `json:"content_scope,omitempty"`
-	ID             string                     `json:"id"`
-	SessionID      string                     `json:"session_id"`
-	ParentID       string                     `json:"parent_id"`
-	DefinitionURN  string                     `json:"definition_urn"`
-	Modules        map[string]json.RawMessage `json:"modules"`
-	Status         string                     `json:"status"`
-	State          *string                    `json:"state"` // the bytes as a JSON string: jsonb would rewrite them (opaqueArg)
-	Epoch          int64                      `json:"epoch"`
-	LeaseHolder    string                     `json:"lease_holder"`
-	LeaseExpiresAt *time.Time                 `json:"lease_expires_at"`
-	LastTurnAt     *time.Time                 `json:"last_turn_at"`
-	TurnCount      int                        `json:"turn_count"`
-	FailedTurns    int                        `json:"failed_turns"`
-	MaxLifetimeAt  *time.Time                 `json:"max_lifetime_at"`
-	CreatedAt      *time.Time                 `json:"created_at"`
-	ClosedAt       *time.Time                 `json:"closed_at"`
-	IdleSecs       int64                      `json:"idle_secs"`
-	Granted        []domain.Address           `json:"granted"`
-	Caps           []domain.Cap               `json:"caps"`
-	Name           string                     `json:"name"`
-	StateRelease   string                     `json:"state_release"`
-	InstanceKey    string                     `json:"instance_key"`
-	Projection     json.RawMessage            `json:"projection"`
-	PrincipalKind  string                     `json:"principal_kind"`
-	PrincipalOf    string                     `json:"principal_participant"`
+	ContentScope      string                     `json:"content_scope,omitempty"`
+	ID                string                     `json:"id"`
+	SessionID         string                     `json:"session_id"`
+	ParentID          string                     `json:"parent_id"`
+	DefinitionURN     string                     `json:"definition_urn"`
+	Modules           map[string]json.RawMessage `json:"modules"`
+	Status            string                     `json:"status"`
+	State             *string                    `json:"state"` // the bytes as a JSON string: jsonb would rewrite them (opaqueArg)
+	Epoch             int64                      `json:"epoch"`
+	LeaseHolder       string                     `json:"lease_holder"`
+	LeaseExpiresAt    *time.Time                 `json:"lease_expires_at"`
+	LastTurnAt        *time.Time                 `json:"last_turn_at"`
+	TurnCount         int                        `json:"turn_count"`
+	FailedTurns       int                        `json:"failed_turns"`
+	MaxLifetimeAt     *time.Time                 `json:"max_lifetime_at"`
+	CreatedAt         *time.Time                 `json:"created_at"`
+	ClosedAt          *time.Time                 `json:"closed_at"`
+	IdleSecs          int64                      `json:"idle_secs"`
+	Granted           []domain.Address           `json:"granted"`
+	Caps              []domain.Cap               `json:"caps"`
+	Name              string                     `json:"name"`
+	StateRelease      string                     `json:"state_release"`
+	InstanceKey       string                     `json:"instance_key"`
+	InstanceKeySealed string                     `json:"instance_key_sealed,omitempty"`
+	Projection        json.RawMessage            `json:"projection"`
+	PrincipalKind     string                     `json:"principal_kind"`
+	PrincipalOf       string                     `json:"principal_participant"`
 }
 
 func toAgentJSON(a domain.Agent) agentJSON {
@@ -1119,7 +1127,7 @@ func toAgentJSON(a domain.Agent) agentJSON {
 		Epoch: a.Epoch, LeaseHolder: a.LeaseHolder, LeaseExpiresAt: tsq(a.LeaseExpiresAt), LastTurnAt: tsq(a.LastTurnAt),
 		TurnCount: a.TurnCount, FailedTurns: a.FailedTurns, MaxLifetimeAt: tsp(a.MaxLifetimeAt),
 		CreatedAt: tsp(a.CreatedAt), ClosedAt: tsq(a.ClosedAt), IdleSecs: int64(a.Idle.D() / time.Second), Granted: orNoAddresses(a.Granted), Caps: orNoCaps(a.Caps),
-		Name: a.Name, StateRelease: a.StateRelease, InstanceKey: a.InstanceKey, Projection: rawOrNull(a.Projection),
+		Name: a.Name, StateRelease: a.StateRelease, InstanceKey: a.InstanceKey, InstanceKeySealed: a.InstanceKeySealed, Projection: rawOrNull(a.Projection),
 		PrincipalKind: string(a.Principal.Kind), PrincipalOf: a.Principal.Participant,
 	}
 }
@@ -1337,11 +1345,11 @@ type scanner interface {
 func scanSession(r scanner) (domain.Session, error) {
 	var s domain.Session
 	var status string
-	var grants, labels, params, forked, participants, meter, caps, manifest, archive, outcome []byte
+	var grants, labels, labelSealed, params, forked, participants, meter, caps, manifest, archive, outcome []byte
 	var closed *time.Time
 	var mode, kind string
 	var offsetMS int64
-	if err := r.Scan(&s.ID, &s.App, &s.Release, &status, &grants, &labels, &params, &s.CreatedAt, &closed, &meter, &s.ExternalID, &s.EntryAgent, &caps, &forked, &participants, &s.Revision, &s.Partition, &mode, &s.Build, &manifest, &archive, &s.Successor, &s.Predecessor, &kind, &s.Placement, &offsetMS, &outcome, &s.OriginApp, &s.OriginPartition); err != nil {
+	if err := r.Scan(&s.ID, &s.App, &s.Release, &status, &grants, &labels, &params, &s.CreatedAt, &closed, &meter, &s.ExternalID, &s.EntryAgent, &caps, &forked, &participants, &s.Revision, &s.Partition, &mode, &s.Build, &manifest, &archive, &s.Successor, &s.Predecessor, &kind, &s.Placement, &offsetMS, &outcome, &s.OriginApp, &s.OriginPartition, &s.ExternalSealed, &labelSealed); err != nil {
 		return domain.Session{}, err
 	}
 	if len(outcome) > 0 && string(outcome) != "null" {
@@ -1395,6 +1403,11 @@ func scanSession(r scanner) (domain.Session, error) {
 			return domain.Session{}, fmt.Errorf("decode labels: %w", err)
 		}
 	}
+	if len(labelSealed) > 0 && string(labelSealed) != "{}" {
+		if err := json.Unmarshal(labelSealed, &s.LabelSealed); err != nil {
+			return domain.Session{}, fmt.Errorf("decode label_sealed: %w", err)
+		}
+	}
 	s.Params = rawOf(params)
 	s.Manifest = rawOf(manifest)
 	s.CreatedAt = s.CreatedAt.UTC()
@@ -1421,7 +1434,7 @@ func scanAgentInto(r scanner, a *domain.Agent, lead ...any) error {
 		&a.ID, &a.SessionID, &parent, &a.Path, &a.DefinitionURN, &modules, &status, &state, &a.Epoch,
 		&holder, &leaseExp, &lastTurn, &a.TurnCount, &a.FailedTurns, &a.MaxLifetimeAt, &a.CreatedAt, &closed, &meter, &idleSecs, &granted, &caps, &subtree,
 		&a.Name, &a.StateRelease, &a.InstanceKey, &a.LedgerHead, &projection, &a.ClosedPos, &a.FinalEpoch, &principalKind, &a.Principal.Participant,
-		&a.SpawnedSessionStep, &a.LastSessionStep, &initialProjection, &scope)
+		&a.SpawnedSessionStep, &a.LastSessionStep, &initialProjection, &a.InstanceKeySealed, &scope)
 	if err := r.Scan(dest...); err != nil {
 		return err
 	}

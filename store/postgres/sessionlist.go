@@ -104,7 +104,11 @@ func sessionWhere(q *pq, f domain.SessionFilter, tally bool) []string {
 		out = append(out, `s.status = `+q.arg(string(f.Status)))
 	}
 	if f.ExternalID != "" {
-		out = append(out, `s.external_id = `+q.arg(f.ExternalID))
+		if f.ExternalIDAlt != "" {
+			out = append(out, `s.external_id IN (`+q.arg(f.ExternalID)+`, `+q.arg(f.ExternalIDAlt)+`)`)
+		} else {
+			out = append(out, `s.external_id = `+q.arg(f.ExternalID))
+		}
 	}
 	if f.Partition != "" {
 		out = append(out, `s.partition = `+q.arg(f.Partition))
@@ -120,9 +124,24 @@ func sessionWhere(q *pq, f domain.SessionFilter, tally bool) []string {
 			out = append(out, `s.origin_partition = `+q.arg(f.OriginPartition))
 		}
 	}
-	if len(f.Labels) > 0 {
+	if len(f.Labels) > 0 && len(f.LabelAlts) == 0 {
 		// labels @> uses the GIN index on session.labels
 		out = append(out, `s.labels @> `+q.arg(mustJSON(f.Labels))+`::jsonb`)
+	} else if len(f.Labels) > 0 {
+		// a value stored clear or as its digest form (domain.PIIGuard): one @> for each
+		// pair, either of its two spellings, each on the GIN index
+		keys := make([]string, 0, len(f.Labels))
+		for k := range f.Labels {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			one := `s.labels @> ` + q.arg(mustJSON(map[string]string{k: f.Labels[k]})) + `::jsonb`
+			if alt := f.LabelAlts[k]; alt != "" {
+				one = `(` + one + ` OR s.labels @> ` + q.arg(mustJSON(map[string]string{k: alt})) + `::jsonb)`
+			}
+			out = append(out, one)
+		}
 	}
 	if f.Participant != "" {
 		// participants @> uses the GIN index on session.participants (a

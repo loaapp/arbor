@@ -85,6 +85,12 @@ type Agent struct {
 	// the participant id, role or label value it was opened for; its Name
 	// is "<definition>[<key>]". "" for every other agent.
 	InstanceKey string `content:"detect"`
+	// InstanceKeySealed is the sealed InstanceKey of a flagged one (class
+	// kernel.pii.instance_key), whose InstanceKey and Name then carry the
+	// digest form (PIIForm); "" for a clear one, and always "" on a read
+	// through the content codec, which gives the plaintext key back (the
+	// Name keeps the digest form).
+	InstanceKeySealed string `content:"seal" json:"-"`
 	// Principal is who the actor acts for (ActorPrincipal,
 	// docs/2026-11-10-design-connections.md §1): the app or one participant, set when
 	// the row is made (RootPrincipal, SpawnPrincipal) and never changed.

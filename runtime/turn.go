@@ -891,6 +891,10 @@ func (n *Node) runTurn(ctx context.Context, r *resident, c domain.Claim, via tur
 		t.watchdog(turnCtx, r, cancel, start, tick)
 	}()
 	for k, v := range ses.Labels {
+		// a label the PII detector flagged is stamped as its digest form, never the value
+		if d, ok := ses.LabelDigests[k]; ok {
+			v = d
+		}
 		span.SetAttributes(telemetry.LabelKey(k).String(v))
 	}
 	wake, err := domain.WakeOf(a)
