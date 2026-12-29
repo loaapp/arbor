@@ -6,6 +6,7 @@ The index of this directory. A **reference** says how the thing is now and keeps
 
 ## Records, newest first
 
+- [`2026-12-29-design-migrations.md`](2026-12-29-design-migrations.md): The production migration path: a version per store, versioned up-only migrations, `arbor admin migrate` as the entry point, expand/contract across a rolling upgrade, data steps over sealed content, archives, the cut from the no-backwards-compatibility rule, waves M1 to M8. Design, accepted 2026-12-29.
 - [`2026-12-26-design-content-encryption.md`](2026-12-26-design-content-encryption.md): Content encryption: the sealed form, the key per partition, the field list, the pluggable cipher and key source, ten build waves. Design, proposed, for the owner's review.
 - [`2026-12-26-design-embeddings.md`](2026-12-26-design-embeddings.md): Search with embeddings: the gateway embeds chunks, vectors kept per module as encrypted blobs and searched exactly, hybrid ranking with BM25 as the fallback, build waves E1 to E9. Design, proposed, not built.
 - [`2026-11-23-plan-store-branch-2.md`](2026-11-23-plan-store-branch-2.md): The second store branch: the rows that wait for it, an order with one schema change a store, four questions for the owner, what it inherits from `store-fixes`' checklist. Plan, proposed.
