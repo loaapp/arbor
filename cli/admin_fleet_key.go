@@ -55,7 +55,7 @@ type fleetKeyFlags struct {
 }
 
 func (f *fleetKeyFlags) add(c *cobra.Command, jsonUsage string) {
-	c.Flags().StringVar(&f.masterKeyRef, "master-key-ref", envOr("ARBOR_MASTER_KEY_REF", ""), "the fleet's root key, as its nodes' --master-key-ref: a reference (secret:<ref>, ${NAME}) to 32 bytes of base64 (env ARBOR_MASTER_KEY_REF; empty: secret:env/root); a store whose secrets are in clear is refused")
+	credentialString(c.Flags(), &f.masterKeyRef, "master-key-ref", "ARBOR_MASTER_KEY_REF", "", "the fleet's root key, as its nodes' --master-key-ref: a reference (secret:<ref>, ${NAME}) to 32 bytes of base64 (env ARBOR_MASTER_KEY_REF; empty: secret:env/root); a store whose secrets are in clear is refused")
 	addJSONFlag(c, &f.json, jsonUsage)
 }
 
