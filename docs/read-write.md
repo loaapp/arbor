@@ -2649,8 +2649,11 @@ took a millisecond takes hundreds of them or minutes. A node cannot maintain its
 does. A node on Postgres reads, in one statement (`(*postgres.CoordinationStore).Maintenance`): the server's
 `autovacuum` and `track_counts`; of the ordinary tables of the schema its connections resolve (`current_schema()`,
 where the migrations made them: the kernel's, the planes', the modules'), those with `autovacuum_enabled` false by
-storage parameter, and those of more than one block on disk (`pg_relation_size`) and neither `last_analyze` nor
-`last_autoanalyze` (`pg_stat_user_tables`). The boot never reads it: a node starts with the state unknown and nothing
+storage parameter, and those of more than one block on disk (`pg_relation_size`), neither `last_analyze` nor
+`last_autoanalyze` (`pg_stat_user_tables`) and `n_mod_since_analyze` past the table's own analyze threshold (its
+`autovacuum_analyze_threshold` plus `autovacuum_analyze_scale_factor` times its rows, from its storage parameters
+where set, else the server's settings: a table of a few wide rows is past a page long before autovacuum is due to
+analyze it, and is not warned about; issue 62). The boot never reads it: a node starts with the state unknown and nothing
 raised, and a node service reads it once the node runs and again whenever its answer is five minutes old by the
 node's clock, on the node's timers, one read at a time with a ten-second bound, so a warning appears when that first
 read returns; a read that fails keeps the last answer, and the reflection and `/healthz` read what the root kept, never the store.
