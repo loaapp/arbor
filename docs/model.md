@@ -4882,7 +4882,11 @@ host, port unless default, and path; no query, no fragment) built from the node'
 `--public-url` and never from the `Host` header or a forwarding header, empty on a node
 with no public URL so that an authenticator binding a proof to the URL refuses
 (`domain.SameHTU` compares), and `Local`: whether the request may be trusted as the
-machine's own, see below) and refuses a
+machine's own, see below; and, for a proof that binds the body, `BodySHA256(ctx)`, the digest of
+the raw body, read only when an authenticator asks: once per request for the whole chain, bounded
+by the route's own limit else 1 MiB (`limit.request_body` past it, 413, never truncated and hashed),
+refused `req.invalid.body_digest` on the routes that stream a body (a session import, an
+artifact upload), the handler reading all of it as before; `httpapi/body_digest.go`) and refuses a
 header that is not `<scheme> <token>` before any authenticator runs. A chain runs per node
 (`--auth`, first handled wins; `custom` names the authenticators added in code alone, and a list naming none is `req.invalid`, never the default): `users` (managed identities, always first), `jwt` (the
 node's self-signed HS256 tokens, `--secret`), `local` (the data dir's `arbor.token` and

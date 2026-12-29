@@ -29,7 +29,7 @@ type ssoAuth struct {
 }
 
 func (a ssoAuth) Authenticate(_ context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
-	*a.seen = append(*a.seen, c)
+	*a.seen = append(*a.seen, c.WithBodySHA256(nil)) // the edge's body source is a function; the test compares the rest
 	var tok string
 	var from domain.CredentialOrigin
 	var ok bool

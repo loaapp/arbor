@@ -147,3 +147,11 @@ func TestARequestBoundProofHoldsOnlyForItsRequest(t *testing.T) {
 	var b authtest.BoundProof
 	authtest.RunRequestBinding(t, b, b.ProofFor)
 }
+
+// An authenticator whose proof binds the request's body (a claim holding
+// its SHA-256) checks it through Credential.BodySHA256: it accepts its own
+// body, none, and refuses any other, over the suite's reference.
+func TestABodyBoundProofHoldsOnlyForItsBody(t *testing.T) {
+	var b authtest.BodyBoundProof
+	authtest.RunBodyBinding(t, b, b.ProofFor)
+}

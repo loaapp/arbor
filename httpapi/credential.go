@@ -151,6 +151,7 @@ func (s *Server) authenticate(r *http.Request) (domain.Identity, bool, error) {
 	if c, err = s.dropCrossOriginCookies(r, c); err != nil {
 		return domain.Identity{}, true, err
 	}
+	c = c.WithBodySHA256(newBodyDigest(r).read) // reads nothing until an authenticator asks (body_digest.go)
 	id, _, handled, err := s.deps.Authentication.Authenticate(r.Context(), c, strings.TrimSpace(r.Header.Get(HeaderOnBehalfOf)))
 	return id, handled, err
 }
