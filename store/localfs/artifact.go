@@ -331,3 +331,18 @@ func (s *ArtifactStore) writeAtomic(path string, data []byte) error {
 	}
 	return nil
 }
+
+// Rewrite is domain.ArtifactRewriter: the file is replaced by a rename, so a
+// reader sees the old bytes or the new.
+func (s *ArtifactStore) Rewrite(_ context.Context, sessionID, ref string, data []byte) error {
+	if err := errors.Join(safe(sessionID), safe(ref)); err != nil {
+		return domain.NotFound("artifact", sessionID+"/"+ref)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.readMeta(sessionID, ref); err != nil {
+		return err
+	}
+	dataPath, _ := s.paths(sessionID, ref)
+	return s.writeAtomic(dataPath, data)
+}

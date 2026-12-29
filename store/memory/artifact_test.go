@@ -18,6 +18,13 @@ func TestArtifactStore_Contract(t *testing.T) {
 	})
 }
 
+// Rewrite: the recrypt's way to seal a blob again without moving its name.
+func TestArtifactStore_Rewrite(t *testing.T) {
+	artifacttest.RunRewriter(t, func(t *testing.T) domain.ArtifactStore {
+		return memory.NewArtifactStore()
+	})
+}
+
 // The failure modes, over the store's Unavailable switch.
 func TestArtifactStore_Faults(t *testing.T) {
 	artifacttest.RunFaults(t, func(t *testing.T) (domain.ArtifactStore, func(bool)) {

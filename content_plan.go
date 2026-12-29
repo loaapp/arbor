@@ -48,6 +48,13 @@ type contentPlan struct {
 	// built from plaintext (0: until a version moves, a node that stores in
 	// clear).
 	searchIndexTTL time.Duration
+	// source is the key source the cipher seals with (nil when an embedder
+	// gave a whole cipher): what a recrypt rotates, replaces and retires
+	// through; forget drops the cipher's cached keys; keyTTL is how long
+	// another node may keep one.
+	source domain.KeySource
+	forget domain.KeyForgetter
+	keyTTL time.Duration
 }
 
 // keySourceOf is the key source a secret plane's cipher is made over, nil
@@ -144,11 +151,12 @@ func planContent(ctx context.Context, cfg Config, deps Deps, secretCipher domain
 	} else {
 		c := contentcipher.New(source, clock)
 		sealing = c
+		p.source, p.forget = source, c
 		c.KeyTTL = cfg.ContentKeyTTL
 		c.StaleOK = cfg.ContentKeyStaleOK
 		c.SegmentSize = cfg.ContentSegmentKiB << 10
 	}
-	p.sealed, p.cipher = true, sealing
+	p.sealed, p.cipher, p.keyTTL = true, sealing, cfg.ContentKeyTTL
 	// an erase destroys the scope in what seals content as well as in the
 	// secret plane's cipher, whether or not they are one source
 	p.erasers = []domain.Destroyer{sealing}

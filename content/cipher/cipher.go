@@ -668,3 +668,10 @@ func (r *reader) ReadAt(p []byte, off int64) (int, error) {
 	}
 	return read, nil
 }
+
+var _ domain.KeyForgetter = (*Cipher)(nil)
+
+// Forget drops the keys this cipher holds for scope (and below), so the next
+// call asks the source: a recrypt that has just rotated or replaced a key
+// uses the new one at once on this node.
+func (c *Cipher) Forget(scope domain.ScopeKey) { c.drop(scope) }

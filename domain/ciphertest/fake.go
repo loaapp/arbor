@@ -303,3 +303,26 @@ func HMACHex(key, data []byte) string {
 	m.Write(data)
 	return hex.EncodeToString(m.Sum(nil))
 }
+
+var _ domain.KeyRetirer = (*Fake)(nil)
+
+// RetireVersion implements domain.KeyRetirer: one version's key is gone,
+// the others stay.
+func (f *Fake) RetireVersion(ctx context.Context, scope domain.ScopeKey, version int) error {
+	if err := f.enter(ctx, "RetireVersion", scope); err != nil {
+		return err
+	}
+	defer f.mu.Unlock()
+	delete(f.keys[scope], version)
+	return nil
+}
+
+// RetireDigest implements domain.KeyRetirer.
+func (f *Fake) RetireDigest(ctx context.Context, scope domain.ScopeKey, generation int) error {
+	if err := f.enter(ctx, "RetireDigest", scope); err != nil {
+		return err
+	}
+	defer f.mu.Unlock()
+	delete(f.dkeys[scope], generation)
+	return nil
+}

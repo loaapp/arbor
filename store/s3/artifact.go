@@ -467,3 +467,17 @@ func (s *ArtifactStore) writeMeta(ctx context.Context, a domain.Artifact) error 
 	}
 	return s.put(ctx, metaKey, "application/json", b)
 }
+
+// Rewrite is domain.ArtifactRewriter: one PutObject, which S3 makes visible
+// whole.
+func (s *ArtifactStore) Rewrite(ctx context.Context, sessionID, ref string, data []byte) error {
+	if err := errors.Join(safe(sessionID), safe(ref)); err != nil {
+		return domain.NotFound("artifact", sessionID+"/"+ref)
+	}
+	a, err := s.readMeta(ctx, sessionID, ref)
+	if err != nil {
+		return err
+	}
+	dataKey, _ := s.keys(sessionID, ref)
+	return s.put(ctx, dataKey, a.Mime, data)
+}

@@ -247,3 +247,18 @@ func (s *ArtifactStore) DeleteSession(_ context.Context, sessionID string) (int,
 	delete(s.items, sessionID)
 	return n, nil
 }
+
+// Rewrite is domain.ArtifactRewriter.
+func (s *ArtifactStore) Rewrite(_ context.Context, sessionID, ref string, data []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fault("Rewrite"); err != nil {
+		return err
+	}
+	a, err := s.find(sessionID, ref)
+	if err != nil {
+		return err
+	}
+	a.data = append([]byte(nil), data...)
+	return nil
+}

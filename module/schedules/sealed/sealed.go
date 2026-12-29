@@ -21,7 +21,7 @@ import (
 )
 
 // ClassError is the class an error text is sealed under.
-const ClassError = "schedules.error"
+const ClassError = schedules.ClassError
 
 // Store is a schedules.Store whose error texts pass through a codec.
 // Embedding forwards every method that carries none.

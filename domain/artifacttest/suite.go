@@ -481,3 +481,45 @@ func ExtraPutNamed(t *testing.T, s domain.ArtifactStore) {
 	require.NoError(t, err)
 	assert.EqualValues(t, len(data), r.Total, "the range's total is the store's own")
 }
+
+// RunRewriter executes the contract of domain.ArtifactRewriter against the
+// stores f builds, which must implement it (a store that does not fails the
+// run: a recrypt cannot re-seal a blob in a store that cannot replace one).
+func RunRewriter(t *testing.T, f Factory) {
+	t.Helper()
+	t.Run("RewriteKeepsTheRecord", func(t *testing.T) {
+		s, ok := f(t).(domain.ArtifactRewriter)
+		require.True(t, ok, "the store implements domain.ArtifactRewriter")
+		store := s.(domain.ArtifactStore)
+		a, err := store.Put(ctx, "s1", "text/plain", []byte("first bytes"), "agent-1", t0)
+		require.NoError(t, err)
+		require.NoError(t, store.SetDescription(ctx, "s1", a.Ref, "a description"))
+		require.NoError(t, s.Rewrite(ctx, "s1", a.Ref, []byte("second, longer bytes")))
+
+		_, data, err := store.Get(ctx, "s1", a.Ref)
+		require.NoError(t, err)
+		assert.Equal(t, "second, longer bytes", string(data), "a read sees the new bytes")
+		got, err := store.Stat(ctx, "s1", a.Ref)
+		require.NoError(t, err)
+		assert.Equal(t, a.Ref, got.Ref, "the ref is kept")
+		assert.Equal(t, "text/plain", got.Mime)
+		assert.Equal(t, "agent-1", got.CreatedBy)
+		assert.Equal(t, "a description", got.Description)
+		assert.Equal(t, a.Bytes, got.Bytes, "the record's Bytes is the plaintext's, kept")
+		recs, err := store.List(ctx, "s1")
+		require.NoError(t, err)
+		assert.Len(t, recs, 1)
+	})
+	t.Run("RewriteOfWhatIsNotThere", func(t *testing.T) {
+		s, ok := f(t).(domain.ArtifactRewriter)
+		require.True(t, ok)
+		store := s.(domain.ArtifactStore)
+		a, err := store.Put(ctx, "s1", "text/plain", []byte("x"), "agent-1", t0)
+		require.NoError(t, err)
+		assert.True(t, domain.HasCode(s.Rewrite(ctx, "s1", "art_missing", []byte("y")), "not_found"))
+		assert.True(t, domain.HasCode(s.Rewrite(ctx, "s2", a.Ref, []byte("y")), "not_found"), "another home's blob is not this home's")
+		_, data, err := store.Get(ctx, "s1", a.Ref)
+		require.NoError(t, err)
+		assert.Equal(t, "x", string(data), "a refused rewrite changes nothing")
+	})
+}

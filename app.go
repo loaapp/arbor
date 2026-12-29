@@ -143,9 +143,14 @@ type App struct {
 	// node's environment or what WithSecretResolver wired
 	// (docs/configuration-model.md §7).
 	SecretPlane *secrets.Plane
-	Secrets     *secrets.Chain
-	Node        *runtime.Node
-	Handler     http.Handler
+	// Recrypt is the recrypt command (docs/2026-12-26-design-content-
+	// encryption.md wave C10): re-seals a scope's content under its current
+	// key and, on a replaced digest key, re-hashes it. On a node that
+	// cannot make one it answers unavailable.recrypt_store.
+	Recrypt domain.Recrypter
+	Secrets *secrets.Chain
+	Node    *runtime.Node
+	Handler http.Handler
 	// Follows is the registry of the follows the edge has open
 	// (docs/read-write.md §8): the reflection counts it, the per-stream
 	// read lists it.
@@ -771,7 +776,8 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		// store (the row's scope fields are clear), before it is wrapped
 		deps.moduleSealer = &domain.ModuleSealer{Cipher: sealing, Sessions: stores.Coord}
 	}
-	rawCoord := stores.Coord // the kernel's rows as stored, for the consistency check's listing
+	var sealedBlobs *contentartifact.Store // the sealing codec over the blobs, what a recrypt walks
+	rawCoord := stores.Coord               // the kernel's rows as stored, for the consistency check's listing
 	if contentSealed {
 		// from here every module and use case reads the kernel through the codec
 		stores.Coord = contentkernel.Seal(stores.Coord, sealing)
@@ -779,7 +785,8 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		// session's home by the session's row, which the sealed kernel
 		// store reads)
 		if stores.Artifacts != nil {
-			stores.Artifacts = contentartifact.Seal(stores.Artifacts, sealing, contentartifact.HomeScopes(stores.Coord))
+			sealedBlobs = contentartifact.Seal(stores.Artifacts, sealing, contentartifact.HomeScopes(stores.Coord))
+			stores.Artifacts = sealedBlobs
 		}
 		// what a session's keys hold in the ephemeral store (the streams'
 		// payload and text, ctx.kv, the context cache), sealed under the
@@ -995,6 +1002,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	a.ErasePartition = usecase.ErasePartition{Coord: stores.Coord, Clock: clock, Purge: a.PurgeSession, Modules: partitionModules{r: registry}, Quiesce: partitionModules{r: registry}, Secrets: scopeEraser{plane: secretPlane, destroyers: content.erasers}}
 	// a person's data erased: their scope of the secret plane and its key
 	a.EraseParticipant = usecase.EraseParticipant{Secrets: scopeEraser{plane: secretPlane, destroyers: content.erasers}, Modules: participantModules{r: registry}}
+	a.Recrypt = buildRecrypt(cfg, content, rawCoord, sealedBlobs, secretPlane, registry, clock)
 	a.CheckConsistency = &usecase.ConsistencyCheck{Coord: stores.Coord, Rows: rawCoord, Blobs: stores.Artifacts, Archives: usecase.Archives{Artifacts: stores.Artifacts, Codec: archive.Codec{}},
 		Ephemeral: stores.Ephemeral, Modules: checkModules{r: registry}, Clock: clock}
 	a.GetPartition = usecase.GetPartition{Coord: stores.Coord, Catalog: stores.Catalog}
@@ -1401,7 +1409,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		PutLabel: a.PutLabel, DeleteLabel: a.DeleteLabel, ListLabels: a.ListLabels,
 		ReadIngresses:   a.ReadIngresses,
 		GetBundleSource: a.GetBundleSource, GetBundleManifest: a.GetBundleManifest,
-		ForkSession: a.ForkSession, ImportSession: a.ImportSession, FeedReplay: a.FeedReplay, AdvanceSessionClock: a.AdvanceSessionClock, CompareSessions: a.CompareSessions, ListPartitions: a.ListPartitions, ErasePartition: a.ErasePartition, EraseParticipant: a.EraseParticipant, ConsistencyCheck: a.CheckConsistency, HostBootstrap: a.HostBootstrap, PostToPartition: a.PostToPartition, GetPartition: a.GetPartition, ReadSchedules: a.ReadSchedules, PauseSchedule: a.PauseSchedule,
+		ForkSession: a.ForkSession, ImportSession: a.ImportSession, FeedReplay: a.FeedReplay, AdvanceSessionClock: a.AdvanceSessionClock, CompareSessions: a.CompareSessions, ListPartitions: a.ListPartitions, ErasePartition: a.ErasePartition, EraseParticipant: a.EraseParticipant, ConsistencyCheck: a.CheckConsistency, Recrypt: a.Recrypt, HostBootstrap: a.HostBootstrap, PostToPartition: a.PostToPartition, GetPartition: a.GetPartition, ReadSchedules: a.ReadSchedules, PauseSchedule: a.PauseSchedule,
 		ListPrompts: a.ListPrompts, GetPrompt: a.GetPrompt, PutPrompt: a.PutPrompt, TagPrompt: a.TagPrompt, PromptUsage: a.PromptUsage,
 		PutPriceSheet: a.PutPriceSheet, GetPriceSheet: a.GetPriceSheet,
 		Providers: &httpapi.Providers{List: a.ListProviders, Get: a.GetProvider, Models: a.ListProviderModels,

@@ -13,6 +13,14 @@ import (
 	"github.com/loaapp/arbor/store/memory"
 )
 
+func TestArtifactStore_Rewrite(t *testing.T) {
+	artifacttest.RunRewriter(t, func(t *testing.T) domain.ArtifactStore {
+		s, err := localfs.NewArtifactStore(t.TempDir(), memory.NewIDGen("tmp"))
+		require.NoError(t, err)
+		return s
+	})
+}
+
 func TestArtifactStore_Contract(t *testing.T) {
 	artifacttest.Run(t, func(t *testing.T) domain.ArtifactStore {
 		s, err := localfs.NewArtifactStore(t.TempDir(), memory.NewIDGen("tmp"))

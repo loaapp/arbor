@@ -2800,6 +2800,19 @@ already reports a failed delete. The answer says so in `skipped`. The findings c
 (`stress.ConsistencyInvariant`, `Budget.Consistency`), off in the nightly until it is switched on, and `arbortest.SweepConsistency` runs the sweep over a
 test node.
 
+#### Recrypt
+
+`arbor admin recrypt run|replace-digest-key|status|retire --app <app> [--partition <key>]` (`docs/2026-12-26-design-content-encryption.md`, wave
+C10) makes what a scope holds at rest conform to its current keys: `POST /v1/admin/recrypt` (`admin:write`) works the scope's job
+one bounded batch at a time (settle, convert, verify until a pass changes nothing, and, when the digest key was replaced, sweep),
+`GET /v1/admin/recrypt` (`admin:read`) says what the scope holds under each data key version and digest generation, and
+`POST /v1/admin/recrypt/retire` destroys one that nothing names (`conflict.recrypt_in_use` while anything does). The job is one
+node record in the secret plane (`recrypt-job.*`: plan, phase, cursor, counters and the holder's lease), so a second call is
+refused (`conflict.recrypt_running`) while a lease is held and a lapsed lease is resumed at its cursor by the next call. The
+kernel's tables and each module's are described as `domain.SealedTable`s and walked by one engine (`content/recrypt/sqlplane`);
+the blob store by `content/artifact`'s plane; a replaced digest key (the only way one is made) moves each blob to its new name
+and every ref that names one follows. A recrypt of one partition leaves every other scope as it was.
+
 ### 2.14 Stress tests
 
 The contract suite scripts one interleaving per scenario; the stress test
