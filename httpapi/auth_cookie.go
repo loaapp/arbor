@@ -128,14 +128,10 @@ func effectfulGets() map[string]bool {
 	return map[string]bool{"GET /v1/admin/check": true}
 }
 
-// sameOrigin is http.CrossOriginProtection's judgement of r with the method
-// of a write: the protection lets every safe method through, and the cookie
-// must not count on a GET from another site either.
-func (s *Server) sameOrigin(r *http.Request) bool {
-	probe := *r
-	probe.Method = http.MethodPost
-	return s.crossOrigin.Check(&probe) == nil
-}
+// sameOrigin is the shared cross-site judgement (crossSite) turned round: the
+// cookies' own origin, as http.CrossOriginProtection judges a write, so a safe
+// method is judged too.
+func (s *Server) sameOrigin(r *http.Request) bool { return !crossSite(s.crossOrigin, r) }
 
 // newCrossOriginProtection trusts the node's own public origin, so a console
 // behind a proxy (the Host header the proxy sends is not the public one) is
@@ -177,7 +173,7 @@ func cookieToken(r *http.Request, name string) (string, error) {
 // carries a value, in the order declared. Which one counts is the
 // authenticator's to say (authenticate asks the edge's rules of its answer).
 func (s *Server) credential(r *http.Request) (domain.Credential, error) {
-	c, err := credentialOf(r, s.deps.PublicURL)
+	c, err := credentialOf(r, s.deps.PublicURL, s.crossOrigin)
 	if err != nil {
 		return c, err
 	}
