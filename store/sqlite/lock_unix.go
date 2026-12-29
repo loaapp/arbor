@@ -59,3 +59,25 @@ func Running(path string) (pid int, running bool) {
 	pid, _ = strconv.Atoi(strings.TrimSpace(string(raw)))
 	return pid, true
 }
+
+// tryLock takes the same lock as lockFile for a migration (the node's lock
+// beside the database), reporting held when a node or another migrator has
+// it: a migration is refused then, never waited for. holder is the pid in
+// the file, 0 when unknown.
+func tryLock(path string) (f *os.File, held bool, holder int, err error) {
+	f, err = os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, false, 0, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			pid, _ := Running(path)
+			return nil, true, pid, nil
+		}
+		return nil, false, 0, err
+	}
+	_ = f.Truncate(0)
+	_, _ = f.WriteAt([]byte(strconv.Itoa(os.Getpid())+"\n"), 0)
+	return f, false, 0, nil
+}

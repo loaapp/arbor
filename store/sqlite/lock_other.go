@@ -12,3 +12,6 @@ func unlockFile(*os.File) {}
 
 // Running always reports false where the platform has no advisory locks.
 func Running(string) (int, bool) { return 0, false }
+
+// Without flock a migration takes no lock: the operator stops the node.
+func tryLock(string) (*os.File, bool, int, error) { return nil, false, 0, nil }
