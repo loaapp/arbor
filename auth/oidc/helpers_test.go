@@ -134,7 +134,8 @@ func bearer(tok string) domain.Credential {
 }
 
 func (e *env) auth(tok string) (domain.Identity, bool, error) {
-	return e.p.Authenticate(context.Background(), bearer(tok))
+	id, _, ok, err := e.p.Authenticate(context.Background(), bearer(tok))
+	return id, ok, err
 }
 
 // accepts asserts tok verifies and returns its identity.

@@ -83,34 +83,34 @@ func (s *Static) Revoke(token string) {
 }
 
 // Authenticate implements domain.Authenticator.
-func (s *Static) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, bool, error) {
+func (s *Static) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
 	if err := done(ctx); err != nil {
-		return domain.Identity{}, true, err
+		return domain.Identity{}, domain.CredentialOrigin{}, true, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.down {
-		return domain.Identity{}, true, unavailableAuthenticator("static authenticator unavailable")
+		return domain.Identity{}, domain.CredentialOrigin{}, true, unavailableAuthenticator("static authenticator unavailable")
 	}
 	if err := s.failNext; err != nil {
 		s.failNext = nil
-		return domain.Identity{}, true, err
+		return domain.Identity{}, domain.CredentialOrigin{}, true, err
 	}
-	tok, ok := bearer(c)
+	tok, from, ok := bearer(c)
 	if !ok {
-		return domain.Identity{}, false, nil
+		return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 	}
 	id, ok := s.table[tok]
 	switch {
 	case !ok:
-		return domain.Identity{}, false, nil
+		return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 	case s.revoked[tok]:
-		return domain.Identity{}, true, domain.Unauthenticated("token revoked")
+		return domain.Identity{}, domain.CredentialOrigin{}, true, domain.Unauthenticated("token revoked")
 	case s.expired[tok]:
-		return domain.Identity{}, true, domain.Unauthenticated("token expired")
+		return domain.Identity{}, domain.CredentialOrigin{}, true, domain.Unauthenticated("token expired")
 	}
 	id.Scopes, id.Attributes, id.Apps = slices.Clone(id.Scopes), cloneAttributes(id.Attributes), slices.Clone(id.Apps)
-	return id, true, nil
+	return id, from, true, nil
 }
 
 func unavailableAuthenticator(reason string) error {

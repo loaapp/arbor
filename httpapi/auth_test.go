@@ -17,15 +17,15 @@ import (
 // standing in for a deployment's authenticator.
 type fakeAuth struct{}
 
-func (fakeAuth) Authenticate(_ context.Context, c domain.Credential) (domain.Identity, bool, error) {
+func (fakeAuth) Authenticate(_ context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
 	if c.Scheme != "who" {
-		return domain.Identity{}, false, nil
+		return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 	}
 	switch who := c.Token; who {
 	case "broken":
-		return domain.Identity{}, true, domain.Unauthenticated("bad badge")
+		return domain.Identity{}, domain.CredentialOrigin{}, true, domain.Unauthenticated("bad badge")
 	default:
-		return domain.Identity{Subject: who, Audience: domain.AudienceEmployee}, true, nil
+		return domain.Identity{Subject: who, Audience: domain.AudienceEmployee}, domain.CredentialOrigin{}, true, nil
 	}
 }
 

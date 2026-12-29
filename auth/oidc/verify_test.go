@@ -70,7 +70,7 @@ func TestAWrongIssuerStepsAsideAndTheChainReachesTheNext(t *testing.T) {
 	tok := e.mint(map[string]any{"iss": "https://id.example.test/t/another"})
 	e.stepsAside(tok)
 	next := auth.NewStatic(map[string]domain.Identity{tok: {Subject: "ana", Audience: "player"}})
-	id, ok, err := auth.Chain{Links: []domain.Authenticator{e.p, next}}.Authenticate(context.Background(), bearer(tok))
+	id, _, ok, err := auth.Chain{Links: []domain.Authenticator{e.p, next}}.Authenticate(context.Background(), bearer(tok))
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, "ana", id.Subject, "the next authenticator judged it")
@@ -361,7 +361,7 @@ func TestCnfIsCarriedInExt(t *testing.T) {
 func TestThroughTheChainUnmarkedTheIdentityIsAccepted(t *testing.T) {
 	e := newEnv(t)
 	tok := e.mint(nil)
-	id, ok, err := auth.Chain{Links: []domain.Authenticator{e.p}}.Authenticate(context.Background(), bearer(tok))
+	id, _, ok, err := auth.Chain{Links: []domain.Authenticator{e.p}}.Authenticate(context.Background(), bearer(tok))
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, userSub, id.Subject)

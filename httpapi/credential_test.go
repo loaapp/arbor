@@ -18,9 +18,9 @@ import (
 // recording records the credentials that reach it and steps aside.
 type recording struct{ seen *[]domain.Credential }
 
-func (r recording) Authenticate(_ context.Context, c domain.Credential) (domain.Identity, bool, error) {
+func (r recording) Authenticate(_ context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
 	*r.seen = append(*r.seen, c)
-	return domain.Identity{}, false, nil
+	return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 }
 
 func chainOf(links ...domain.Authenticator) httpapi.Authentication {

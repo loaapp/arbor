@@ -32,18 +32,20 @@ func (BoundProof) ProofFor(method, url string) domain.Credential {
 }
 
 // Authenticate implements domain.Authenticator.
-func (BoundProof) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, bool, error) {
+func (BoundProof) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
+	none := domain.CredentialOrigin{}
 	if err := ctx.Err(); err != nil {
-		return domain.Identity{}, true, domain.Unavailable("context done", err)
+		return domain.Identity{}, none, true, domain.Unavailable("context done", err)
 	}
-	if c.Scheme != "dpop" {
-		return domain.Identity{}, false, nil
+	_, from, ok := c.Pick(func(scheme string) bool { return scheme == "dpop" })
+	if !ok {
+		return domain.Identity{}, none, false, nil
 	}
 	htm, htu, ok := strings.Cut(c.Proof, " ")
 	if !ok || htm == "" || htm != c.Method || !domain.SameHTU(htu, c.URL) {
-		return domain.Identity{}, true, domain.Unauthenticated("proof not made for this request")
+		return domain.Identity{}, none, true, domain.Unauthenticated("proof not made for this request")
 	}
-	return domain.Identity{Subject: BoundProofSubject, Audience: domain.AudienceCustomer}, true, nil
+	return domain.Identity{Subject: BoundProofSubject, Audience: domain.AudienceCustomer}, from, true, nil
 }
 
 // RunRequestBinding is the contract of an authenticator that checks a
@@ -63,10 +65,10 @@ func RunRequestBinding(t *testing.T, a domain.Authenticator, proofFor func(metho
 	}
 	ctx := context.Background()
 
-	_, ok, err := a.Authenticate(ctx, at("POST", own))
+	_, _, ok, err := a.Authenticate(ctx, at("POST", own))
 	require.NoError(t, err, "its own method and URL")
 	assert.True(t, ok)
-	_, ok, err = a.Authenticate(ctx, at("POST", "https://NODE.example:443/v1/sessions"))
+	_, _, ok, err = a.Authenticate(ctx, at("POST", "https://NODE.example:443/v1/sessions"))
 	require.NoError(t, err, "the same URL, written another way")
 	assert.True(t, ok)
 
@@ -84,7 +86,7 @@ func RunRequestBinding(t *testing.T, a domain.Authenticator, proofFor func(metho
 			return c
 		}(),
 	} {
-		id, ok, err := a.Authenticate(ctx, c)
+		id, _, ok, err := a.Authenticate(ctx, c)
 		require.Error(t, err, name)
 		assert.True(t, ok, "%s: a recognized credential that fails is handled", name)
 		assert.True(t, domain.HasCode(err, domain.CodeUnauthenticated), "%s: %v", name, err)

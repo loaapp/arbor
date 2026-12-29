@@ -414,6 +414,7 @@ type Deps struct {
 	ToolSources      []loop.ToolSource                    // offered beside the tools file's registry
 	ToolSearcher     domain.ToolSearcher                  // ranks tools for tool_search (progressive loading); nil = tools.Lexical
 	SignInURL        string                               // the sign-in page the option names (WithSignInURL), beside Config.SignInURL
+	AuthCookies      []httpapi.AuthCookie                 // the cookies the option names (WithAuthCookie, once each call), after Config.AuthCookies
 	Authenticators   []domain.Authenticator               // added to the chain Config.Auth names, after users (WithAuthenticator)
 	Authorizer       httpapi.Authorizer                   // nil = auth.NewScopeTable(Config.OperatorAudiences, Config.AudienceScopes)
 	ExchangeSinks    []domain.ExchangeSink                // copies of every model call (a company's own trace store, …), after the artifact record
@@ -496,6 +497,10 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		deps.EnvName = cfg.EnvName
 	}
 	if err := httpapi.ValidateCORSOrigins(cfg.CORSOrigins, cfg.Dev); err != nil {
+		return nil, err
+	}
+	authCookies, err := resolveAuthCookies(cfg, deps)
+	if err != nil {
 		return nil, err
 	}
 	// a --model-header value may name the calling app ({app}) or its
@@ -1437,6 +1442,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		apiDeps.AnonymousScopes = append([]string{}, scopeTable.Scopes(domain.Anonymous())...)
 	}
 	apiDeps.CORSOrigins = cfg.CORSOrigins
+	apiDeps.AuthCookies = authCookies
 	apiDeps.Warnings = warnings
 	// the tails' events (tail_healed, tail_gap) go into the node's window
 	// as its own do

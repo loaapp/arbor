@@ -29,31 +29,32 @@ type Users struct {
 }
 
 // Authenticate implements domain.Authenticator.
-func (u Users) Authenticate(ctx context.Context, cred domain.Credential) (domain.Identity, bool, error) {
+func (u Users) Authenticate(ctx context.Context, cred domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
+	none := domain.CredentialOrigin{}
 	if err := done(ctx); err != nil {
-		return domain.Identity{}, true, err
+		return domain.Identity{}, none, true, err
 	}
-	tok, ok := bearer(cred)
+	tok, from, ok := bearer(cred)
 	if !ok {
-		return domain.Identity{}, false, nil // not a bearer token: not ours to judge
+		return domain.Identity{}, none, false, nil // not a bearer token: not ours to judge
 	}
 	c, managed, err := u.Tokens.VerifyIdentityToken(ctx, tok)
 	if !managed {
-		return domain.Identity{}, false, nil
+		return domain.Identity{}, none, false, nil
 	}
 	if err != nil {
-		return domain.Identity{}, true, err
+		return domain.Identity{}, none, true, err
 	}
 	m, err := u.Identities.GetIdentity(ctx, c.Subject)
 	switch {
 	case domain.HasCode(err, directory.CodeIdentityNotFound):
-		return domain.Identity{}, true, domain.Unauthenticated("the token's identity does not exist")
+		return domain.Identity{}, none, true, domain.Unauthenticated("the token's identity does not exist")
 	case err != nil:
-		return domain.Identity{}, true, err
+		return domain.Identity{}, none, true, err
 	case m.Revoked():
-		return domain.Identity{}, true, domain.Unauthenticated("the token's identity was revoked")
+		return domain.Identity{}, none, true, domain.Unauthenticated("the token's identity was revoked")
 	case m.Generation != c.Generation:
-		return domain.Identity{}, true, domain.Unauthenticated("the token was replaced by a reissue; redeem the new invite")
+		return domain.Identity{}, none, true, domain.Unauthenticated("the token was replaced by a reissue; redeem the new invite")
 	}
-	return m.AsIdentity(), true, nil
+	return m.AsIdentity(), from, true, nil
 }
