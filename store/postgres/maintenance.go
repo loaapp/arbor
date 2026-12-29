@@ -32,8 +32,10 @@ type Maintenance struct {
 	DisabledUnknown string
 	// NeverAnalyzed is the schema's tables of more than one block on disk
 	// (pg_relation_size, never pg_class.relpages, which only VACUUM,
-	// ANALYZE and CREATE INDEX set) and neither a last analyze nor a last
-	// autoanalyze (pg_stat_user_tables), by name, sorted;
+	// ANALYZE and CREATE INDEX set), neither a last analyze nor a last
+	// autoanalyze (pg_stat_user_tables) and changed since past the table's
+	// own autovacuum analyze threshold (autovacuum overdue, not merely not
+	// yet due), by name, sorted;
 	// NeverAnalyzedUnknown says why they were not read.
 	NeverAnalyzed        []string
 	NeverAnalyzedUnknown string
@@ -111,7 +113,14 @@ func settingOn(name string, v *string) (bool, string) {
 // schema the connection resolves, and of its ordinary tables those with
 // autovacuum_enabled false by storage parameter (any spelling Postgres
 // takes as false: off, false, 0, no) and those past a block on disk with
-// no analyze, by hand or automatic, recorded. pg_relation_size opens each
+// no analyze, by hand or automatic, recorded and whose changes since
+// (n_mod_since_analyze) are past what autovacuum waits for: the table's own
+// autovacuum_analyze_threshold plus autovacuum_analyze_scale_factor times
+// its rows (reltuples, 0 while unknown, as autovacuum reads it), each from
+// its storage parameters where set, else the server's setting. A table
+// not yet past that is not overdue, only small in rows and wide in pages
+// (a few large values), and needs no statistics to plan well.
+// pg_relation_size opens each
 // table under ACCESS SHARE: beside a writer it reads at once, but behind a
 // transaction holding a table under ACCESS EXCLUSIVE (an ALTER TABLE, a
 // TRUNCATE) it waits until that ends, bounded by the caller's context. Each list is empty, never
@@ -131,4 +140,12 @@ SELECT current_setting('autovacuum', true),
                    JOIN pg_stat_user_tables st ON st.relid = c.oid
                   WHERE n.nspname = current_schema() AND c.relkind = 'r'
                     AND pg_relation_size(c.oid) > current_setting('block_size')::int
-                    AND st.last_analyze IS NULL AND st.last_autoanalyze IS NULL), '{}')`
+                    AND st.last_analyze IS NULL AND st.last_autoanalyze IS NULL
+                    AND st.n_mod_since_analyze >
+                        coalesce((SELECT split_part(o, '=', 2)::float8 FROM unnest(c.reloptions) o
+                                   WHERE split_part(o, '=', 1) = 'autovacuum_analyze_threshold'),
+                                 current_setting('autovacuum_analyze_threshold')::float8)
+                      + coalesce((SELECT split_part(o, '=', 2)::float8 FROM unnest(c.reloptions) o
+                                   WHERE split_part(o, '=', 1) = 'autovacuum_analyze_scale_factor'),
+                                 current_setting('autovacuum_analyze_scale_factor')::float8)
+                        * greatest(c.reltuples, 0)), '{}')`
