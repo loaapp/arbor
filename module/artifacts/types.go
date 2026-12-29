@@ -81,10 +81,10 @@ const (
 // ID names one instance in the index: the app, the scope key it lives
 // under (scope keys, below), the kind and the name.
 type ID struct {
-	App   string `json:"app"`
-	Scope string `json:"scope"`
-	Kind  string `json:"kind"`
-	Name  string `json:"name"`
+	App   string `json:"app" content:"clear"`
+	Scope string `json:"scope" content:"clear"`
+	Kind  string `json:"kind" content:"clear"`
+	Name  string `json:"name" content:"clear"`
 }
 
 // Version is one row of the index: a version of an instance. Ref, Bytes
@@ -105,20 +105,20 @@ type ID struct {
 // call id on one instance stores nothing and answers this version.
 type Version struct {
 	ID
-	Version   int             `json:"version"`
-	Ref       string          `json:"ref,omitempty"`
-	Bytes     int64           `json:"bytes"`
-	Mime      string          `json:"mime,omitempty"`
-	Owner     string          `json:"owner,omitempty"`
-	CreatedBy string          `json:"created_by"`
-	PostedBy  string          `json:"posted_by,omitempty"`
-	BySubject string          `json:"by_subject,omitempty"`
-	ByRole    string          `json:"by_role,omitempty"`
-	SessionID string          `json:"session_id,omitempty"`
-	Patch     json.RawMessage `json:"patch,omitempty"`
-	CallID    string          `json:"call_id,omitempty"`
-	CreatedAt time.Time       `json:"created_at"`
-	Deleted   bool            `json:"deleted,omitempty"`
+	Version   int             `json:"version" content:"clear"`
+	Ref       string          `json:"ref,omitempty" content:"clear"`
+	Bytes     int64           `json:"bytes" content:"clear"`
+	Mime      string          `json:"mime,omitempty" content:"clear"`
+	Owner     string          `json:"owner,omitempty" content:"clear"`
+	CreatedBy string          `json:"created_by" content:"clear"`
+	PostedBy  string          `json:"posted_by,omitempty" content:"clear"`
+	BySubject string          `json:"by_subject,omitempty" content:"clear"`
+	ByRole    string          `json:"by_role,omitempty" content:"clear"`
+	SessionID string          `json:"session_id,omitempty" content:"clear"`
+	Patch     json.RawMessage `json:"patch,omitempty" content:"seal"`
+	CallID    string          `json:"call_id,omitempty" content:"clear"`
+	CreatedAt time.Time       `json:"created_at" content:"clear"`
+	Deleted   bool            `json:"deleted,omitempty" content:"clear"`
 }
 
 // Path is "kind/name@version".

@@ -61,6 +61,7 @@ var pagedCommands = map[string]string{
 	"arbor quality monitor due":     "GET /v1/apps/{app}/m/quality/monitors/{id}/due?after=&limit= (soonest due first, after a match's key)",
 	"arbor quality monitor graded":  "GET /v1/apps/{app}/m/quality/monitors/{id}/graded?after=&limit= (newest first, after a match's key)",
 	"arbor admin check run":         "GET /v1/admin/check?after=&limit= (a resumable sweep, after the cursor next gave)",
+	"arbor admin runtime list":      "AWS ListAgentRuntimes (maxResults, nextToken; --after takes next)",
 }
 
 // limitOnly take --limit without --after: the route has a limit and no
@@ -79,6 +80,7 @@ var afterOnly = map[string]string{
 var listCommands = []string{
 	"arbor admin session get",
 	"arbor admin check run",
+	"arbor admin runtime list",
 	"arbor admin identity list",
 	"arbor admin fleet-key list",
 	"arbor ingress list",
@@ -158,6 +160,7 @@ var destructiveArgs = map[string][]string{
 	"arbor admin identity revoke":     {"u_x"},
 	"arbor admin partition erase":     {"care", "acme"},
 	"arbor admin provider rm":         {"cf"},
+	"arbor admin runtime rm":          {"rt-1"},
 	"arbor admin recipe rm":           {"github"},
 	"arbor admin secret rm":           {"app/support/jira_token"},
 	"arbor admin session purge":       {"--session", "s-1"},

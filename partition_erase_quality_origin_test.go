@@ -84,14 +84,16 @@ func TestErasingAPartitionTakesTheCasesCutFromItsCopies(t *testing.T) {
 	keptReplay := imp(app, theirs, theirs.head)
 	keptCase := cut(app, keptReplay, 0)
 
-	home := func(a string) int {
+	home := func(a, partition string) int {
 		t.Helper()
-		files, err := n.App.Stores.Artifacts.List(n.Ctx, quality.Home(a))
+		files, err := n.App.Stores.Artifacts.List(n.Ctx, quality.Home(a, partition))
 		require.NoError(t, err)
 		return len(files)
 	}
-	require.Equal(t, 3, home(app), "a prefix file per case: a prefix is one session's file")
-	require.Equal(t, 1, home(other))
+	// a prefix file per case (a prefix is one session's file), in its origin partition's home
+	require.Equal(t, 2, home(app, "ashfall"))
+	require.Equal(t, 1, home(app, "emberfall"))
+	require.Equal(t, 1, home(other, "ashfall"))
 
 	res, err := n.App.ErasePartition.Do(svc.Context(n.Ctx), usecase.ErasePartitionCmd{App: app, Partition: "ashfall"})
 	require.NoError(t, err)
@@ -107,6 +109,7 @@ func TestErasingAPartitionTakesTheCasesCutFromItsCopies(t *testing.T) {
 	}
 	_, err = n.App.Quality.GetCase(n.Ctx, app, keptCase.ID)
 	assert.NoError(t, err, "another partition's case stays")
-	assert.Equal(t, 1, home(app), "only the other partition's prefix file stays")
-	assert.Equal(t, 0, home(other), "the case in the other app took its prefix file with it")
+	assert.Equal(t, 0, home(app, "ashfall"), "the erased partition's prefix files are gone")
+	assert.Equal(t, 1, home(app, "emberfall"), "only the other partition's prefix file stays")
+	assert.Equal(t, 0, home(other, "ashfall"), "the case in the other app took its prefix file with it")
 }

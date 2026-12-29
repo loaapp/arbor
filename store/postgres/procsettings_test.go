@@ -53,6 +53,7 @@ var noTablePlpgsql = map[string]string{
 	"stream_backlog":       "a dispatcher: picks one of four statements by its arguments, each a procedure with the setting",
 	"owed_lifecycle_calls": "a dispatcher: picks one of two statements by its session (K-31), each a procedure with the setting",
 	"_agent_row":           "builds a row from its arguments; reads no table",
+	"_check_content_scope": "compares the scope a write states with the session row it is handed (D4); reads no table",
 }
 
 // TestEveryProcedureThatReadsATableRunsWithSequentialScansOff holds the

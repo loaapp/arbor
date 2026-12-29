@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -112,6 +113,12 @@ func ImportOf(params json.RawMessage) (ImportParams, bool) {
 // root's stream binding and a child's spawn binding, follow from the
 // agents' ids when absent).
 type ImportCmd struct {
+	// Content is the scope the import's content is sealed under (the
+	// archive's origin partition when it names one, else the importing
+	// session's own, ContentOwnerOf of the session the import writes);
+	// the store refuses one that is not the row it writes's
+	// (conflict.content_scope); zero states none.
+	Content ContentOwner `json:"-"`
 	// Archive is the session as its archive file holds it, read at its
 	// head (Archive.Head): the import starts there.
 	Archive    Archive
@@ -142,6 +149,10 @@ type ImportCmd struct {
 	// document re-keyed to the new ids, which the notes of the steps then
 	// name. nil or empty changes no note.
 	StateHashes map[string]string `json:",omitempty"`
+	// Rewrites are the sealed values a sealing codec wrote in place of the
+	// archive's, which renamed the ids inside them (ForkCmd.Rewrites);
+	// nil on a node that seals nothing.
+	Rewrites *ForkRewrites `json:"-"`
 }
 
 // Validate checks the command's shape; the store checks it against its
@@ -340,7 +351,7 @@ func ForkSourceOf(a Archive) ForkSource {
 				}
 			}
 			src.Outbox = append(src.Outbox, OutboxEvent{AgentID: e.FromAgent, Epoch: e.Epoch, Pos: e.Pos, For: f, Kind: e.Kind,
-				Payload: e.Payload, TraceContext: e.TraceContext, CreatedAt: e.At, Speaker: CloneSpeaker(e.Speaker), Uncarried: e.Uncarried})
+				Payload: e.Payload, PayloadDigest: e.PayloadDigest, TraceContext: e.TraceContext, CreatedAt: e.At, Speaker: CloneSpeaker(e.Speaker), Uncarried: e.Uncarried})
 		case EntryEvent:
 			src.Events = append(src.Events, ForkEventRow{Pos: e.Pos, AgentID: e.FromAgent, Epoch: e.Epoch, Kind: e.Kind, Payload: e.Payload, At: e.At})
 		case EntryStep:
@@ -531,8 +542,21 @@ func DeriveActorIndex(entries []LedgerEntry, head int64) []ActorIndexRow {
 // place of the forked one; there is no origin event. alloc returns the
 // next ledger position.
 func PlanImport(cmd ImportCmd, now time.Time, alloc func() int64) (ForkPlan, error) {
-	if err := cmd.Validate(); err != nil {
+	plan, _, err := PlanImportRows(cmd, now, alloc)
+	if err != nil {
 		return ForkPlan{}, err
+	}
+	plan.OriginPos, plan.OriginEvent, plan.Rekey = nil, ForkEventRow{}, ForkRekey{}
+	return plan, nil
+}
+
+// PlanImportRows is PlanImport with the archive's positions kept (the plan's
+// OriginPos, which a store has no use for) and the ForkSource the plan was
+// made over: what a sealing codec reads the changed values from
+// (ForkPlan.Changes).
+func PlanImportRows(cmd ImportCmd, now time.Time, alloc func() int64) (ForkPlan, ForkSource, error) {
+	if err := cmd.Validate(); err != nil {
+		return ForkPlan{}, ForkSource{}, err
 	}
 	// the archive's rows (memory and SQLite keep nanoseconds) are cut to the
 	// microsecond as they are made the import's
@@ -543,10 +567,11 @@ func PlanImport(cmd ImportCmd, now time.Time, alloc func() int64) (ForkPlan, err
 	}
 	src.Session.Partition, src.Session.PartitionMode = "", ""
 	fc := ForkCmd{From: src.Session.ID, At: cmd.Archive.Head, NewID: cmd.NewID, AgentIDs: cmd.AgentIDs, BindingIDs: cmd.BindingIDs,
-		Params: cmd.Params, Definition: cmd.Definition, Kind: cmd.Kind, Caps: cmd.Caps, By: cmd.By, StateHashes: cmd.StateHashes}
+		Params: cmd.Params, Definition: cmd.Definition, Kind: cmd.Kind, Caps: cmd.Caps, By: cmd.By, StateHashes: cmd.StateHashes,
+		Rewrites: cmd.Rewrites}
 	plan, err := PlanFork(src, fc, now, alloc)
 	if err != nil {
-		return ForkPlan{}, err
+		return ForkPlan{}, ForkSource{}, err
 	}
 	digest := cmd.Archive.Session.Build
 	payload, _ := json.Marshal(ImportedPayload{Digest: digest, Head: cmd.Archive.Head})
@@ -564,8 +589,7 @@ func PlanImport(cmd ImportCmd, now time.Time, alloc func() int64) (ForkPlan, err
 			plan.Session.Labels[k] = v
 		}
 	}
-	plan.OriginPos, plan.OriginEvent, plan.Rekey = nil, ForkEventRow{}, ForkRekey{}
-	return plan, nil
+	return plan, src, nil
 }
 
 // ImportRenames is how an import renamed the actors it wrote (archived id
@@ -607,8 +631,9 @@ func ImportCallsOf(s Session, cmd ImportCmd, actors map[string]string) []Lifecyc
 // its module exports as they are, and each actor's projection as of head
 // (ProjectionAsOf). head must end a write of the session (an
 // entry marked fork_point, or the archive's own head), else
-// ErrForkPosition with the nearest; 0 is the whole archive.
-func (a Archive) Prefix(head int64) (Archive, error) {
+// ErrForkPosition with the nearest; 0 is the whole archive. d digests the
+// states it compares (the archive's session scope).
+func (a Archive) Prefix(ctx context.Context, d Digester, head int64) (Archive, error) {
 	if head == 0 || head == a.Head {
 		return a, nil
 	}
@@ -637,17 +662,18 @@ func (a Archive) Prefix(head int64) (Archive, error) {
 	// own documents: never the state it reached later, which an import of
 	// the prefix (a case's replay) would start from
 	if states := StatesAt(a.Entries, head); len(states) > 0 {
+		h := StateHasher{Digester: d, Scope: ContentScope(a.Session)}
 		docs := make(map[string]json.RawMessage, len(a.States))
 		for _, d := range a.States {
-			docs[d.SHA256] = d.Document
+			docs[d.Digest] = d.Document
 		}
 		out.Actors = make([]Agent, len(a.Actors))
 		for i, ag := range a.Actors {
 			if st, ok := states[ag.ID]; ok {
-				if err := st.Check(ag.ID, ag.State); err != nil {
+				if err := st.Check(ctx, h, ag.ID, ag.State); err != nil {
 					return Archive{}, err
 				}
-				doc, err := stateDocAt(ag.ID, st, ag.State, func(h string) (json.RawMessage, bool, error) {
+				doc, err := stateDocAt(ctx, h, ag.ID, st, ag.State, func(h string) (json.RawMessage, bool, error) {
 					d, ok := docs[h]
 					return d, ok, nil
 				})
@@ -696,9 +722,26 @@ func (a Archive) Prefix(head int64) (Archive, error) {
 	}
 	out.States = nil
 	for _, d := range a.States {
-		if named[d.SHA256] {
+		if named[d.Digest] {
 			out.States = append(out.States, d)
 		}
 	}
 	return out, nil
+}
+
+// ImportContentOwner is the owner of the content an import writes: the
+// first origin's partition when the archive names one (destroying that
+// partition's key shreds its imports too), else the app the import is a
+// session of. It is ContentOwnerOf the session PlanImport makes, which a
+// caller states on the command (ImportCmd.Content) before the store is
+// asked.
+func ImportContentOwner(cmd ImportCmd) ContentOwner {
+	if o := ImportOriginOf(cmd.Archive.Session); o.Partition != "" {
+		return ContentOwner{App: o.App, Partition: o.Partition}
+	}
+	app := cmd.App
+	if app == "" {
+		app = cmd.Archive.Session.App
+	}
+	return ContentOwner{App: app}
 }

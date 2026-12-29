@@ -172,7 +172,7 @@ func (u FireSchedule) Do(ctx context.Context, s domain.Schedule, tick time.Time,
 	// failure fails the firing, which is retried, and its post, idempotent
 	// on the firing's id, lands nothing new.
 	raw, _ := json.Marshal(domain.ScheduleFiredPayload{Schedule: s.Name, Tick: tick.UTC(), Seq: res.Posted.Seq})
-	if err := u.Events.AppendEvents(ctx, res.Session.ID, []domain.LedgerEvent{{AgentID: res.AgentID, Kind: domain.LedgerEventScheduleFired, Payload: raw}}, u.Clock.Now()); err != nil {
+	if err := u.Events.AppendEvents(ctx, res.Session.ID, []domain.LedgerEvent{{Content: domain.ContentOwnerOf(res.Session), AgentID: res.AgentID, Kind: domain.LedgerEventScheduleFired, Payload: raw}}, u.Clock.Now()); err != nil {
 		return PostToPartitionResult{}, err
 	}
 	return res, nil

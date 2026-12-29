@@ -19,11 +19,11 @@ import (
 // fixed authenticates every credential as id.
 type fixed struct{ id *domain.Identity }
 
-func (f fixed) Authenticate(context.Context, domain.Credential) (domain.Identity, bool, error) {
+func (f fixed) Authenticate(context.Context, domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
 	if f.id == nil {
-		return domain.Identity{}, false, nil
+		return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 	}
-	return *f.id, true, nil
+	return *f.id, domain.CredentialOrigin{}, true, nil
 }
 
 // subjects resolves the subjects it holds.
@@ -52,7 +52,7 @@ func TestDelegationTurnsAServiceAndASubjectIntoThePerson(t *testing.T) {
 	}
 	c := cred(false, "Bearer whoever")
 
-	got, handled, err := chain(&house, false).Authenticate(ctx, c, "ana")
+	got, _, handled, err := chain(&house, false).Authenticate(ctx, c, "ana")
 	require.NoError(t, err, "a service delegates, on any node")
 	assert.True(t, handled)
 	assert.Equal(t, "ana", got.Subject)
@@ -62,27 +62,27 @@ func TestDelegationTurnsAServiceAndASubjectIntoThePerson(t *testing.T) {
 	require.NotNil(t, got.Actor)
 	assert.Equal(t, domain.IdentityRef{Subject: "house", Audience: domain.AudienceService}, *got.Actor, "who really called")
 
-	_, _, err = chain(&op, false).Authenticate(ctx, c, "ana")
+	_, _, _, err = chain(&op, false).Authenticate(ctx, c, "ana")
 	assert.True(t, domain.HasCode(err, "auth.forbidden"), "an operator, not on a development node: %v", err)
-	got, _, err = chain(&op, true).Authenticate(ctx, c, "ana")
+	got, _, _, err = chain(&op, true).Authenticate(ctx, c, "ana")
 	require.NoError(t, err, "an operator on a --dev node")
 	assert.Equal(t, "ana", got.Subject)
 	assert.Equal(t, "op", got.Actor.Subject)
 
-	_, _, err = chain(&ana, true).Authenticate(ctx, c, "ana")
+	_, _, _, err = chain(&ana, true).Authenticate(ctx, c, "ana")
 	assert.True(t, domain.HasCode(err, "auth.forbidden"), "a non-service, even naming herself: %v", err)
 	anon := domain.Anonymous()
 	anon.Scopes = domain.CoarseScopes()
-	_, _, err = chain(&anon, true).Authenticate(ctx, c, "ana")
+	_, _, _, err = chain(&anon, true).Authenticate(ctx, c, "ana")
 	assert.True(t, domain.HasCode(err, "auth.forbidden"), "anonymous, whatever its scopes: %v", err)
-	_, _, err = chain(nil, true).Authenticate(ctx, c, "ana")
+	_, _, _, err = chain(nil, true).Authenticate(ctx, c, "ana")
 	assert.True(t, domain.HasCode(err, "auth.unauthenticated"), "delegation needs the caller's own credentials: %v", err)
 
-	_, _, err = chain(&house, false).Authenticate(ctx, c, "nobody")
+	_, _, _, err = chain(&house, false).Authenticate(ctx, c, "nobody")
 	assert.True(t, domain.HasCode(err, "req.invalid"), "an unknown subject: %v", err)
 	assert.Equal(t, auth.HeaderOnBehalfOf, domain.As(err).Details[0].Field)
 
-	got, handled, err = chain(&op, false).Authenticate(ctx, c, "")
+	got, _, handled, err = chain(&op, false).Authenticate(ctx, c, "")
 	require.NoError(t, err, "no header: the chain alone")
 	assert.True(t, handled)
 	assert.Equal(t, op, got)

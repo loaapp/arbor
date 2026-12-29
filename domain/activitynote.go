@@ -585,23 +585,23 @@ func RekeyStateNote(notes []Note, hashes map[string]string) []Note {
 			continue
 		}
 		var b struct {
-			SHA256 string `json:"sha256"`
+			Digest string `json:"digest"`
 			Before string `json:"before,omitempty"`
 		}
-		if json.Unmarshal(n.Body, &b) != nil || b.SHA256 == "" {
+		if json.Unmarshal(n.Body, &b) != nil || b.Digest == "" {
 			return notes
 		}
-		nsha, nbefore := b.SHA256, b.Before
+		nsha, nbefore := b.Digest, b.Before
 		if h, ok := hashes[nsha]; ok {
 			nsha = h
 		}
 		if h, ok := hashes[nbefore]; ok {
 			nbefore = h
 		}
-		if nsha == b.SHA256 && nbefore == b.Before {
+		if nsha == b.Digest && nbefore == b.Before {
 			return notes
 		}
-		b.SHA256, b.Before = nsha, nbefore
+		b.Digest, b.Before = nsha, nbefore
 		body, _ := json.Marshal(b)
 		out := slices.Clone(notes)
 		out[i] = Note{Type: n.Type, Body: body}

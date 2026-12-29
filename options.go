@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/loaapp/arbor/catalog"
+	"github.com/loaapp/arbor/credentials/awsfed"
 	"github.com/loaapp/arbor/directory"
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/httpapi"
@@ -20,6 +21,7 @@ import (
 	"github.com/loaapp/arbor/model/price"
 	"github.com/loaapp/arbor/model/providers"
 	codingmod "github.com/loaapp/arbor/module/coding"
+	"github.com/loaapp/arbor/module/coding/provision"
 	connmod "github.com/loaapp/arbor/module/connections"
 	outmod "github.com/loaapp/arbor/module/outbound"
 	qualitymod "github.com/loaapp/arbor/module/quality"
@@ -196,6 +198,32 @@ func WithSecretResolver(r domain.SecretResolver) Option { return func(d *Deps) {
 // at boot).
 func WithCipher(c domain.Cipher) Option { return func(d *Deps) { d.Cipher = c } }
 
+// WithContentKeySource chooses the key source content is to be sealed
+// with (a KMS, Vault, an HSM wrapping data keys; Arbor does the AES
+// locally): domain.KeySource, docs/2026-12-26-design-content-encryption.md
+// §13. An embedder with one KMS passes it here and, through
+// secrets.CipherOver, to WithCipher.
+//
+// Wave C1 only stores the choice (App.ContentKeySource): the node seals
+// no content through it yet, and a node given one still runs plain. The
+// stores' decorators that use it are later waves (C2 onward), which will
+// default to the envelope cipher's keys (secrets.EnvelopeCipher.KeySource)
+// when the node has a root key.
+func WithContentKeySource(s domain.KeySource) Option {
+	return func(d *Deps) { d.ContentKeySource = s }
+}
+
+// WithContentCipher replaces the whole content cipher (a different
+// algorithm, a library that never exposes keys, a remote service):
+// domain.ContentCipher, §13 of the same brief. When given it replaces the
+// built-in cipher (content/cipher) and a WithContentKeySource is ignored.
+//
+// Wave C1 only stores the choice (App.ContentCipher): nothing seals
+// through it yet, and a node given one still runs plain.
+func WithContentCipher(c domain.ContentCipher) Option {
+	return func(d *Deps) { d.ContentCipher = c }
+}
+
 // WithHTTPTransport sends the node's outbound HTTP through rt instead of
 // the default guarded transport (a test's fake, an egress proxy):
 // arbor:http's calls and the outbound target's webhooks alike, one egress
@@ -232,6 +260,29 @@ func WithCodingStore(s codingmod.Store) Option { return func(d *Deps) { d.Coding
 // one --coding-browser names (a test's, which runs no browser).
 func WithCodingBrowser(b codingmod.Browser) Option { return func(d *Deps) { d.CodingBrowser = b } }
 
+// CodingHosts is what a test gives the coding module so it can place a
+// workspace on a host: the backends' provisioners, the token a host takes at
+// a generation (with its SHA-256, hex) and how long a host may take to
+// become ready (0: the module's default).
+type CodingHosts struct {
+	Provisioners      map[string]provision.Provisioner
+	HostToken         func(ctx context.Context, workspaceID string, generation int) (token, tokenSHA256 string, err error)
+	ProvisionDeadline time.Duration
+	// Signers are the signers of the hosts whose Access names one, by kind
+	// (provision.SignByBackend): the node's own, never an application's. A host
+	// whose kind has none here is refused before a request is sent.
+	Signers map[provision.SignerKind]provision.Signer
+	// After is the coding module's own loop wait (its sweep of the hosts, its watcher, its prune; the engine's deadlines keep the wall's): a test that makes each pass itself, beside an
+	// injected clock, gives one that never fires, so that no pass lands between its moves and its reads (docs/flakes.md, "a real timer beside
+	// an injected clock"). Nil: the wall's time.After, as a served node's.
+	After func(time.Duration) <-chan time.Time
+}
+
+// WithCodingHosts is a test seam: it gives the coding module hosts to place
+// workspaces on. No configuration selects a workspace on a host yet; the
+// production wiring comes with the slice that turns remote workspaces on.
+func WithCodingHosts(h CodingHosts) Option { return func(d *Deps) { d.CodingHosts = &h } }
+
 // WithModuleAfter is the wait of the schedules, quality, connections and outbound modules' own loops (their polls, their sweeps, their
 // stream waits) in place of the wall's time.After: the tests' seam, as WithCodingAfter is the coding module's (arbortest gives every node one
 // that never fires; a test that wants a pass calls it: Pass, Kick, Sweep). A run's replays in the quality host keep the wall's, since
@@ -240,9 +291,10 @@ func WithModuleAfter(after func(time.Duration) <-chan time.Time) Option {
 	return func(d *Deps) { d.ModuleAfter = after }
 }
 
-// WithCodingAfter is the coding module's own wait (its watcher, its prune) in place of the wall's time.After: the tests' seam, as
-// WithRuntimeTimers is the runtime's (arbortest gives every node one that never fires, so that no pass of the module lands beside an
-// injected clock; docs/flakes.md, "a real timer beside an injected clock"). A real node never sets it.
+// WithCodingAfter is the coding module's own wait (its sweep of the hosts, its watcher, its prune, its orphan look) in place of the
+// wall's time.After: the tests' seam, as WithRuntimeTimers is the runtime's (arbortest gives every node one that never fires, so that no
+// pass of the module lands beside an injected clock; docs/flakes.md, "a real timer beside an injected clock"). A real node never sets it.
+// CodingHosts.After, when set, wins.
 func WithCodingAfter(after func(time.Duration) <-chan time.Time) Option {
 	return func(d *Deps) { d.CodingAfter = after }
 }
@@ -315,6 +367,32 @@ func WithAuthenticator(a domain.Authenticator) Option {
 	}
 }
 
+// WithSignInURL names the page a person signs in at, for a deployment whose
+// sign-in is an authenticator of its own (WithAuthenticator) and has no OIDC
+// issuer: published as auth.sign_in.url in GET /v1/capabilities, never
+// followed by the node. It is checked at boot as the issuer file's sign_in is
+// (an absolute https URL, http only to a loopback host, no fragment), and
+// the boot refuses it beside a different Config.SignInURL (--sign-in-url) or
+// an issuer file that names a sign_in of its own. The console reads the
+// token the page hands over from localStorage under arbor.token
+// (docs/model.md, "Sign-in page").
+func WithSignInURL(u string) Option {
+	return func(d *Deps) { d.SignInURL = u }
+}
+
+// WithAuthCookie declares a cookie that carries the caller's token and the
+// scheme its value is presented under, for a deployment whose sign-in leaves
+// the token in a cookie (the option beside Config.AuthCookies, --auth-cookie).
+// It may be given more than once, each cookie a candidate credential beside
+// the Authorization header's, in the order declared; the authenticator
+// chooses among them, and one chosen from a cookie counts on a request from
+// the node's own origin only. Checked at boot (a name RFC 6265 allows, a
+// lower-case token scheme, no name under two schemes; docs/model.md, "The
+// auth cookies").
+func WithAuthCookie(name, scheme string) Option {
+	return func(d *Deps) { d.AuthCookies = append(d.AuthCookies, httpapi.AuthCookie{Name: name, Scheme: scheme}) }
+}
+
 // WithAuthorizer replaces how coarse scopes are decided from an identity
 // (auth.ScopeTable by default).
 func WithAuthorizer(z httpapi.Authorizer) Option {
@@ -374,6 +452,13 @@ func WithCapability(c domain.Capability) Option {
 // list (Config.EnvRefs), call it.
 func WithEnvLookup(f func(name string) (string, bool)) Option {
 	return func(d *Deps) { d.EnvLookup = f }
+}
+
+// WithAWSFederation replaces the AWS configuration the aws_web_identity
+// credential kind signs with, and the STS endpoint it calls (a test's
+// stand-in; the endpoint must not be the global one). A node never sets it.
+func WithAWSFederation(load awsfed.Loader, endpoint string) Option {
+	return func(d *Deps) { d.AWSConfig, d.STSEndpoint = load, endpoint }
 }
 
 // WithDevEnvRefs lists the variables a --dev node lets an app's reference

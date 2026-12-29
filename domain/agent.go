@@ -21,81 +21,86 @@ const (
 // Agent is a durable, addressable, message-driven unit: a row, optionally
 // with a resident goroutine while a lease is held.
 type Agent struct {
-	ID            string
-	SessionID     string
-	ParentID      string // empty for roots
-	Path          string // materialized path "/{root}/.../{self}", set by the store
-	DefinitionURN string // app:name:version
-	Modules       map[string]json.RawMessage
-	Status        AgentStatus
-	State         json.RawMessage
+	ID        string `content:"clear"`
+	SessionID string `content:"clear"`
+	// Content is the scope the row's content is sealed under, written with
+	// the row (from the session row, never from the caller) and read back
+	// with it, so a read knows its key without a join. Never part of the
+	// agent's wire form.
+	Content       ContentOwner               `json:"-" content:"clear"`
+	ParentID      string                     `content:"clear"` // empty for roots
+	Path          string                     `content:"clear"` // materialized path "/{root}/.../{self}", set by the store
+	DefinitionURN string                     `content:"clear"` // app:name:version
+	Modules       map[string]json.RawMessage `content:"clear"`
+	Status        AgentStatus                `content:"clear"`
+	State         json.RawMessage            `content:"seal"`
 	// Projection is what the actor shows of itself (docs/core-model.md
 	// "What a step commits"): opaque JSON its behavior returns, stored with
 	// the step that returned it (Step.Projection). Its state stays private;
 	// a reader reads this. Nil until a step (or the spawn) sets one.
-	Projection json.RawMessage
+	Projection json.RawMessage `content:"head"`
 	// InitialProjection is the projection the actor was created with
 	// (what its spawn or its open gave it), kept beside Projection, which
 	// each step may replace: a fork or an import shows an actor's
 	// projection as of its point (ProjectionAsOf), the initial one when no
 	// step by then returned one. Set once, with the row; never changed.
-	InitialProjection json.RawMessage
-	Epoch             int64
-	LeaseHolder       string
-	LeaseExpiresAt    *time.Time
-	LastTurnAt        *time.Time
-	TurnCount         int
-	FailedTurns       int
+	InitialProjection json.RawMessage `content:"head"`
+	Epoch             int64           `content:"clear"`
+	LeaseHolder       string          `content:"clear"`
+	LeaseExpiresAt    *time.Time      `content:"clear"`
+	LastTurnAt        *time.Time      `content:"clear"`
+	TurnCount         int             `content:"clear"`
+	FailedTurns       int             `content:"clear"`
 	// FinalEpoch is the epoch of the agent's newest final step (0 = none),
 	// written by the commit of that step: a claim's epoch above it is a
 	// turn open (Receiving).
-	FinalEpoch int64
+	FinalEpoch int64 `content:"clear"`
 	// Meter is the agent's own sums (Step.Meter, CounterSteps included),
 	// added at every commit; Subtree the same over the agent and its
 	// descendants, rolled up by every descendant's commit in its
 	// transaction (docs/2026-10-04-design-kernel.md §7).
-	Meter   Meter
-	Subtree Meter
+	Meter   Meter `content:"clear"`
+	Subtree Meter `content:"clear"`
 	// Caps are the agent's actor and subtree caps: from its spawn (the
 	// child's row in the ChildSpec), or the settings for a root; SetCaps
 	// changes them.
-	Caps          []Cap
-	MaxLifetimeAt time.Time
+	Caps          []Cap     `content:"clear"`
+	MaxLifetimeAt time.Time `content:"clear"`
 	// Idle is how long the agent may go without a turn before the sweeper
 	// terminates it (lifetime.idle, §3), measured from its last turn or its
 	// creation; 0 = never.
-	Idle Duration
+	Idle Duration `content:"clear"`
 	// Granted is the addresses granted to the agent (domain.Holds,
 	// docs/2026-10-04-design-kernel.md §4): by its parent at spawn (a peer group,
 	// §7.3b), by its session's definition (the supervisor's AddressSession), or
 	// by any sender holding them (Send.Grant). Its own, its parent's and its
 	// children's are structural and never stored.
-	Granted []Address
+	Granted []Address `content:"clear"`
 	// Name is the agent's handle among its siblings (model.md §7.3a): a
 	// child's is given at spawn or generated (<template>-<n>), unique among
 	// its parent's children, and send, close and join accept it in place of
 	// the id. "" for an agent made before names; see DisplayName.
-	Name string
+	Name string `content:"clear"`
 	// InstanceKey is an instanced root's key (model.md §4 "Route modes"):
 	// the participant id, role or label value it was opened for; its Name
 	// is "<definition>[<key>]". "" for every other agent.
-	InstanceKey string
+	InstanceKey string `content:"detect"`
 	// Principal is who the actor acts for (ActorPrincipal,
 	// docs/2026-11-10-design-connections.md §1): the app or one participant, set when
 	// the row is made (RootPrincipal, SpawnPrincipal) and never changed.
-	Principal ActorPrincipal
+	Principal ActorPrincipal `content:"clear"`
 	// StateRelease is the release (its version) that last wrote State: the store
 	// stamps the session's release at every final commit (model.md §6
 	// "Builds, releases, revisions"), so a future upgrade knows where each
 	// agent's state stands. "" = never written by a final commit.
-	StateRelease string
+	StateRelease string `content:"clear"`
 	// LedgerHead is the index of the newest entry of the agent's own ledger
 	// (ActorEntry.Index; 0 = none): every commit allocates the indexes of
 	// the rows it writes from it and moves it, in the same transaction,
 	// fenced by the epoch like everything else (docs/2026-10-04-design-kernel.md §2).
-	LedgerHead int64
-	CreatedAt  time.Time
-	ClosedAt   *time.Time
+	LedgerHead int64      `content:"clear"`
+	CreatedAt  time.Time  `content:"clear"`
+	ClosedAt   *time.Time `content:"clear"`
 	// ClosedPos is the session-ledger position at which the agent closed (0
 	// while it is alive), set by the write that closes it: a child's close
 	// is its child_event row, a root closed by its own step is that step's
@@ -103,17 +108,17 @@ type Agent struct {
 	// a position no row holds. A fork reads the agent closed as of a
 	// position At exactly when 0 < ClosedPos <= At (PlanFork); what is
 	// written in its name after it closed does not move it.
-	ClosedPos int64
+	ClosedPos int64 `content:"clear"`
 	// SpawnedSessionStep is the session step (TurnStep.SessionStep) of the
 	// commit that spawned the actor: 0 for a root, and for an actor made
 	// outside a step. Written by that commit on the child's row, copied
 	// whole by a fork and carried by an archive.
-	SpawnedSessionStep int64
+	SpawnedSessionStep int64 `content:"clear"`
 	// LastSessionStep is the session step of the actor's newest committed
 	// step (0 before its first): written by every commit of the actor on the
 	// row the commit already updates; a fork takes the newest of the steps it
 	// copies, an import the archive's.
-	LastSessionStep int64
+	LastSessionStep int64 `content:"clear"`
 }
 
 // LeaseEnd is the end of a lease taken or renewed at now for ttl, as every
@@ -173,9 +178,15 @@ const (
 
 // TurnStep is one committed step of a turn: the journal row.
 type TurnStep struct {
-	AgentID string
-	Epoch   int64
-	Step    int
+	// SessionID and Content are the commit's (StepCommit.SessionID,
+	// Content): the session the step belongs to and the scope its content
+	// is sealed under. They are the row's own; the archive carries
+	// neither (an import states the scope of the session it writes).
+	SessionID string       `json:"-" content:"clear"`
+	Content   ContentOwner `json:"-" content:"clear"`
+	AgentID   string       `content:"clear"`
+	Epoch     int64        `content:"clear"`
+	Step      int          `content:"clear"`
 	// Pos is the step's position in the session ledger, allocated by
 	// CommitStep from the same sequence as every other ledger row (message
 	// seqs, processed positions, outbox positions, event positions): after
@@ -183,27 +194,32 @@ type TurnStep struct {
 	// message, an outbox event, a platform event), the order of the
 	// agent's own index (ActorEntry: received, recorded, sent). LedgerSince
 	// reads it back as a "step" entry.
-	Pos int64
+	Pos int64 `content:"clear"`
 	// SessionStep is the step's number among its session's steps: 1-based
 	// and dense, the session meter's CounterSteps after the commit's own
 	// count, written by CommitStep under the session row it holds (so unique
 	// per session). A fork copies steps whole and keeps their numbers, so
 	// the session's counter continues from the last it carries. It is the
 	// stored row's, not Step's: what a behavior returns does not name it.
-	SessionStep int64
-	Entries     json.RawMessage // what the step recorded (Step.Recorded): transcript entries; placeholders, never blobs
-	Processed   []int64         // inbox seqs consumed by this step (Step.Consumed)
-	Meter       Meter           // what the step added to the counters (Step.Meter and CounterSteps)
-	Final       bool            // the step ended its turn (Step.Done)
+	SessionStep int64 `content:"clear"`
+	// EntriesDigest is the keyed digest of the entries' plaintext, the
+	// ledger blob's name (D2): given by a sealing decorator with the sealed
+	// Entries, the store's own SHA-256 of Entries when empty (a node that
+	// seals nothing). A stored row's fact; a read leaves it empty.
+	EntriesDigest string          `json:"-" content:"clear"`
+	Entries       json.RawMessage `content:"seal"`  // what the step recorded (Step.Recorded): transcript entries; placeholders, never blobs
+	Processed     []int64         `content:"clear"` // inbox seqs consumed by this step (Step.Consumed)
+	Meter         Meter           `content:"clear"` // what the step added to the counters (Step.Meter and CounterSteps)
+	Final         bool            `content:"clear"` // the step ended its turn (Step.Done)
 	// Notes are the behavior's own typed records of the step
 	// (Step.Notes), beside Entries; the kernel ignores them.
-	Notes []Note
+	Notes []Note `content:"head"`
 	// Projection is the projection the step returned (Step.Projection),
 	// nil when it returned none: a fork or an import takes an actor's as of
 	// its point from its newest step at or before it (ProjectionAsOf). The
 	// stored row's, not Step's: what a behavior returns is Step.Projection.
-	Projection  json.RawMessage
-	CommittedAt time.Time
+	Projection  json.RawMessage `content:"head"`
+	CommittedAt time.Time       `content:"clear"`
 }
 
 // ProjectionAsOf is the projection an actor showed at position at: the
@@ -225,23 +241,29 @@ func ProjectionAsOf(agentID string, initial json.RawMessage, steps []TurnStep, a
 // PumpedAt is when its stream appended it (set at once for an entry no
 // stream delivers: For none, or an actor with no stream).
 type OutboxEvent struct {
-	AgentID      string
-	Epoch        int64
-	Pos          int64
-	For          EntryFor
-	Kind         string
-	Payload      json.RawMessage
-	TraceContext string
-	CreatedAt    time.Time
-	PumpedAt     *time.Time
+	// Content is the scope the row's content is sealed under, written with
+	// the row (from the session row) and read back with it.
+	Content ContentOwner    `json:"-" content:"clear"`
+	AgentID string          `content:"clear"`
+	Epoch   int64           `content:"clear"`
+	Pos     int64           `content:"clear"`
+	For     EntryFor        `content:"clear"`
+	Kind    string          `content:"clear"`
+	Payload json.RawMessage `content:"head"`
+	// PayloadDigest is the keyed digest of the payload's plaintext, the
+	// ledger blob's name (D2), as TurnStep.EntriesDigest is for the entries.
+	PayloadDigest string     `json:"-" content:"clear"`
+	TraceContext  string     `content:"clear"`
+	CreatedAt     time.Time  `content:"clear"`
+	PumpedAt      *time.Time `content:"clear"`
 	// Speaker is the speaker of the turn that emitted the entry
 	// (Send.Speaker): not part of what the outside reads, but what a
 	// binding's delivery of the entry carries (BoundEntry.Speaker), so a
 	// child's report speaks as who woke the child.
-	Speaker *Speaker
+	Speaker *Speaker `content:"clear"`
 	// Uncarried says no stream binding of the row's session can carry it:
 	// the sweeper's read of the rows not yet delivered never reads it again.
 	// False for every row a commit writes today; a store keeps it with the
 	// row, and a fork, an import and an archive carry it.
-	Uncarried bool
+	Uncarried bool `content:"clear"`
 }

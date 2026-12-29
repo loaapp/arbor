@@ -92,7 +92,7 @@ type StepModelCall struct {
 // when a merge patch cannot say the change (a member set to null).
 type StepState struct {
 	Changed     bool             `json:"changed"`
-	SHA256      string           `json:"sha256,omitempty"`
+	Digest      string           `json:"digest,omitempty"`
 	Document    json.RawMessage  `json:"document,omitempty"`
 	Release     string           `json:"release,omitempty"`
 	Before      *StepStateBefore `json:"before,omitempty"`
@@ -104,7 +104,7 @@ type StepState struct {
 // StepStateBefore is the actor's state before a step: its hash and, when
 // kept, its document.
 type StepStateBefore struct {
-	SHA256   string          `json:"sha256"`
+	Digest   string          `json:"digest"`
 	Document json.RawMessage `json:"document,omitempty"`
 }
 
@@ -384,10 +384,24 @@ func (u SessionViews) Step(ctx context.Context, c domain.Caller, step int64) (Se
 // documents by their hashes (StateDocs), the actor row's when the step's
 // is the actor's still, and the diff from before.
 func (u SessionViews) stepState(ctx context.Context, r sessionRead, agent string, ch domain.StateChange) (StepState, error) {
-	out := StepState{Changed: ch.Changed, SHA256: ch.SHA256}
+	out := StepState{Changed: ch.Changed, Digest: ch.Digest}
+	hasher := domain.StateHasher{Digester: digesterOf(u.Digester), Scope: domain.ContentScope(r.get.Session)}
+	holds := func(a domain.Agent, digest string) (bool, error) {
+		if len(a.State) == 0 {
+			return false, nil
+		}
+		h, err := hasher.Hash(ctx, a.State)
+		return h == digest, err
+	}
 	doc := func(sha string) (json.RawMessage, error) {
-		if a, ok := r.byID[agent]; ok && len(a.State) > 0 && domain.StateHash(a.State) == sha {
-			return a.State, nil
+		if a, ok := r.byID[agent]; ok {
+			same, err := holds(a, sha)
+			if err != nil {
+				return nil, err
+			}
+			if same {
+				return a.State, nil
+			}
 		}
 		if u.States == nil {
 			return nil, nil
@@ -396,16 +410,22 @@ func (u SessionViews) stepState(ctx context.Context, r sessionRead, agent string
 		return d, err
 	}
 	var err error
-	if out.Document, err = doc(ch.SHA256); err != nil {
+	if out.Document, err = doc(ch.Digest); err != nil {
 		return StepState{}, err
 	}
-	if a, ok := r.byID[agent]; ok && len(a.State) > 0 && domain.StateHash(a.State) == ch.SHA256 {
-		out.Release = a.StateRelease
+	if a, ok := r.byID[agent]; ok {
+		same, err := holds(a, ch.Digest)
+		if err != nil {
+			return StepState{}, err
+		}
+		if same {
+			out.Release = a.StateRelease
+		}
 	}
 	if !ch.Changed || ch.Before == "" {
 		return out, nil
 	}
-	out.Before = &StepStateBefore{SHA256: ch.Before}
+	out.Before = &StepStateBefore{Digest: ch.Before}
 	if out.Before.Document, err = doc(ch.Before); err != nil {
 		return StepState{}, err
 	}

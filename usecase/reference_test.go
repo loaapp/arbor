@@ -47,7 +47,7 @@ func TestConfigurationReferenceGroupsAsThePageDid(t *testing.T) {
 		{"Access", "role"}, {"Access", "capability"}, {"Access", "http"}, {"Access", "coding"},
 		{"Behavior", "var"}, {"Behavior", "app.model"}, {"Behavior", "model"}, {"Behavior", "prompt"}, {"Behavior", "tool"},
 		{"Behavior", "actor"}, {"Behavior", "app.guardrails"}, {"Behavior", "app.supervisor"}, {"Behavior", "app.loop"},
-		{"Behavior", "app.tools"}, {"Behavior", "schedule"},
+		{"Behavior", "app.tools"}, {"Behavior", "schedule"}, {"Behavior", "uploads"},
 		{"Limits and ends", "app.budget"}, {"Limits and ends", "app.caps"}, {"Limits and ends", "app.steps"}, {"Limits and ends", "app.lifetime"},
 		{"Limits and ends", "app.retention"}, {"Limits and ends", "app.artifacts"},
 	}, got)

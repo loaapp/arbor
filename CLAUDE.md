@@ -12,12 +12,21 @@ cmd/arbor/            main: cli.Main(os.Args[1:], arbor.WithDocs(docs.FS())) (th
                       release, label, ingress, revision, settings, draft, pull, npm, session, schedule, connection, quality, docs; node serve, node, run; operator admin, trace,
                       stats, soak, seed, build)
 domain/               entities, abstractions, validation, identity/authz, contract suites (coordtest, ephemeraltest, artifacttest). Imports nothing of ours,
-                      reads nothing of the process (no os) and has no exported package variable (a default is a function)
-usecase/              use cases (commands and queries); imports domain, catalog, directory, telemetry (the metric samples) and jsonmerge (the step drawer's state diff)
+                      reads nothing of the process (no os) and has no exported package variable (a default is a function);
+                      domain/check.go is the consistency checker's vocabulary (CheckFinding, the checks of one session's rows);
+                      domain/coordtest/stress adds its checks to a sequential run by Budget.Consistency, off, set by no
+                      environment variable
+usecase/              use cases (commands and queries); imports domain, catalog, directory, telemetry (the metric samples) and jsonmerge (the step drawer's state diff);
+                      usecase/check.go is the consistency checker (docs/2026-12-16-design-consistency-checker.md): a read-only
+                      sweep, bounded by a budget of rows and resumed by a cursor, of closed and archived sessions against the
+                      kernel's stores and the modules' rows (ModuleChecker), and the residue of an erase or a purge; one runs at
+                      a time on a node, it reports and changes nothing
 runtime/              the node: dispatch, claims, turns, commits, watchdog, pump; imports domain and telemetry only
 module/               the resource module interface (docs/2026-10-04-design-resource.md): Module and its six faces, the Registry,
                       Serve (a route's action checked first); module/moduletest: Run (the checks every module's tests
-                      call) and Counter (a reference module, tests only). Imports domain only; the root wires it
+                      call) and Counter (a reference module, tests only); module.SessionChecker is the optional face of a module
+                      that checks the rows it keeps for sessions against the kernel (the outbound, quality and schedules modules
+                      answer it; the root's check_modules.go hands the checker those that do). Imports domain only; the root wires it
 module/memory/        the memory module (docs/2026-10-04-design-resource.md §3): notes on two axes (across × among), working memory
                       (session/actor), remember/recall/forget, the window's notes and index, routes, lifecycle. Its own
                       Store: store/memory, store/sqlite, store/postgres (its own memory_ tables and migration, on the
@@ -25,6 +34,19 @@ module/memory/        the memory module (docs/2026-10-04-design-resource.md §3)
                       suite in module/memory/storetest. A module imports domain and module only, its stores also their
                       module and the drivers; no module imports another; domain, usecase, runtime and loop reach a
                       module only through the module interface (the root wires it: memory_module.go)
+module/<name>/sealed/ the content codec over a module's store (docs/2026-12-26-design-content-encryption.md §9, wave C7), one package per
+                      module (memory, artifacts, quality, coding, outbound, schedules; connections holds no content): Wrap(store,
+                      domain.ModuleSealer) is the module's Store with its text sealed on a write and opened on a read, under the
+                      scope the row belongs to (domain.ModuleSealer.RowScope: a session's content scope read from the session
+                      row at each call, never cached, else the partition's, else the app's; a value read under another scope is
+                      internal.content_scope, a plain one internal.content_unsealed). The root wraps each store where the node
+                      seals (deps.moduleSealer, built in app.go before the modules, which now take the sealed kernel store and
+                      blob store; the concrete stores are made on storeBase(coord), the store the codec sits over). What is sealed
+                      is the `content:"seal"` fields of the module's rows, what stays clear is `clear` (a memory note's key, owner and
+                      among, owner D5; ids, statuses, counters, leases); each module's row structs are classed by
+                      internal/boundaries (content_rows_<module>_test.go add them to TestEveryRowFieldIsClassed). A module's
+                      TestContractSealed runs its whole storetest through the codec on every store. Each imports domain, module
+                      and its own module only
 module/artifacts/     the artifacts module (docs/2026-10-04-design-resource.md §4): named, versioned documents (uses.artifacts.kinds),
                       one set of operations for every caller (list, get, versions, write/patch/delete idempotent on the
                       call id, search over the kinds and the bundle's docs/), access by granted actions
@@ -63,9 +85,30 @@ module/coding/        the coding module (docs/2026-11-09-design-coding-tools.md)
                       IsSecretRef: domain.IsSecretRef, since the engine decides nothing about a secret reference); engine/fault (the engine's own error, the same envelope as
                       domain.Error, each read by the other through the Envelope… methods); engine/files (the path rules),
                       engine/gitws, engine/sandbox (Seatbelt, bubblewrap), engine/proxy (the egress per workspace),
-                      engine/state (the state of one workspace), and egress/ (the address guard). Every workspace is local,
-                      its tree on the node (a node that shares a fleet
-                      refuses one, conflict.coding_fleet).
+                      engine/state (the state of one workspace), and egress/ (the address guard). A workspace is local,
+                      its tree on the node (a node that shares a fleet refuses one, conflict.coding_fleet), unless its
+                      environment's coding.workspace.provisioner puts it on a host (below).
+                      The place (place.go): where one workspace's tree and processes are, the one seam every operation of the
+                      methods and the ws_ tools goes through (the module reaches an engine by no other way,
+                      TestOnlyThePlaceReachesTheEngine); localPlace (place_local.go) is the node's own engines, remotePlace
+                      (place_remote.go, place_remote_relay.go) a host's daemon, reached through the module's own Daemon interface
+                      (daemon.go: Deps.Dial, which the root implements over tools/mcp; Deps.HostToken derives each host's bearer
+                      token). A workspace on a host keeps its host's placement on its row (coding_workspace: backend, handle,
+                      endpoint, state provisioning|open|stopped|lost|closed, generation, a version swapped by Store.SetHost) and the
+                      environment's own id once in coding_environment (Store.Environment), which labels the hosts. Its life is
+                      passes any node may run under the row's lease (Module.Run): remote_open.go and remote_advance.go (the
+                      provisioner makes the host, the daemon is told its setup and long-polled to ready, the actor is told by
+                      the coding.host notice), remote_process.go (a daemon never calls the node, so the node polls the
+                      processes of a workspace with a held wait and posts the process notice a local engine's wake posts),
+                      remote_save.go (the daemon commits and pushes the workspace's branch at a close and before an idle stop),
+                      remote_life.go (the idle stop, the restart, the rebuild of a lost host from its saved branch),
+                      remote_sweep.go (the orphan sweep: a listed host no row claims is destroyed after a grace), remote_env.go
+                      (coding.env resolved on the node, sent with each command alone) and remote_version.go (a host whose daemon
+                      is not the Workspace version the node links is not opened). A command is judged on the node before the
+                      host is reached; the daemon runs what it is sent. The node's flags: --coding-docker-image,
+                      --coding-docker-seccomp and --coding-docker-scope (the Docker backend, none built without an image),
+                      --coding-host-max-cpus|max-memory-mib|max-pids (ceilings over coding.workspace.host.*),
+                      --coding-host-deadline|reconcile|poll|idle-stop and --coding-host-allow-dev-build.
                       The actor (the SDK's workspace, sdk/src/workspace.ts, beside relay() and the A2A task): its methods
                       (open, close, checkpoint, answer, and read|write|edit|list|glob|grep|shell|process|browser|status|diff|log|
                       commit|checkout|push) are the workspace actor's recorded calls, a refusal a reply the agent reads; an agent
@@ -88,8 +131,40 @@ module/coding/        the coding module (docs/2026-11-09-design-coding-tools.md)
                       deadline), the browser (browser.go: playwright-mcp per
                       workspace through the root's tools/mcp, a screenshot an image part).
                       The engines' states are under --coding-home; the policy is the environment's coding.* (module/coding.Config),
-                      read at an open. Imports domain and module and, of the workspace module, engine, engine/fault, engine/files, engine/gitws,
-                      engine/proxy, engine/sandbox and engine/state/files. The root wires it: coding_module.go
+                      read at an open. Imports domain and module, its own control, provision and remote, and, of the workspace
+                      module, engine, engine/fault, engine/files, engine/gitws, engine/proxy, engine/sandbox and
+                      engine/state/files. The root wires it: coding_module.go, with coding_hosts.go (the Docker backend from the
+                      flags, the host tokens derived from a key kept in the secret plane, the Workspace version a daemon must
+                      report) and remote_dialer.go (the Daemon over tools/mcp/remote.go, every address through the egress guard)
+module/coding/provision/ the coding module's seam to the machines a remote workspace runs on (docs/2026-12-15-design-remote-workspaces.md
+                      §4): provision.Provisioner makes a host for one workspace, stops it keeping its disk, starts it, destroys
+                      it with its disk, lists and describes hosts; it is consulted at an open, a stop, a restart and an end, never
+                      on a tool call, and does not route or say when a daemon is ready (Status, Get and List read hosts). Memory is its in-memory
+                      implementation with the backend's failures; provision/provisiontest is the one contract suite both run.
+                      Imports domain only
+module/coding/provision/docker/
+                      the Docker backend of the provisioner, on Docker's own Go client (github.com/moby/moby/client): a
+                      container per host with two named volumes (its tree and the daemon's data), a network per scope, every object labelled
+                      (run.loa.arbor.workspace-host, scope, session, generation, environment), the daemon's address published on
+                      loopback. The one package that imports the Docker client (TestDockerClientStaysApart); its tests ask
+                      tooltest for Docker. Imports domain and provision (docs/docker-workspaces.md is the operator's page, and
+                      scripts/workspace-image.sh builds the image from the Workspace version the node links)
+module/coding/control/ the client of a Workspace daemon's control routes, beside its tools and behind the same bearer token: setup
+                      (PUT /control/setup: the remote, branch, author, credential), status (GET /control/status, long-polled) and
+                      save (POST /control/save: commit and push the workspace's branch); plain HTTP and JSON, a daemon's refusal
+                      crossing as a domain.Error with its own code. control/controltest is its stand-in daemon. Imports domain only
+module/coding/remote/ the translation between the workspace actor's operations and a daemon's workspace/1 tools, over the Daemon
+                      the module hands it: Do maps one operation to the tools that make it (one table, table.go, and a test fails
+                      when the module gains an operation the table does not decide) and returns the engine's own reply types, so
+                      a remote workspace answers as a local one; the process table and CheckOutput serve the module's polling.
+                      It decides nothing of the node's (the command's judgement, the policy, the row). Imports domain and, of
+                      the workspace module, engine (its reply types)
+module/coding/daemontest/
+                      a stand-in Workspace daemon for tests (a path ending in test): the workspace module's own tool set over its
+                      engine's test fixture behind its MCP binding, the control routes of controltest beside it, git_push
+                      served for real against a bare repository it owns, the credential judged as the daemon does; the
+                      conformance suite of workspace/1 runs against it. Imports controltest and tooltest and, of the
+                      workspace module, the packages workspaceImports lists for it
 module/outbound/       the outbound module (docs/2026-10-04-design-resource.md §5): an ingress's outbound target (Ingress.Outbound, written
                       through the draft) pushes the stream of the root a session opened through it talks to, to a webhook, one POST
                       per entry, at least once, Idempotency-Key <session>:<ingress>:<pos>, signed; a cursor per (session,
@@ -114,7 +189,7 @@ module/quality/       the quality module (docs/2026-10-04-design-resource.md §7
                       (each with its source: on_demand, a run of its kind, a probe, a monitor); cases (immutable but for their
                       marks, holdout and regression; one owner each, an experiment or a benchmark, a copy when kept into
                       another; a prefix captured from {session, at} through a hook the root hands it, quality.Archiver
-                      over usecase.ArchiveFile, into the node's ArtifactStore under quality.Home(app), named by its
+                      over usecase.ArchiveFile, into the node's ArtifactStore under quality.Home(app, origin partition), named by its
                       SHA-256, gone with the last case holding it); benchmarks (the standing owner: bands, a score per
                       revision); experiments (a base revision, candidates cN, proposed → run → dropped | promoted, a
                       gather, the deciding evals and an objective, a conclusion); runs, one row for every owner
@@ -172,6 +247,8 @@ storeerr/             the one classifier of a store driver's errors every store'
                       import nothing of ours, storeerr/sqliteerr (database/sql over modernc.org/sqlite), storeerr/pgerr
                       (pgx, pgxpool, by SQLSTATE) and storeerr/rediserr (go-redis, by the server's error reply; the Redis
                       store's) each its own driver alone; their tests produce every case for real
+agentcoreruntime/     `arbor admin runtime`'s engine: an AgentCore runtime made, read, listed, re-hashed and deleted over the AWS
+                      SDK's control client, each waiting by the injected clock; runtimetest its fake control plane
 uplink/               the Uplink protocol, uplink/1 (docs/uplink-protocol.md): a reverse HTTP tunnel over a WebSocket a node
                       dials to an edge. uplink is the contract, no I/O (the ten frames, Encode/Decode, strict; the limits, the
                       close and reset codes, the subprotocol uplink.1 and the version uplink/1, the route rules and their
@@ -204,12 +281,111 @@ secrets/              the secret plane, a third plane beside the catalog and the
                       scope: env, app/<app>, app/<app>/partition/<key>, app/<app>/participant/<subject>), with
                       store/memory|sqlite|postgres on the node's handle and the suite storetest; secrets.Plane (every
                       value sealed by the node's domain.Cipher under its scope; put, put at a version (PutIf: 0 if
-                      absent, one winner), rotate with a grace, erase);
+                      absent, one winner), rotate with a grace, erase); the node's own records (the kind KindNode, at the
+                      environment scope: the names domain.NodeSecretNames lists, fleet-key.* and coding-host-key, put and read
+                      through Plane.NodePutIf and NodeValue, never a secret a reference reads: a reference naming one is refused at
+                      its resolution (secrets.ResolveRef) and by every writer of a configuration value (domain.CheckNoNodeSecretRef), and no secret is written under one at any scope);
                       secrets.Chain, the node's SecretResolver (participant, partition, app, environment by
                       domain.SecretContext, then the node's environment or WithSecretResolver's; a cache by version,
                       Postgres's notify); secrets.EnvelopeCipher (AES-256 keys per scope wrapped by the parent's, the
-                      root from --master-key-ref; Rotate, Destroy: erase is key destruction); secrets.ResolveRef and
+                      root from --master-key-ref; Rotate, Destroy: erase is key destruction); secrets.ResolveRef,
+                      secrets.ResolveTemplate (a header value's references resolved first, its {app} and {partition}
+                      placeholders substituted into the literal text after and never scanned again) and
                       secrets.Env, the one environment read. Imports domain only; its stores also secrets
+content/cipher/       the built-in content cipher (docs/2026-12-26-design-content-encryption.md): domain.ContentCipher over a
+                      domain.KeySource: AES-256-GCM with a random nonce per value (sealed text enc1.<alg>.<keyid>.<data>,
+                      domain.ParseSealed), the keyed HMAC-SHA-256 digest under the scope's digest key (C6, D15: a key of its own, random, never derived from the data key, never moved by Rotate, replaced only by KeySource.ReplaceDigestKey, destroyed with the scope; lineage `<scope>#d<n>`, `domain.DigestKey`), STREAM-style chunked
+                      AEAD for blobs (1 MiB segments). Imports domain only; key derivation is domain.DeriveKey alone
+                      (TestContentCryptoStaysApart). Its suite is domain/ciphertest (Fake, an in-memory KMS-like KeySource);
+                      arbor.WithContentKeySource / WithContentCipher plug another (the kernel's content seals through them since C3)
+content/kernel/       the content codec over the kernel's store (docs/2026-12-26-design-content-encryption.md §9, waves C2 and
+                      C3): a stateless decorator in the shape of store/routed. Wrap is the identity (a clear node); Seal(inner,
+                      cipher) seals every content field on a write and opens it on a read, through a domain.ContentCipher, under
+                      the write's scope {app, partition} (the class and the scope are bound as associated data), and refuses a
+                      write that states no scope (conflict.content_scope, on every write path: commit, message, events,
+                      participant, root instance, fork, import). The root seals where a content cipher or key source is given
+                      (app.go, beneath the chaos decorator; a test configuration until C9). Imports domain only. The stored form:
+                      a payload whose rule (domain.PayloadPolicy) is a head is `{<clear head members>, "$enc": <seal of the whole
+                      original>}`, so a read returns the original bytes exactly (the head, which SQL may rewrite or read, wins
+                      where it differs); a payload with no head is a JSON string of the sealed text; an outcome's
+                      successor.params is sealed in place too (a procedure copies it unread); a projection is its clear head
+                      {status, phase, inbox, join, held_n} beside $enc (a listing counts held calls from held_n); a participant's
+                      name, a state, a step's entries, notes and the lifecycle call's successor and export are sealed values.
+                      Blobs are sealed at random and named by the keyed digest the codec computes in Go (StepCommit.EntriesDigest,
+                      Send.Digest, OutboxEvent.PayloadDigest, TurnStep.EntriesDigest: write-side hints a read zeroes), so dedupe,
+                      fork sharing and the garbage rule match on the digest; SQL-made blobs stay plain SHA-256. A row's scope is
+                      read back from the row (content_scope on message, agent, turn_step, ledger_event, outbox_event and
+                      lifecycle_call, written by the store from the session row, never from the caller). A fork or an import of sealed content
+                      (wave C4, fork.go, import.go): the ids a fork or an import renames live inside sealed values, which the
+                      store cannot read, so the codec renames them in Go, in plaintext: it reads the origin through its own
+                      opened reads, plans the fork exactly as the store does (domain.PlanFork, one rule), takes the values the
+                      plan changed from the origin's (ForkPlan.Changes), seals each anew under the origin's scope with its
+                      keyed digest and hands them down with the command (ForkCmd.Rewrites, ImportCmd.Rewrites:
+                      domain.ForkRewrites by the origin's actor id, message seq or position; a state or a projection's sealed
+                      text, a step's entries, notes and digest, an outbox row's stored form). A store given rewrites renames the
+                      clear heads as it does a clear row's, writes the sealed values it is handed in place of the origin's
+                      (memory and SQLite: plan.OwnBlob; Postgres: fork_session's p_rewrites with _with_enc and _merge_rewrite)
+                      and keeps no rekey-on-read for that fork (fork_ids NULL, fork_end 0); a plain node keeps the read-time
+                      rename and passes none. A value the rename leaves alone is shared with the origin as a clear fork's is.
+                      Fork is O(session) in crypto and sealed forks of sealed forks rename once. What a write
+                      carries (domain/contentscope.go, D4): StepCommit, TurnStep and every other content write (Message,
+                      LedgerEvent, Participant, RootInstance, ForkCmd, ImportCmd) state the session's id and the content scope
+                      {app, partition} (domain.ContentOwner, from domain.ContentOwnerOf of the session row the runtime or use
+                      case holds); every store refuses a stated scope that is not the session row's, conflict.content_scope (a
+                      zero one states none and is not checked by a store: the codec is the strict one). The environment keeps its
+                      content mode, plain or sealed, as the node record content-mode (content_mode.go, once, Plane.NodePutIf):
+                      a node of the other mode refuses the database, conflict.content_mode. Which fields are content: the
+                      `content:"seal|head|clear|detect"` tags on the rows' structs and domain/contentpolicy.go (PayloadPolicy by
+                      record and kind, NotePolicy, FieldHead: the clear head of a payload); internal/boundaries holds them
+                      (TestEveryRowFieldIsClassed, TestEveryStoreMethodIsClassedForContent, with content_modules_test.go for the
+                      modules' stores). domain/coordtest.Stating wraps a store so a suite's writes state their scope, as the
+                      callers do, under the sealing codec
+content/artifact/     the content codec over the blob store (docs/2026-12-26-design-content-encryption.md §11, wave C5):
+                      Seal(inner, cipher, scopes) is a domain.ArtifactStore (and a domain.ArtifactSealer) that seals every blob
+                      with the chunked AEAD (SealStream: 1 MiB segments, class artifact.blob and the ref as associated data)
+                      and stores it through PutNamed under the plaintext's keyed ref (art_ + the Digester's digest under the home's scope, RefOf; record Bytes = the plaintext's length; mime and
+                      creator clear; the description sealed in place, class artifact.description/<ref>, under the home's
+                      scope). A read opens it; GetRange (on the ArtifactStore since C5: a ranged read, ArtifactRange{Artifact,
+                      Data, Total}) reads and decrypts only the segments a range spans. A blob that is not a sealed stream is
+                      internal.content_unsealed, never returned as it is (fail closed); a home in none of the placements below is
+                      internal.content_home. HomeScopes(sessions) places a home on a scope: a session id on
+                      domain.ContentScope of its row (read at each call, never cached), artifacts~<app>~p~<partition> on the
+                      partition, artifacts~<app>~app on the app, quality~<app>~p~<partition>~prefixes and
+                      coding~<app>~p~<partition>~outputs on the partition (owner D16, wave C7: the module's home carries the
+                      partition, quality.Home(app, partition) and coding.Home(app, partition), so a partition's erase makes its
+                      prefix files and screenshots unreadable by destroying its key; the home with no partition,
+                      quality~<app>~prefixes and coding~<app>~outputs, is the app's own scope), and
+                      catalog~<app>~packages (code) on none: stored as it is (TestEveryModuleHomeHasAPlacement pins the
+                      module functions to the parser). ArtifactSealer.PutIn and CopyIn put into a session home whose row is not written yet under the scope the caller states (the fork's and the import's own blobs are written before their rows, C4; the row, when it exists, decides, and a scope that is not its own is conflict.content_scope). Copy inside one scope is the store's own copy (the sealed bytes, no
+                      bytes through the node); across scopes it is refused (conflict.content_scope: a ref is keyed per scope, so
+                      the copy keeps no ref; a caller reads and Puts in the destination, as a fork does); sealed to clear or the
+                      reverse likewise. An upload may be sealed under its
+                      uploader's participant scope (PutUnder, which usecase.Blobs.Put calls when the app's uploads.seal_under,
+                      domain.UploadSettings, is participant): the stream names its scope, a read tries the home's scope then the
+                      creator's participant scope in the home's app, and a participant whose key was destroyed answers
+                      not_found.cipher_key (the attachment read's "file removed"). A ref is a keyed digest (C6, D2), so one plaintext in
+                      one scope has one seal and two scopes hold different refs for one document (nothing is comparable across
+                      scopes; two uploaders of the same bytes each get their own ref); PutNamed on a sealing store verifies the
+                      caller's ref against RefOf (conflict.content_ref). A state document's ref is the same digest
+                      (domain.StateHasher over the session's scope: the arbor.state note is {digest, before?}). The root wraps the node's store beside the kernel's (app.go).
+                      Imports domain only
+content/ephemeral/    the content codec over the ephemeral store (docs/2026-12-26-design-content-encryption.md §10 and A.6, wave
+                      C8): Seal(inner, domain.ModuleSealer) is a domain.EphemeralStore (and a domain.EphemeralSealer) that seals
+                      what a session's keys hold (domain.IsContentKey: outbox:, deltas:, context: and kv: keys): the fields
+                      payload and text of a stream entry, a ctx.kv hash's values, a context cache's value. The keys, a hash's field
+                      names, every other field of an entry (kind, epoch, for, at, prev, trace_context) and every key that is no
+                      session's content (the fleet's, node events, telemetry, the series) stay clear. A value is sealed under the
+                      session's scope (domain.ContentScope of its row, read at each call and never cached; a read looks a session
+                      up once per call whatever the entries) with a class that names its place (ephemeral.stream.<field>/<session>/<key
+                      name>, ephemeral.hash/…/<field>, ephemeral.value/…), so a value moved to another field, key or session does
+                      not open; a value not sealed where a sealed one is required is internal.content_unsealed (fail closed). The
+                      per-token path asks the scope once a turn (EphemeralSealer.SessionScope) and appends through AppendStreamIn,
+                      which reads no row. The tail, the outbound reader, the pump's readers and every use case read opened text
+                      because the root hands them the sealed store (app.go, over the timed store, beneath the chaos decorator); the
+                      blocking read's probes (Waiting, ReadersWaiting, KeyCount) pass through. Imports domain only
+content/sealtest/     what the tests of the modules' sealed stores share (a path ending in test): a domain.ModuleSealer over the
+                      built-in cipher and the fake key source, and Sessions standing in for the kernel's rows. Imports domain,
+                      domain/ciphertest and content/cipher
 tokens/               the token source, the node's own credential at the outside issuer (docs/2026-11-11-design-identity.md §9):
                       tokens.Source, the domain.TokenSource (a token by audience, app and scope: an ES256 client
                       assertion signed through go-jose with the fleet's active key, read at each assertion; a
@@ -224,7 +400,26 @@ tokens/               the token source, the node's own credential at the outside
                       secret plane at the environment scope (arbor.FleetKeys, token_source.go: fleet-key.<kid>, the
                       PKCS #8 in base64, and fleet-key.active; refused on a node that stores in clear) and builds
                       App.TokenSource from --identity-issuer and Config.IdentityClient, its spans arbor.tokens.fetch
-                      on the transport; nothing consumes it yet. Imports domain and go-jose
+                      on the transport; consumed by the client_credentials credential source. Imports domain and go-jose
+credentials/          the credential sources (docs/2026-12-20-design-credential-sources.md): a bearer token a model
+                      header names as `${credential:<name>}`, filled per request by model/providers' transport, https
+                      only (http for loopback), to a host and port the source lists, for the apps it lists. Sources are
+                      not settings keys: they are the operator's node file (--credential-sources, read at boot and on
+                      SIGHUP), and an app may only name one it is listed for (SettingsWalk.WithCredentialRules, again
+                      at use). The cache core (served to its expiry, never past it; refresh past two thirds of a life
+                      clamped to 24h; one fetch at a time, bounded; backoff on every failure; a 401 expires it once),
+                      Memory and credentialstest import domain only; kinds: exec (credentials/exec, a program under
+                      --credential-exec-dir, with `aws_identity: true` an opt-in to a fixed list of the node's AWS_* names (domain.CredentialAWSIdentityEnv) beside its `env`, the one package under credentials/ that imports os/exec,
+                      TestCredentialsSpawnNoProcessOutsideExec), client_credentials (the node's tokens.Source) and
+                      aws_web_identity (credentials/awsfed: sts:GetWebIdentityToken on the node's own AWS identity,
+                      the only importer of service/sts, TestSTSClientStaysApart). A token is never logged, stored or
+                      put in an error; the root wires it (credential_sources.go)
+credentials/githubapp/ the github_app connection recipe's minter (docs/2026-12-15-design-remote-workspaces.md §6): installation
+                      tokens narrowed to one repository and to contents read or write, the App's assertion signed RS256 with
+                      golang-jwt and its private key read from the secret plane at each mint and kept nowhere; one
+                      credentials.Source for each (recipe, app, partition, repository, permission); the coding module asks it
+                      through domain.GitTokens (Deps.GitTokens; coding.repo.<alias>.connection) and tells a host the token's own
+                      expiry; githubapp/githubapptest is GitHub's token endpoint in process. Imports domain and credentials
 store/memory/         in-memory implementations of every kernel abstraction
 store/postgres/       CoordinationStore implementation (stored procs, LISTEN/NOTIFY)
 store/postgres/plans/ the Postgres store's plan tests that need none of its test-only exports: tests only (build tag
@@ -243,12 +438,14 @@ store/plantest/       what the Postgres store's test packages share: the seeding
 store/redis/          EphemeralStore implementation (targets MemoryDB in prod: cluster mode, hash-tag keys);
                       a write of several commands is one Lua call, never a MULTI/EXEC transaction
                       (`TestNoTransactionalPipelineInTheStore`: a refused MULTI leaves go-redis's connection with
-                      replies unread)
-store/localfs/        ArtifactStore on a local directory (S3 stand-in)
+                      replies unread); the node reaches it through redis_spec.go (a host:port, or a redis:// or rediss:// URL with a user, a CA file and a ${NAME} password reference, never a literal password: docs/model.md "The node's connection to Redis")
+store/localfs/        ArtifactStore on a local directory (S3 stand-in); PutNamed and GetRange (a ranged read) beside Put and Get
 archive/              the archive file of a closed session (docs/2026-10-04-design-archive.md §2): gzip JSON Lines with a versioned
                       header, a streaming writer and reader over domain's rows; imports domain only
 httpapi/              REST + SSE; exports the edge's envelope and stream (WriteError, StatusOf, WriteJSON, DecodeJSON,
-                      NewSSE), the edge's own and nodemod's, and each route's body as a view (StatsView, LedgerView, ...)
+                      NewSSE), the edge's own and nodemod's, and each route's body as a view (StatsView, LedgerView, ...);
+                      the consistency checker's two admin reads, GET /v1/admin/check and POST /v1/admin/check/residue (admin:read,
+                      a read in both), reached by `arbor admin check run|residue`
 nodemod/              arbor:node (docs/2026-10-11-design-node.md): Arbor's own API from actor code, the use cases called in
                       process under the environment's policy (capabilities["arbor:node"]: scopes, apps), each call a
                       recorded host call; the root wires its Node over arbor.App's use cases (node_module.go)
@@ -339,9 +536,10 @@ arbortest/            the test harness: arbortest.New(t) boots a node on the mem
                       an injected clock, deterministic ids and random (Publish, PutSettings, Open, Say, WaitLedger);
                       helpers.go is what the end-to-end tests share across packages (CallAs, Call0, ArchiveAs, ...,
                       a session use case called as the edge would; HTTPGet, HTTPPost, HTTP; the fixture apps)
-tooltest/             one decision for every test that needs a tool CI is supposed to have (git, tsc, node, bash, python3,
-                      the SDK's generated declarations): run, skip or fail by ARBOR_REQUIRE_TOOLS; names.txt holds the names for
-                      a shell step; imports the standard library alone. module/coding/sandboxtest is the same decision for a
+tooltest/             one decision for every test that needs a tool CI is supposed to have (git, git-http-backend, docker, tsc, node,
+                      bash, python3, the SDK's generated declarations; docker names the executable only, and a test that needs
+                      the daemon asks the daemon itself and fails where docker is required and it does not answer): run, skip
+                      or fail by ARBOR_REQUIRE_TOOLS; names.txt holds the names for a shell step; imports the standard library alone. module/coding/sandboxtest is the same decision for a
                       sandbox strategy (ARBOR_REQUIRE_SANDBOX), kept apart since it falls under module/coding's import rule
 tests/                the root package's heaviest end-to-end tests, a package per area so no one -race package
                       runs past about five minutes: chaos (the decorator over every store), scenarios (the stories
@@ -360,13 +558,13 @@ sql/                  symlink to store/postgres/sql/: numbered .sql files, all C
                       or postgres.Migrate (the files are also go:embed-ed there, which is why they live under the package)
 ```
 
-- **Import rules are enforced by `internal/boundaries`.** Exported packages never import `internal/`. `domain` and `telemetry` import nothing of ours (`telemetry/fleet`, the fleet's read side, imports `domain` and `telemetry`; `telemetry/telemetrytest` imports `telemetry`); the kernel's stores (`store/routed` among them) import only `domain`, and every SQL store (the kernel's, the planes', the modules') may import `storeerr`, the classifier of its driver's errors, which imports nothing of ours, and the Redis store (`store/redis`) imports `storeerr` and `storeerr/rediserr` beside `domain` (`storeerr/sqliteerr`, `storeerr/pgerr` and `storeerr/rediserr` only `storeerr`, each its own driver and never another's, so no SQL classifier links the Redis client and the Redis one links no SQL driver: `TestStoreErrDriversStayApart`); `module` (the interface itself, exactly) imports only `domain` and, like `module/moduletest`, no module; `catalog`, `directory` and `archive` import only `domain` (the catalog also `jsonmerge`, for the settings documents' merge; the planes' stores and suites also their own package); `auth` imports `domain` and `directory` (its contract suite, `auth/authtest`, only `domain`; the generic OIDC implementation, `auth/oidc`, only `domain` and the workspace module's `egress`, the address guard, and its fake issuer, `auth/oidc/fakeissuer`, nothing of ours), and JOSE (`github.com/go-jose/go-jose/v4`) is imported only by those two and the token source (`TestJOSEStaysApart`, its list `joseImporters`; the node's own tokens stay on `golang-jwt`); `tokens` (the token source) imports `domain`, never the secret plane or telemetry (the root implements its `Keys` over the plane and records on its transport), and its suites, `tokens/tokenstest`, `domain` and `tokens`; `usecase` imports `domain`, `catalog`, `directory`, `telemetry` and `jsonmerge` (the step drawer's diff of two state documents); `secrets` imports only `domain` (its stores and suite also `secrets`), and the model packages may import it; `crypto/rand` only where `TestCryptoRandWhereListed` lists it (domain's seed, the root's codes and TLS keys, the envelope cipher's keys, the fleet's key in `tokens`); a binding with a stream target is built in non-test code only where `TestNothingMakesATypedStreamBindingUnannounced` lists it (`streamTargetMakers`: `domain.StreamBinding`, `PlanFork` and the stores' row scans), since a typed stream binding's read walks the actor's earlier rows (`docs/2026-11-15-report-typed-stream-read.md`), and a new maker first runs its backward search one statement a chunk with its plans checked; `uplink` (the Uplink's contract) imports nothing of ours, `uplink/edge` and `uplink/uplinktest` only `uplink`, and the WebSocket library (`github.com/coder/websocket`) is imported only by those two (and `uplink/client` when built; `TestUplinkStaysApart`, its list `websocketImporters`); `nodemod` (arbor:node) imports `domain`, `script`, `usecase`, `catalog` and `telemetry`; `runtime`, `loop` and `script` never import `catalog` (the engine reads the session's pinned definition, `domain.Definition`, and code by digest through `domain.CodeSource`); `runtime` imports only `domain` and `telemetry`; a resource module (`module/<name>`) imports only `domain` and `module` (the artifacts module also `jsonmerge`, `jsonschema`, `textindex`, which import nothing of ours; the console module also `jsonmerge`; the schedules module nothing more, the quality module its own `module/quality/check` and `module/quality/match`, which import only `domain`, the coding module also the workspace module's `engine` packages it is listed with), its stores (`module/<name>/store/*`) also their module, and no module imports another. The packages of `github.com/loaapp/workspace` (Loa's workspace project, another Go module: the engine, one workspace's, and its leaves `engine/fault`, `engine/files`, `engine/gitws`, `engine/proxy`, `engine/sandbox`, its state `engine/state` with `engine/state/files`, and the address guard `egress`) are imported only where `workspaceImports` lists them, each package with exactly the packages listed (`TestTheWorkspaceModuleIsImportedWhereListed`; tests not held), and that module imports nothing of Arbor: `module/coding` the engine, `engine/fault`, `engine/files`, `engine/gitws`, `engine/proxy`, `engine/sandbox` and `engine/state/files`; `module/coding/host` (what an embedder keeps around the engine: the held waits, the wire names the engine dropped, the shell's approval, the words of the next call) the engine and `engine/fault` and nothing of Arbor; the root `engine/gitws`, `engine/proxy`, `engine/sandbox` and the address guard; `cli` only `engine/sandbox` (the sandbox helper); and the address guard is imported by `auth/oidc`, `module/outbound`, `script/httpmod` and the root. The coding module's own store (`coding.Store`: the workspaces, the approvals and the held waits, `coding_workspace`, `coding_approval`, `coding_wait`), its stores `module/coding/store/*` and its suite `module/coding/storetest`, see `domain`, the module (and so `module/coding/host`) and `storeerr`, nothing of the workspace module. Only the root package, the stores, `domain/coordtest` and `arbortest` hold `domain.CoordinationStore` in a struct field or parameter. `domain` and every package under it import no `os`, `os/…` or `syscall` and declare no exported package variable (`TestDomainHoldsNoMutableStateAndReadsNoEnvironment`; its two lists name the exceptions with their reasons: the stress harness's `ARBOR_STRESS_*` and trace files, and `coordtest.T0` until it becomes a function). Non-test code outside the root package, `cli`, `cmd` and the test helpers (a package with a path segment ending in `test`) never reads the wall clock (`time.Now`, `time.Since`, `time.Until`) or mints a `uuid.New*` (`TestNoWallClockOrRandomIDsOutsideTheRoot`), and imports `math/rand` only where `TestNoMathRandInATool` lists it (the generator behind `domain.Random`, two retry jitters), never in a package that holds a tool. No non-test file logs through slog without its context: a line is `InfoContext(ctx, …)` and its siblings, so the OTEL bridge stamps the turn's and the step's span on it, outside a short list of lines with no context in scope (`TestLogLinesCarryTheirContext`). `TestNothingMakesATypedStreamBindingUnannounced` fails when non-test code outside `domain.StreamBinding`, `PlanFork` and the stores' row scans builds a binding with a stream target (a typed stream binding's read walks the actor's history, 1.4 s at 12,000 delivered rows, `docs/2026-11-15-report-typed-stream-read.md`); a creator first runs the backward search as one statement per chunk with its plans checked, then lists itself in `streamTargetMakers`. Change the test and this list together, never one alone.
+- **Import rules are enforced by `internal/boundaries`.** Exported packages never import `internal/`. `domain` and `telemetry` import nothing of ours (`telemetry/fleet`, the fleet's read side, imports `domain` and `telemetry`; `telemetry/telemetrytest` imports `telemetry`); the kernel's stores (`store/routed` among them) import only `domain`, and every SQL store (the kernel's, the planes', the modules') may import `storeerr`, the classifier of its driver's errors, which imports nothing of ours, and the Redis store (`store/redis`) imports `storeerr` and `storeerr/rediserr` beside `domain` (`storeerr/sqliteerr`, `storeerr/pgerr` and `storeerr/rediserr` only `storeerr`, each its own driver and never another's, so no SQL classifier links the Redis client and the Redis one links no SQL driver: `TestStoreErrDriversStayApart`); `module` (the interface itself, exactly) imports only `domain` and, like `module/moduletest`, no module; `catalog`, `directory` and `archive` import only `domain` (the catalog also `jsonmerge`, for the settings documents' merge; the planes' stores and suites also their own package); `auth` imports `domain` and `directory` (its contract suite, `auth/authtest`, only `domain`; the generic OIDC implementation, `auth/oidc`, only `domain` and the workspace module's `egress`, the address guard, and its fake issuer, `auth/oidc/fakeissuer`, nothing of ours), and JOSE (`github.com/go-jose/go-jose/v4`) is imported only by those two and the token source (`TestJOSEStaysApart`, its list `joseImporters`; the node's own tokens stay on `golang-jwt`); `tokens` (the token source) imports `domain`, never the secret plane or telemetry (the root implements its `Keys` over the plane and records on its transport), and its suites, `tokens/tokenstest`, `domain` and `tokens`; `usecase` imports `domain`, `catalog`, `directory`, `telemetry` and `jsonmerge` (the step drawer's diff of two state documents); `secrets` imports only `domain` (its stores and suite also `secrets`), and the model packages may import it; header placeholders (`{app}`, `{partition}`) are expanded only where `TestPlaceholdersAreExpandedOnlyWhereListed` lists it (`placeholderExpanders`: the model providers' headers, through `secrets.ResolveTemplate` and `ResolveTemplateParts`); `crypto/rand` only where `TestCryptoRandWhereListed` lists it (domain's seed, the root's codes and TLS keys, the envelope cipher's keys, the fleet's key in `tokens`); a binding with a stream target is built in non-test code only where `TestNothingMakesATypedStreamBindingUnannounced` lists it (`streamTargetMakers`: `domain.StreamBinding`, `PlanFork` and the stores' row scans), since a typed stream binding's read walks the actor's earlier rows (`docs/2026-11-15-report-typed-stream-read.md`), and a new maker first runs its backward search one statement a chunk with its plans checked; `uplink` (the Uplink's contract) imports nothing of ours, `uplink/edge` and `uplink/uplinktest` only `uplink`, and the WebSocket library (`github.com/coder/websocket`) is imported only by those two (and `uplink/client` when built; `TestUplinkStaysApart`, its list `websocketImporters`); `nodemod` (arbor:node) imports `domain`, `script`, `usecase`, `catalog` and `telemetry`; `runtime`, `loop` and `script` never import `catalog` (the engine reads the session's pinned definition, `domain.Definition`, and code by digest through `domain.CodeSource`); `runtime` imports only `domain` and `telemetry`; a resource module (`module/<name>`) imports only `domain` and `module` (the artifacts module also `jsonmerge`, `jsonschema`, `textindex`, which import nothing of ours; the console module also `jsonmerge`; the schedules module nothing more, the quality module its own `module/quality/check` and `module/quality/match`, which import only `domain`, the coding module also its own `module/coding/control`, `module/coding/provision` and `module/coding/remote` and the workspace module's `engine` packages it is listed with), its stores (`module/<name>/store/*`) also their module, its codec (`module/<name>/sealed`) `domain` and its module alone, and no module imports another. The packages of `github.com/loaapp/workspace` (Loa's workspace project, another Go module: the engine, one workspace's, and its leaves `engine/fault`, `engine/files`, `engine/gitws`, `engine/proxy`, `engine/sandbox`, its state `engine/state` with `engine/state/files`, and the address guard `egress`) are imported only where `workspaceImports` lists them, each package with exactly the packages listed (`TestTheWorkspaceModuleIsImportedWhereListed`; tests not held), and that module imports nothing of Arbor: `module/coding` the engine, `engine/fault`, `engine/files`, `engine/gitws`, `engine/proxy`, `engine/sandbox` and `engine/state/files`; `module/coding/host` (what an embedder keeps around the engine: the held waits, the wire names the engine dropped, the shell's approval, the words of the next call) the engine and `engine/fault` and nothing of Arbor; `module/coding/remote` (the translation to a daemon's tools) only `engine`, for its reply types, and of Arbor `domain` alone; `module/coding/daemontest` (the stand-in daemon, a test helper) `engine`, `engine/enginetest`, `engine/fault`, `engine/gitws`, `engine/sandbox`, `mcp`, `tool` and `toolset`, and of Arbor `module/coding/control/controltest` and `tooltest`; the root `engine/gitws`, `engine/proxy`, `engine/sandbox` and the address guard; `cli` only `engine/sandbox` (the sandbox helper); and the address guard is imported by `auth/oidc`, `module/outbound`, `script/httpmod` and the root. The Docker client (`github.com/moby/moby/` and the packages it is made of) is imported only by `module/coding/provision/docker`, in code and in tests (`TestDockerClientStaysApart`, its list `dockerImporters`): the coding module, the provisioner's interface and its in-memory implementation, and the control client are reached by a node that has no Docker. Of the coding module's packages, `module/coding/provision` and `module/coding/control` import `domain` alone, `module/coding/provision/provisiontest` `domain` and `module/coding/provision`, and `module/coding/provision/docker` `domain` and `module/coding/provision` besides the Docker client; the packages under `module/coding` with no rule of their own fall under the module's (`domain`, `module`, `module/coding/control`, `module/coding/provision`, `module/coding/remote`). The coding module's own store (`coding.Store`: the workspaces with their host placement, the environment's id, the approvals and the held waits, `coding_workspace`, `coding_environment`, `coding_approval`, `coding_wait`), its stores `module/coding/store/*` and its suite `module/coding/storetest`, see `domain`, the module (and so `module/coding/host`) and `storeerr`, nothing of the workspace module. Only the root package, the stores, `content/kernel` (the codec over a store), `domain/coordtest` and `arbortest` hold `domain.CoordinationStore` in a struct field or parameter. `domain` and every package under it import no `os`, `os/…` or `syscall` and declare no exported package variable (`TestDomainHoldsNoMutableStateAndReadsNoEnvironment`; its two lists name the exceptions with their reasons: the stress harness's `ARBOR_STRESS_*` and trace files, and `coordtest.T0` until it becomes a function). Non-test code outside the root package, `cli`, `cmd` and the test helpers (a package with a path segment ending in `test`) never reads the wall clock (`time.Now`, `time.Since`, `time.Until`) or mints a `uuid.New*` (`TestNoWallClockOrRandomIDsOutsideTheRoot`), and imports `math/rand` only where `TestNoMathRandInATool` lists it (the generator behind `domain.Random`, two retry jitters), never in a package that holds a tool. No non-test file logs through slog without its context: a line is `InfoContext(ctx, …)` and its siblings, so the OTEL bridge stamps the turn's and the step's span on it, outside a short list of lines with no context in scope (`TestLogLinesCarryTheirContext`). `TestNothingMakesATypedStreamBindingUnannounced` fails when non-test code outside `domain.StreamBinding`, `PlanFork` and the stores' row scans builds a binding with a stream target (a typed stream binding's read walks the actor's history, 1.4 s at 12,000 delivered rows, `docs/2026-11-15-report-typed-stream-read.md`); a creator first runs the backward search as one statement per chunk with its plans checked, then lists itself in `streamTargetMakers`. Change the test and this list together, never one alone.
 - Domain defines abstractions; technology packages implement them; the root package glues. Nothing in `domain` references a technology package. Don't name things "port" or "adapter". No value-object ceremony.
 - Every capability is a domain **use case** (command or query): a struct with deps and one method, or a closure over deps. Use cases are protocol-agnostic and reused by REST, CLI, MCP, and agent tools.
 - **Every domain abstraction has an in-memory implementation.** In-memory impls must model failure modes, not just the happy path: lease expiry, epoch fence rejection, non-increasing stream ID rejection, a done context refused as `unavailable`, commit failure (`FailNextCommit`/`FailCommitWhen`), a call applied with its reply lost (`FailCommitAfterApply`/`FailNextAfterApply`), lease/claim call failure and an owed lifecycle call's list or acknowledgment failing (`FailNext(op)`), lost work notices (`DropWorkNotices`), the watches' listener lost under a live caller, their channels closed (`DropWatches`; a watch refused: `FailNext("WatchWork")`), a watch that stays open but hears nothing until the store's own ping tick ends it (`SilenceWatches`/`PingWatches`; the Postgres watches' pings, `domain.ListenerPing`), the kernel's store down, every call and both watches refused as unavailable (`Unavailable`), ephemeral store down or one call failing (`Unavailable`, `FailNext`/`FailWhen`), artifact store down or one write failing (`Unavailable`, `FailNext`), the catalog and the directory down or one call failing (`Unavailable`, `FailNext`, the catalog's `FailWhen`); each has a contract scenario (`*test.RunFaults` or a coordtest group) and a runtime test (`runtime/*_fault_test.go`).
 - **Contract tests**: one shared test suite per abstraction, run against the in-memory impl and the real one. A behavior difference between them is a bug in the abstraction.
 - A store's failure is one of three, decided by `storeerr` for every SQL store and the Redis store: `unavailable` (retryable) means the store could not be reached or the call could not be carried (a closed database or pool, a connection refused or dropped, a done context, I/O underneath; from Redis also the server's own "not now" replies, which `storeerr/rediserr` lists); the driver's own answer (a result code, a SQLSTATE, a Redis error reply) is the store's to map; anything else is `internal`, never retried.
-- Three technologies, no more: the coordination store (Postgres; SQLite single-node), `EphemeralStore` (Redis/MemoryDB), `ArtifactStore` (fs/S3). The kernel's store is eight interfaces named for the model's constructs (`domain.Sessions`, `Actors`, `Participants`, `Inbox`, `Bindings`, `Claims`, `Steps`, `Ledger`); the catalog (`catalog.Store`), the directory (`directory.Store`) and the secret plane (`secrets.Store`) are planes beside it with stores of their own in the same database, and no code assumes a catalog or directory write shares a transaction with a kernel write; a resource module brings its own store. `domain.CoordinationStore` is the union of the eight (45 methods: Sessions 16, Actors 6, Participants 3, Inbox 3, Bindings 4, Claims 6, Steps 3, Ledger 4, the last counting `ActorLedgers`, which it embeds; `internal/boundaries`'s `kernelClasses` lists them and fails on one it does not name): only the composition root, the stores, the contract suite's entry point and `arbortest` name it, and a consumer takes the interfaces it uses (`internal/boundaries` fails a struct field or parameter of that type anywhere else outside tests). The contract suite is split the same way: one `coordtest` group per interface. The step, not the turn, is the unit of commit. A session ends closed, then archived (its rows leave the kernel's tables for one archive file in the blob store; the session row stays as the index), then purged, which is always explicit (`docs/2026-10-04-design-archive.md`).
+- Three technologies, no more: the coordination store (Postgres; SQLite single-node), `EphemeralStore` (Redis/MemoryDB), `ArtifactStore` (fs/S3). The kernel's store is eight interfaces named for the model's constructs (`domain.Sessions`, `Actors`, `Participants`, `Inbox`, `Bindings`, `Claims`, `Steps`, `Ledger`); the catalog (`catalog.Store`), the directory (`directory.Store`) and the secret plane (`secrets.Store`) are planes beside it with stores of their own in the same database, and no code assumes a catalog or directory write shares a transaction with a kernel write; a resource module brings its own store. `domain.CoordinationStore` is the union of the eight (45 methods: Sessions 16, Actors 6, Participants 3, Inbox 3, Bindings 4, Claims 6, Steps 3, Ledger 4, the last counting `ActorLedgers`, which it embeds; `internal/boundaries`'s `kernelClasses` lists them and fails on one it does not name; `kernelContentClasses` classes them for content encryption and `TestEveryStoreMethodIsClassedForContent` fails on one it does not class): only the composition root, the stores, the contract suite's entry point and `arbortest` name it, and a consumer takes the interfaces it uses (`internal/boundaries` fails a struct field or parameter of that type anywhere else outside tests). The contract suite is split the same way: one `coordtest` group per interface. The step, not the turn, is the unit of commit. A session ends closed, then archived (its rows leave the kernel's tables for one archive file in the blob store; the session row stays as the index), then purged, which is always explicit (`docs/2026-10-04-design-archive.md`).
 - **Layers** (`docs/core-model.md`): the kernel (forest, actor, inbox, wake policy, claim, step, ledger, outbox, bindings, identity, labels, the meter, telemetry) has to be atomic with a step, knows nothing about models and changes rarely; the standard library (the agent loop, the model gateway, tools, resource modules, the SDK's surface) ships with Arbor but uses only what an outside module could use, is reached from a behavior through recorded calls, and can be swapped; the application is what the implementor writes in TypeScript and publishes (a bundle), with no Go. "Framework" is the kernel and the library together. Not layers: middleware sits at fixed interception points and owns no kernel state; the catalog and the directory sit beside the kernel; an application's own service sits above the node, reaching it through the API. A step commits five things: messages consumed, the result of a recorded call, messages sent, messages withdrawn (`Step.Withdraw`: pending messages the actor sent itself, a timer taken back, by the id it gave them; another actor's refused, one consumed or unknown no error), new state. Do not add a feature-specific field to `domain.Step` or a feature's method to `CoordinationStore`: a feature is derived from an actor's own ledger, or it is a resource module with storage of its own. The model stays pristine in code and the database does not: anything that can be precomputed is, stored on the row for speed and reliability (owner, 2026-11-23 and 2026-11-25). A precomputed fact is a field of the stored row's own struct (`domain.TurnStep`, such as `Pos`; a view's or a table's row), never of `domain.Step`, which is what a behavior returns. What a step did is computed when it is written and read off the row (its notes: `arbor.state` `{sha256, before?}`, `arbor.labels`, `arbor.bound`; a module's facts on the call, `memory.note`), never rebuilt on a read; a step's state document is kept once per distinct hash in the session's home in the blob store (`domain.StateRef`), a put that fails lost and never the step.
 - **Configuration policy** (`docs/configuration-model.md` §5, §10): every field of `domain.AppSettings` and the structs under it carries an `arbor:"..."` tag (`scope=env|app|actor|session`, `live`, `secret`, `required`; absent scope is the field above's, `app` at the top; a field with no tag fails `TestTheConfigurationWalks`). One function answers a key, `domain.KeyPolicy`, and one resolves it, `domain.Resolve` (session, then `actor.<name>.<path>`, then the document); every writer asks them (the defaults check, every settings document, the draft, the overlay, the redaction, the review, `arbor pull`, a session's open: `sessions.open`'s `settings`, `arbor session open --set`, for keys tagged `session`, `app.caps` first). A new key gets its tag and its words in `catalog/settings_schema_text.go`, never a hand-kept list.
 - **Resource modules** (`module/`, `docs/2026-10-04-design-resource.md`): compiled into the node, declared by a bundle (`uses`), six faces (lifecycle, methods and tools, routes, actions, views, and its section of the configuration: `Settings() *module.Settings`, a tagged struct under a name, nil for none; `docs/configuration-model.md` §6). The registry collects the sections and the root composes them beside the kernel's (`catalog.ComposeSettings` into the `*domain.SettingsWalk` every writer and reader of a configuration takes, `App.Settings`; an untagged field or an undescribed path fails the build); an app's configuration holds a section as JSON (`AppSettings.Sections`), and the module reads its own with `module.SettingsOf` (an actor's `actor.<name>.<section>.*` overrides of its `actor`-tagged keys applied). `coding.*` is the coding module's (`module/coding.Config`); the HTTP endpoints and the schedules stay kernel sections. `capability.arbor:<module>` is the one enablement: `false` refuses, `{hosts}` narrows a component with a `host`-tagged URL. A module's store is its own interface with memory, SQLite and Postgres implementations and a contract suite, reusing the node's database handle; kernel operations may be native to a store (a Postgres procedure), a feature never is.
@@ -410,9 +608,11 @@ created fresh; an old database is deleted, not migrated.
 ## Validation & auth
 
 - Protocol layer validates shape only (JSON body, query params, "is this a UUID"). Semantic validation lives in domain so it is written once.
+- The edge reads the request into one `domain.Credential` (scheme, token, proof, method, and the URL as RFC 9449 compares `htu`); that URL is built from `--public-url`, never from the `Host` header or a forwarding header, and is empty without one.
 - Authn: self-signed JWT, verified in the protocol layer. Protocol builds `domain.Identity{Subject, Scopes}` by mapping subject → coarse scopes, checks coarse scopes itself, and puts Identity in context.
 - Identity uses the null-object pattern: `domain.Anonymous()` when no credentials are present. Audiences are an open set: any id matching `^[a-z][a-z0-9_-]{0,31}$` the deployment's authenticator produces (`customer`, `employee`, `dm`, `player`, …); two are reserved, `anonymous` (no credentials, a minted session token; never an operator) and `service` (the platform's machinery; only a service or an `admin:write` holder hands it out). Core never branches on any other audience string: the authorizer maps audience → scopes from deployment config (`--operator-audiences`, default `employee,service`; `--audience-scopes`), and "operator" is a scope (`sessions:read_all` makes a session caller an operator, `domain.KindOf`; an admin-class scope opens the admin routes, the route table's `Operators` declarations). Settings admit audiences, and roles admit an audience or an attribute (`{attr, value}`). A bad or expired credential → `auth.unauthenticated` (401). An anonymous caller is 401 where the route does not support anonymous callers (the anonymous audience's scopes lack the route's scope, or the session it names was opened, or the app it names runs settings, that do not admit the `anonymous` audience) and 403 where it does and a finer check refuses; any other identity lacking a scope, a grant or an audience → `auth.forbidden` (403). One function decides: `domain.Identity.Refusal` (`docs/model.md` §4.1).
 - An identity from an outside issuer (`Identity.Issuer`) names the apps its token is for (`Identity.Apps`): `httpapi`'s `authn` asks `Identity.InApp` once on every route whose pattern names `{app}`, before the caller is resolved (403, detail `app_claim`; never asked by `usecase.Callers`, `module.Serve` or a use case); the scope table caps it to the session scopes, and the admit step refuses it every `operators` route (403, detail `outside_identity`).
+- The edge's candidates for a caller's credential are the `Authorization` header and the value of each cookie the deployment declared (`--auth-cookie <name>=<scheme>`, `arbor.WithAuthCookie`; no other cookie is ever read), gathered once in `domain.Credential` (`Cookies`); the authenticator chooses among them and reports which it used (`domain.CredentialOrigin`, an honest report for tests and audit, never a safety input). The node's own take the header first, then the cookies in declared order (`Credential.Pick`), and a header they refuse is refused, never replaced by a cookie; `auth/authtest`'s `Candidates` scenario holds every authenticator to it. The edge, not the authenticator, keeps the cross-origin rule, before it asks: on a request that is not same-origin (`http.CrossOriginProtection`, the public URL trusted, asked as if for a write) every cookie is dropped, so no authenticator ever sees one; with no header left, an unsafe method or a route in `httpapi`'s `effectfulGets` is 403 `auth.forbidden.cross_origin` and a read is anonymous. A GET route that does more than read is added to `effectfulGets` (`TestEffectfulGetsAreRoutes` holds the list to the route table). A candidate's value is a credential: never logged, traced, journaled or passed to an app (`docs/model.md` §4.4, "The auth cookies").
 - One caller per request (`docs/2026-10-04-design-access.md`): the edge resolves a `domain.Caller` (`usecase.Callers`: identity, kind, member, scope, who acts for whom) against the session or app the route names, and the route table declares who may call each route (`httpapi.Access`: operators, a member with an action, anyone with a scope, a module's action, public; a route without one does not build). Session use cases take the Caller explicitly and ask it the fine questions (`May`, `Reaches`, `ReadsLedger`, `MayAnswer`, `ReadFilter`); app use cases read Identity from context (`domain.IdentityFrom`, never nil). Coarse scope checks never appear in use cases.
 
 ## Error model
@@ -427,7 +627,7 @@ created fresh; an old database is deleted, not migrated.
 
 - Write the domain model, then the test asserting behavior against the domain, confirm red, then make it green with no regressions.
 - Never skip, weaken, or force-pass a test to get past a failure. If a contract changed, say so and ask before touching the test.
-- A check that can pass by not running does not pass. A test that needs a tool or a sandbox strategy asks `tooltest` or `module/coding/sandboxtest` and never calls `t.Skip` on its own probe: where CI names the tool or the strategy (`ARBOR_REQUIRE_TOOLS`, `ARBOR_REQUIRE_SANDBOX`, set once the runner has proved it), a test that would have skipped fails, saying what the probe answered; on a developer's machine, where the variable is unset, it skips as before.
+- A check that can pass by not running does not pass. A test that needs a tool or a sandbox strategy asks `tooltest` or `module/coding/sandboxtest` and never calls `t.Skip` on its own probe: where CI names the tool or the strategy (`ARBOR_REQUIRE_TOOLS`, `ARBOR_REQUIRE_SANDBOX`, set once the runner has proved it), a test that would have skipped fails, saying what the probe answered; on a developer's machine, where the variable is unset, it skips as before. A test that needs Docker asks `tooltest` too, which asks the daemon, and fails where `docker` is required and it does not answer; CI names `git-http-backend` among the tools the way it names `git`.
 - A test that walks the activity assembler's harness in `usecase` is named `TestWalk…`, and every `TestWalk…` there is a walk: CI's `go (root-2-walks)` job runs them as a step of their own, selected by that name (`USECASE_WALKS` in `.github/workflows/ci.yml`), and `TestTheWalksAreNamedTestWalk` holds the two together.
 - CI's runners are loaded machines (shared, and busy with six jobs at once), so a test that waits on the wall clock flakes there: a new flake on CI that passes locally under `-race` is a test that measures time, and the fix is the test (deterministic clocks, CPU time, a dropped notice), never a longer wait.
 - Tests never sleep, and `internal/boundaries` enforces it (`TestTestsNeverSleep`): no `time.Sleep` in a test file or a contract suite, and `time.After`/`NewTimer`/`Tick`/`AfterFunc` there only as a hang guard of at least 10s.
@@ -438,7 +638,7 @@ created fresh; an old database is deleted, not migrated.
 
 - OTEL from day one: traces, metrics, and logs (slog via the OTEL bridge so every log line carries trace/span IDs). Accept W3C trace headers inbound; propagate them on every outbound call (LLM, tools, Postgres); the ephemeral store's Redis calls carry no span yet.
 - **Facets** are typed constants in `telemetry`, promoted from the domain model, stamped identically on spans, logs, and metrics: `session.id`, `session.kind`, `agent.id`, `agent.parent_id`, `agent.definition_urn`, `agent.phase`, `turn.epoch`, `turn.step`, `message.kind`, `message.seq`, `node.id`, `bundle.app`, `bundle.release`, `bundle.revision`, `identity.subject`, `module.name`, `model.provider`, `session.label.<k>`, `session.partition`. Add a facet when a domain entity gains an ID; never invent ad-hoc attribute names.
-- Telemetry is dual-written: in-memory store (queryable by `arbor trace ...` today, admin UI later) and an exporter (OTLP now; Redis/Elastic APM later).
+- Telemetry is dual-written: in-memory store (queryable by `arbor trace ...` today, admin UI later) and an exporter (OTLP now; Redis/Elastic APM later). The OTLP trace export puts an app's spans (those with `bundle.app`) under the app's `service.name` (`telemetry.AppServiceExporter`); the node's own is `--service-name` (env `OTEL_SERVICE_NAME`) or `arbor`, and logs and metrics keep it.
 - Span naming: `arbor.<layer>.<operation>` (e.g. `arbor.turn.step`, `arbor.llm.generate`). A turn is a trace (its own root span, linked to the trace context of the messages that woke it); a session is never one trace, since a long conversation would make a trace too large for a backend: the `session.id` facet joins its turns.
 
 ## Go conventions
@@ -468,7 +668,9 @@ The command tree follows the model (`docs/2026-11-10-proposal-cli-rename.md` is 
 **Two branches (owner, 2026-12-15).** `store-fixes` is the release branch: stability work (a defect of the
 kernel, a store, a schema or a procedure, and its tests) lands there first, with the proofs this section asks
 for and the coordinator's word, and the nightly stress, the soak and the count of green nights run on it; the
-stability milestone is a tag on it. `main` is where features land. `main` always contains the release branch:
+stability milestone is a tag on it. A tag is released by the release workflow as the tagged commit holds it (its
+integration, build, signing and publication read the tag's own tree, whichever branch a run was started from).
+`main` is where features land. `main` always contains the release branch:
 `backend` merges `store-fixes` forward into `main` once a day when it has moved, by a branch cut from
 `store-fixes` with `main` merged in (never a pull request whose head is `store-fixes` itself). Nothing merges
 from `main` into `store-fixes`: a fix a feature needs is made on the release branch and flows forward, and
@@ -495,8 +697,11 @@ three sessions pushing to `main` cancelled each other's CI runs, and a failure s
 - A pull request's checks ran against `main` as it was when they started. When another change has
   landed since and touches what yours touches, merge `main` into your branch and let the checks run
   again before it merges. A pull request runs the Go test packages its change reaches
-  (`scripts/affected`: the import graph, test imports included; a change to `go.mod`, a
-  workflow, `scripts/`, the shared test helpers, `sdk/` or `examples/` runs everything).
+  (`scripts/affected`: the import graph, test imports included; a change to `go.mod`,
+  `ci.yml` or an action it calls, `scripts/` (but `scripts/workspace-image.sh`, which selects
+  `module/coding`), a shared test helper's non-test file, `sdk/` or `examples/` runs everything;
+  another workflow selects `scripts/workflows`, and a helper's `_test.go` its own package:
+  `scripts/affected`'s `wholePrefixes` and `notWhole`).
   Integration (`-tags integration`) and the plan survey never run on a pull request: they run in
   `main`'s full run, by dispatch (`gh workflow run ci.yml --ref <branch> -f only=integration`), and
   as a release's gate (no tag publishes without a green integration run on its commit). A pull

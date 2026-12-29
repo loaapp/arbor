@@ -62,6 +62,10 @@ type cliConfig struct {
 	// it and the pass before it is done.
 	devTick <-chan time.Time
 
+	// runtimeService makes the service `admin runtime` acts through (nil: the AWS SDK's, on its default credential chain); a test
+	// hands a stub one.
+	runtimeService runtimeServiceFunc
+
 	// arborOpts are NewRoot's options, handed to every node a command
 	// builds (newNode).
 	arborOpts []arbor.Option
@@ -201,6 +205,9 @@ func rootOf(cfg *cliConfig) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       versionString(),
+		// a credential flag's variable is read here, never as the flag's default
+		// (envflags.go): --help prints defaults.
+		PersistentPreRunE: applyCredentialEnv,
 	}
 	root.SetVersionTemplate(binaryName + " {{.Version}}\n")
 	pf := root.PersistentFlags()
@@ -211,19 +218,20 @@ func rootOf(cfg *cliConfig) *cobra.Command {
 	// flag error is never raised for it; var is otherwise unused.
 	var envFile []string
 	pf.StringArrayVar(&envFile, "env-file", nil, "dotenv file to load before anything reads the environment (repeatable; env ARBOR_ENV_FILE; default: .env in the working directory when present); existing environment variables always win over the file")
-	pf.StringVar(&cfg.PostgresURL, "postgres", envOr("ARBOR_POSTGRES_URL", "postgres://localhost/arbor?sslmode=disable"), "Postgres connection URL")
-	pf.StringVar(&cfg.RedisAddr, "redis", envOr("ARBOR_REDIS_ADDR", "localhost:6379"), "Redis/MemoryDB address")
+	credentialString(pf, &cfg.PostgresURL, "postgres", "ARBOR_POSTGRES_URL", "postgres://localhost/arbor?sslmode=disable", "Postgres connection URL")
+	credentialString(pf, &cfg.RedisAddr, "redis", "ARBOR_REDIS_ADDR", "localhost:6379", "Redis/MemoryDB address: host:port, or a redis:// or rediss:// URL (as --ephemeral; env ARBOR_REDIS_ADDR)")
 	pf.IntVar(&cfg.RedisReaders, "redis-readers", envInt("ARBOR_REDIS_READERS"), fmt.Sprintf("Redis: the pool of connections for blocking reads, one for each tail (an open event stream) the node has, apart from the commands' pool so a command never waits behind a tail (env ARBOR_REDIS_READERS; 0 = %d). A fixed number, not a multiple of the CPUs, since tails do not scale with cores. Read it against the server's client limit (maxclients, 10,000 by default): each node holds this many plus ten connections a CPU for its commands. When tails outnumber it they wait for each other, never a command", arbor.DefaultRedisReaders))
-	pf.StringVar(&cfg.OTLPEndpoint, "otlp", envOr("ARBOR_OTLP_ENDPOINT", ""), "OTLP/HTTP collector: host:port (plain HTTP) or a base URL such as https://cloud.langfuse.com/api/public/otel; headers from OTEL_EXPORTER_OTLP_HEADERS, OTEL_LOGS_EXPORTER=none / OTEL_METRICS_EXPORTER=none skip a signal (empty disables)")
-	pf.StringVar(&cfg.Store, "store", envOr("ARBOR_STORE", ""), "coordination store: memory | sqlite[:path] | postgres://... (default: --postgres)")
-	pf.StringVar(&cfg.Ephemeral, "ephemeral", envOr("ARBOR_EPHEMERAL", ""), "ephemeral store: memory | redis:<addr> (default: redis beside postgres, memory otherwise)")
+	credentialString(pf, &cfg.OTLPEndpoint, "otlp", "ARBOR_OTLP_ENDPOINT", "", "OTLP/HTTP collector: host:port (plain HTTP) or a base URL such as https://cloud.langfuse.com/api/public/otel; headers from OTEL_EXPORTER_OTLP_HEADERS, OTEL_LOGS_EXPORTER=none / OTEL_METRICS_EXPORTER=none skip a signal (empty disables)")
+	pf.StringVar(&cfg.ServiceName, "service-name", envOr("OTEL_SERVICE_NAME", ""), "the node's own service.name in exported telemetry (env OTEL_SERVICE_NAME; empty: arbor); a span about an app is exported under the app's name")
+	credentialString(pf, &cfg.Store, "store", "ARBOR_STORE", "", "coordination store: memory | sqlite[:path] | postgres://... (default: --postgres)")
+	credentialString(pf, &cfg.Ephemeral, "ephemeral", "ARBOR_EPHEMERAL", "", "ephemeral store: memory | redis:<addr> | redis[s]://[user@]<addr>[?ca=<file>&password_ref=${NAME}] (default: redis beside postgres, memory otherwise). rediss:// is TLS, verified against the system roots or the one CA file; the password is a ${NAME} reference to a process variable, never in the URL (a URL that carries one is refused at boot)")
 	pf.StringVar(&cfg.DataDir, "data-dir", envOr("ARBOR_DATA_DIR", ""), "where the local profile keeps arbor.db and artifacts/ (default ~/.arbor)")
 	pf.BoolVar(&cfg.InMemory, "in-memory", envOr("ARBOR_IN_MEMORY", "") == "1", "--store memory --ephemeral memory: nothing survives the process")
-	pf.StringVar(&cfg.Secret, "secret", envOr("ARBOR_SECRET", "dev-secret-change-me"), "HS256 secret for tokens")
-	pf.StringVar(&cfg.Auth, "auth", envOr("ARBOR_AUTH", ""), "authenticator chain, in order: users | jwt | local | none (default jwt; serve and run default to local,jwt). users = managed identities (invites redeemed for revocable tokens, a setup URL on first start); it always runs first, e.g. users,local,jwt")
+	credentialString(pf, &cfg.Secret, "secret", "ARBOR_SECRET", "dev-secret-change-me", "HS256 secret for tokens")
+	pf.StringVar(&cfg.Auth, "auth", envOr("ARBOR_AUTH", ""), "authenticator chain, in order: users | jwt | local | none | custom (default jwt; serve and run default to local,jwt; a list naming none of them is refused). custom = only the authenticators added in code (WithAuthenticator) when named alone. users = managed identities (invites redeemed for revocable tokens, a setup URL on first start); it always runs first, e.g. users,local,jwt")
 	pf.StringVar(&cfg.Env, "env", localEnv, "the environment to talk to: local (this project's dev node, arbor dev watch) or a name arbor.yaml lists (arbor env set); --server and --token override")
-	pf.StringVar(&cfg.Server, "server", envOr("ARBOR_SERVER", ""), "node base URL for the operator's commands (default: the project's --env; outside a project "+defaultServer+"); on a project's command, overrides --env's host")
-	pf.StringVar(&cfg.Token, "token", envOr("ARBOR_TOKEN", ""), "bearer token for the operator's commands; on a project's command, overrides --env's stored token")
+	credentialString(pf, &cfg.Server, "server", "ARBOR_SERVER", "", "node base URL for the operator's commands (default: the project's --env; outside a project "+defaultServer+"); on a project's command, overrides --env's host")
+	credentialString(pf, &cfg.Token, "token", "ARBOR_TOKEN", "", "bearer token for the operator's commands; on a project's command, overrides --env's stored token")
 	pf.StringVar(&cfg.CA, "ca", envOr("ARBOR_CA", ""), "PEM root certificate to trust for client commands (e.g. mkcert's rootCA.pem; default: certs/rootCA.pem when present)")
 
 	root.AddGroup(

@@ -130,10 +130,10 @@ const (
 	agentCols   = "id, session_id, parent_id, path, definition_urn, modules, status, state, epoch, " +
 		"lease_holder, lease_expires_at, last_turn_at, turn_count, failed_turns, max_lifetime_at, created_at, closed_at, meter, idle_secs, granted, caps, subtree, " +
 		"name, state_release, instance_key, ledger_head, projection, closed_pos, final_epoch, principal_kind, principal_participant, " +
-		"spawned_session_step, last_session_step, initial_projection"
+		"spawned_session_step, last_session_step, initial_projection, content_scope"
 	messageCols = "seq, message_id, session_id, to_agent, from_agent, kind, payload, deliver_at, " +
 		"trace_context, created_at, processed_at, processed_epoch, processed_pos, via, speaker, withdrawn"
-	stepCols    = "agent_id, epoch, step, entries, processed, final, committed_at, meter, pos, notes, session_step, projection"
+	stepCols    = "agent_id, epoch, step, entries, processed, final, committed_at, meter, pos, notes, session_step, projection, session_id, content_scope"
 	bindingCols = "id, session_id, source_kind, source_actor, source_definition, descendants, source_roles, types, " +
 		"target_actor, target_stream, made, position, created_pos"
 )
@@ -162,6 +162,9 @@ func (s *CoordinationStore) CreateSession(ctx context.Context, ses domain.Sessio
 		if err := domain.PlacedWith(ses.ID, ses.Predecessor, "id"); err != nil {
 			return err
 		}
+	}
+	if err := domain.CheckBootsScope(ses, boots); err != nil {
+		return err
 	}
 	binds, err := toBindingsJSON(bindings)
 	if err != nil {
@@ -194,10 +197,12 @@ func (s *CoordinationStore) EnsureRootInstance(ctx context.Context, inst domain.
 	}
 	var out domain.Agent
 	var created bool
+	agent := toAgentJSON(inst.Agent)
+	agent.ContentScope = scopeArg(inst.Content)
 	err = s.retry(ctx, "ensure root instance", func() error {
 		row := s.pool.QueryRow(ctx, `SELECT e.created, `+prefixed("(e.agent_row).", agentCols)+`
 			FROM ensure_root_instance($1::jsonb, $2, $3::jsonb, $4::jsonb, $5) e`,
-			mustJSON(toAgentJSON(inst.Agent)), inst.Definition, mustJSON(toMessageJSON(inst.Boot)), mustJSON(binds), now)
+			mustJSON(agent), inst.Definition, mustJSON(toMessageJSON(inst.Boot)), mustJSON(binds), now)
 		return mapErr(ctx, scanAgentInto(row, &out, &created))
 	})
 	if err != nil {
@@ -320,6 +325,9 @@ func (s *CoordinationStore) MessageByID(ctx context.Context, sessionID, id strin
 		}
 		found = len(ms) > 0
 		if found {
+			if ms, err = messagesWithContent(ctx, s.pool, ms); err != nil {
+				return err
+			}
 			out = ms[0]
 		}
 		return nil
@@ -380,6 +388,23 @@ func (s *CoordinationStore) StreamBacklog(ctx context.Context, q domain.StreamQu
 	if err != nil {
 		return nil, mapErr(ctx, err)
 	}
+	if len(out) > 0 {
+		ids := make([]string, 0, 1)
+		seen := map[string]bool{}
+		for _, e := range out {
+			if !seen[e.SessionID] {
+				seen[e.SessionID] = true
+				ids = append(ids, e.SessionID)
+			}
+		}
+		owners, err := sessionOwners(ctx, s.pool, ids...)
+		if err != nil {
+			return nil, err
+		}
+		for i := range out {
+			out[i].Content = owners[out[i].SessionID]
+		}
+	}
 	return out, nil
 }
 
@@ -398,6 +423,10 @@ func (s *CoordinationStore) OutsideSince(ctx context.Context, sessionID string, 
 
 // outsideSince is OutsideSince's read on q.
 func outsideSince(ctx context.Context, q querier, sessionID string, afterPos int64, limit int) ([]domain.OutsideEntry, error) {
+	owner, err := sessionOwner(ctx, q, sessionID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := q.Query(ctx, `SELECT pos, entry, agent, kind, payload, for_whom, created_at, speaker, message_id FROM outside_since($1, $2, $3)`, sessionID, afterPos, limit)
 	if err != nil {
 		return nil, mapErr(ctx, err)
@@ -422,6 +451,7 @@ func outsideSince(ctx context.Context, q querier, sessionID string, afterPos int
 			e.Speaker = &sp
 		}
 		e.Payload, e.For, e.At = rawOf(payload), domain.EntryFor(forWhom), e.At.UTC()
+		e.Content = owner
 		return e, nil
 	})
 	if err != nil {
@@ -445,7 +475,7 @@ func queryDue(ctx context.Context, q querier, agentID string, now time.Time) ([]
 	if err != nil {
 		return nil, mapErr(ctx, err)
 	}
-	return out, nil
+	return messagesWithContent(ctx, q, out)
 }
 
 func queryResume(ctx context.Context, q querier, agentID string, epoch int64) ([]domain.TurnStep, error) {
@@ -616,7 +646,7 @@ func commitCall(c domain.StepCommit, now time.Time) (string, []any, error) {
 	sends := make([]sendJSON, 0, len(all))
 	var spawned []domain.Binding
 	for i, x := range all {
-		j := sendJSON{To: string(x.To), Type: x.Type, Body: rawOrNull(x.Body), Trace: x.Trace, For: string(x.For), Grant: x.Grant, Speaker: x.Speaker}
+		j := sendJSON{To: string(x.To), Type: x.Type, Body: rawOrNull(x.Body), Trace: x.Trace, For: string(x.For), Grant: x.Grant, Speaker: x.Speaker, Digest: x.Digest}
 		if x.To.IsActor() {
 			// the message's id, body and due time, as every store makes them
 			m := domain.SendMessage(domain.Agent{ID: c.AgentID}, c.Epoch, c.Step, i, x, now)
@@ -670,13 +700,13 @@ func commitCall(c domain.StepCommit, now time.Time) (string, []any, error) {
 		withdraw = []string{}
 	}
 	return `SELECT commit_step($1, $2, $3, $4, $5::text, $6::jsonb, $7::bigint[], $8::text[], $9::text, $10, $11::jsonb,
-		                    $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17, $18, $19)`,
+		                    $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17, $18, $19, $20, $21, $22)`,
 		[]any{c.AgentID, c.Epoch, c.Step, c.Node,
 			jsonArg(c.Out.Recorded), notesJSON(c.Out.Notes), c.Out.Consumed, withdraw,
 			jsonArg(c.Out.State), status, jsonArg(c.Out.Projection),
 			mustJSON(sends), labels, mustJSON(meter),
 			mustJSON(spawnBinds), mustJSON(subscribe),
-			c.Out.Done, domain.MaxTreeDepth, now}, nil
+			c.Out.Done, domain.MaxTreeDepth, now, c.SessionID, scopeArg(c.Content), c.EntriesDigest}, nil
 }
 
 // sendJSON is one send as commit_step reads it (domain.Send); an actor
@@ -700,6 +730,10 @@ type sendJSON struct {
 	// Speaker is the send's (domain.Send.Speaker), written on the message
 	// or the outbox row it makes
 	Speaker *domain.Speaker `json:"speaker,omitempty"`
+	// Digest names the body's blob where the caller computed the name (a
+	// sealing node's keyed digest of the plaintext, D2): commit_step stores
+	// the outbox row's blob under it, else under the SHA-256 of the body
+	Digest string `json:"digest,omitempty"`
 }
 
 // ForkSession implements domain.CoordinationStore through fork_session.
@@ -734,8 +768,8 @@ func (s *CoordinationStore) ForkSession(ctx context.Context, cmd domain.ForkCmd,
 		at := cmd.AsOf.UTC()
 		asOf = &at
 	}
-	ses, err := scanSession(s.pool.QueryRow(ctx, `SELECT `+sessionCols+` FROM fork_session($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10::jsonb, $11::text, $12, $13::jsonb, $14::jsonb)`,
-		cmd.From, cmd.At, cmd.NewID, mustJSON(agents), mustJSON(binds), mustJSON(states), jsonArg(cmd.Params), cmd.By, now, def, string(cmd.Kind.OrLive()), asOf, mustJSON(orNoCaps(cmd.Caps)), stateHashesArg(cmd.StateHashes)))
+	ses, err := scanSession(s.pool.QueryRow(ctx, `SELECT `+sessionCols+` FROM fork_session($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10::jsonb, $11::text, $12, $13::jsonb, $14::jsonb, $15::text, $16::jsonb)`,
+		cmd.From, cmd.At, cmd.NewID, mustJSON(agents), mustJSON(binds), mustJSON(states), jsonArg(cmd.Params), cmd.By, now, def, string(cmd.Kind.OrLive()), asOf, mustJSON(orNoCaps(cmd.Caps)), stateHashesArg(cmd.StateHashes), scopeArg(cmd.Content), rewritesArg(cmd.Rewrites)))
 	if err != nil {
 		if near, ok := forkPoints(err); ok {
 			return domain.Session{}, domain.ErrForkPosition(cmd.From, cmd.At, near.Before, near.After)
@@ -743,6 +777,15 @@ func (s *CoordinationStore) ForkSession(ctx context.Context, cmd domain.ForkCmd,
 		return domain.Session{}, mapErr(ctx, err)
 	}
 	return ses, nil
+}
+
+// rewritesArg is a sealed fork's rewrites as fork_session reads them (p_rewrites);
+// NULL for a node that seals nothing.
+func rewritesArg(rw *domain.ForkRewrites) any {
+	if rw == nil {
+		return nil
+	}
+	return mustJSON(rw)
 }
 
 // forkPoints reads the nearest write ends out of fork_session's refusal of
@@ -759,7 +802,13 @@ func forkPoints(err error) (near struct{ Before, After int64 }, ok bool) {
 func (s *CoordinationStore) JoinParticipant(ctx context.Context, sessionID string, p domain.Participant, max int) (domain.Participant, error) {
 	p.ID, p.LeftAt, p.Scopes = "", nil, domain.NormalizeScopes(p.Scopes)
 	p.JoinedAt = usec(p.JoinedAt)
-	return s.participantCall(ctx, "join participant", `SELECT join_participant($1, $2::jsonb, $3)`, sessionID, mustJSON(p), max)
+	scope := scopeArg(p.Content)
+	p.Content = domain.ContentOwner{}
+	arg := struct {
+		domain.Participant
+		ContentScope string `json:"content_scope,omitempty"`
+	}{p, scope}
+	return s.participantCall(ctx, "join participant", `SELECT join_participant($1, $2::jsonb, $3)`, sessionID, mustJSON(arg), max)
 }
 
 // LeaveParticipant implements domain.CoordinationStore through leave_participant.
@@ -833,7 +882,7 @@ func (s *CoordinationStore) MarkPartitionErasing(ctx context.Context, app, parti
 func (s *CoordinationStore) AppendEvents(ctx context.Context, sessionID string, events []domain.LedgerEvent, now time.Time) error {
 	rows := make([]map[string]any, 0, len(events))
 	for _, ev := range events {
-		rows = append(rows, map[string]any{"agent_id": ev.AgentID, "kind": ev.Kind, "payload": rawOrNull(ev.Payload)})
+		rows = append(rows, map[string]any{"agent_id": ev.AgentID, "kind": ev.Kind, "payload": rawOrNull(ev.Payload), "content_scope": scopeArg(ev.Content)})
 	}
 	return s.retry(ctx, "append events", func() error {
 		_, err := s.pool.Exec(ctx, `SELECT append_events($1, $2::jsonb, $3)`, sessionID, mustJSON(rows), now)
@@ -1033,6 +1082,9 @@ func toSessionJSON(s domain.Session) sessionJSON {
 }
 
 type agentJSON struct {
+	// ContentScope is the scope the caller states (RootInstance.Content),
+	// read by ensure_root_instance and never stored.
+	ContentScope   string                     `json:"content_scope,omitempty"`
 	ID             string                     `json:"id"`
 	SessionID      string                     `json:"session_id"`
 	ParentID       string                     `json:"parent_id"`
@@ -1087,6 +1139,9 @@ type messageJSON struct {
 	// read from the document by the procedure, not a column of message
 	// (jsonb_populate_record ignores it), so it is never stored.
 	IfLedgerHead *int64 `json:"if_ledger_head,omitempty"`
+	// ContentScope is the scope the caller states (Message.Content), read
+	// by the procedure and never stored.
+	ContentScope string `json:"content_scope,omitempty"`
 }
 
 func toMessageJSON(m domain.Message) messageJSON {
@@ -1094,7 +1149,17 @@ func toMessageJSON(m domain.Message) messageJSON {
 		MessageID: m.ID, SessionID: m.SessionID, ToAgent: m.ToAgent, FromAgent: m.FromAgent,
 		Kind: string(m.Kind), Payload: rawOrNull(m.Payload), DeliverAt: tsp(m.DeliverAt),
 		TraceContext: m.TraceContext, CreatedAt: tsp(m.CreatedAt), Speaker: m.Speaker, IfLedgerHead: m.IfLedgerHead,
+		ContentScope: scopeArg(m.Content),
 	}
+}
+
+// scopeArg is a write's stated content scope as the procedures compare it
+// (domain.ContentOwner.Scope), "" for none.
+func scopeArg(o domain.ContentOwner) string {
+	if o.IsZero() {
+		return ""
+	}
+	return string(o.Scope())
 }
 
 // speakerOf is a stored speaker (jsonb): nil for NULL.
@@ -1351,15 +1416,16 @@ func scanAgentInto(r scanner, a *domain.Agent, lead ...any) error {
 	var leaseExp, lastTurn, closed *time.Time
 	var idleSecs int64
 	var granted, meter, caps, subtree []byte
-	var principalKind string
+	var principalKind, scope string
 	dest := append(lead,
 		&a.ID, &a.SessionID, &parent, &a.Path, &a.DefinitionURN, &modules, &status, &state, &a.Epoch,
 		&holder, &leaseExp, &lastTurn, &a.TurnCount, &a.FailedTurns, &a.MaxLifetimeAt, &a.CreatedAt, &closed, &meter, &idleSecs, &granted, &caps, &subtree,
 		&a.Name, &a.StateRelease, &a.InstanceKey, &a.LedgerHead, &projection, &a.ClosedPos, &a.FinalEpoch, &principalKind, &a.Principal.Participant,
-		&a.SpawnedSessionStep, &a.LastSessionStep, &initialProjection)
+		&a.SpawnedSessionStep, &a.LastSessionStep, &initialProjection, &scope)
 	if err := r.Scan(dest...); err != nil {
 		return err
 	}
+	a.Content = ownerOfKey(scope)
 	a.Principal.Kind = domain.ActorPrincipalKind(principalKind)
 	var err error
 	if a.Meter, err = decodeMeter(meter); err != nil {
@@ -1429,7 +1495,16 @@ func scanMessage(r scanner) (domain.Message, error) {
 	return m, nil
 }
 
-func scanStep(r scanner) (domain.TurnStep, error) { return scanStepWith(r) }
+// scanStep scans stepCols: the step's columns, then its session and scope.
+func scanStep(r scanner) (domain.TurnStep, error) {
+	var session, scope string
+	st, err := scanStepWith(r, &session, &scope)
+	if err != nil {
+		return st, err
+	}
+	st.SessionID, st.Content = session, ownerOfKey(scope)
+	return st, nil
+}
 
 // scanStepWith scans the step columns, then trailing columns into extra.
 func scanStepWith(r scanner, extra ...any) (domain.TurnStep, error) {
@@ -1523,6 +1598,10 @@ var stepRowsQuery = `SELECT * FROM ledger_since_steps($1, $2, $3)`
 // transaction's statements share one). A limit of 0 (or less) reads every
 // row (LIMIT NULL).
 func (s *CoordinationStore) ledgerSince(ctx context.Context, tx querier, sessionID string, afterPos int64, limit int) ([]domain.LedgerEntry, error) {
+	owner, err := sessionOwner(ctx, tx, sessionID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, `SELECT * FROM ledger_since_rows($1, $2, $3)`, sessionID, afterPos, limit)
 	if err != nil {
 		return nil, mapErr(ctx, err)
@@ -1543,6 +1622,7 @@ func (s *CoordinationStore) ledgerSince(ctx context.Context, tx querier, session
 		}
 		e.Payload = payload
 		e.At = e.At.UTC()
+		e.Content = owner
 		return e, nil
 	})
 	if err != nil {
@@ -1566,7 +1646,8 @@ func (s *CoordinationStore) ledgerSince(ctx context.Context, tx querier, session
 		if err != nil {
 			return domain.LedgerEntry{}, err
 		}
-		return domain.LedgerEntry{Pos: st.Pos, Entry: domain.EntryStep, FromAgent: st.AgentID, At: st.CommittedAt, Epoch: st.Epoch, Step: &st, OriginPos: origin, ForkPoint: end}, nil
+		st.SessionID, st.Content = sessionID, owner
+		return domain.LedgerEntry{Content: owner, Pos: st.Pos, Entry: domain.EntryStep, FromAgent: st.AgentID, At: st.CommittedAt, Epoch: st.Epoch, Step: &st, OriginPos: origin, ForkPoint: end}, nil
 	})
 	if err != nil {
 		return nil, mapErr(ctx, err)
@@ -1586,7 +1667,7 @@ func (s *CoordinationStore) LedgerEvents(ctx context.Context, sessionID string, 
 // ledgerEvents is LedgerEvents's read on q; limit 0 reads every one.
 func ledgerEvents(ctx context.Context, db querier, sessionID string, kinds []string, afterPos int64, limit int) ([]domain.LedgerEntry, error) {
 	q := `SELECT e.pos, e.agent_id, e.epoch, e.kind, coalesce(e.payload, '{}'::jsonb), e.created_at, coalesce(lo.origin_pos, 0),
-		       we.pos IS NOT NULL
+		       we.pos IS NOT NULL, e.content_scope
 		  FROM ledger_event e
 		  LEFT JOIN ledger_origin lo ON lo.pos = e.pos
 		  LEFT JOIN write_end we ON we.session_id = e.session_id AND we.pos = e.pos
@@ -1608,9 +1689,11 @@ func ledgerEvents(ctx context.Context, db querier, sessionID string, kinds []str
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (domain.LedgerEntry, error) {
 		var e domain.LedgerEntry
 		var payload []byte
-		if err := r.Scan(&e.Pos, &e.FromAgent, &e.Epoch, &e.Kind, &payload, &e.At, &e.OriginPos, &e.ForkPoint); err != nil {
+		var scope string
+		if err := r.Scan(&e.Pos, &e.FromAgent, &e.Epoch, &e.Kind, &payload, &e.At, &e.OriginPos, &e.ForkPoint, &scope); err != nil {
 			return e, err
 		}
+		e.Content = ownerOfKey(scope)
 		e.Entry = domain.EntryEvent
 		e.Payload = payload
 		e.At = e.At.UTC()
@@ -1781,6 +1864,9 @@ func (s *CoordinationStore) SessionSnapshot(ctx context.Context, q domain.Snapsh
 		if err != nil {
 			return nil, mapErr(ctx, err)
 		}
+		if wakes, err = messagesWithContent(ctx, tx, wakes); err != nil {
+			return nil, err
+		}
 		for _, m := range wakes {
 			snap := byID[m.SessionID]
 			snap.Wakes = append(snap.Wakes, m)
@@ -1817,7 +1903,7 @@ type sessionEvent struct {
 // session in ids, in position order, each with its session.
 func eventsOf(ctx context.Context, db querier, ids, kinds []string) ([]sessionEvent, error) {
 	rows, err := db.Query(ctx, `SELECT e.session_id, e.pos, e.agent_id, e.epoch, e.kind, coalesce(e.payload, '{}'::jsonb), e.created_at, coalesce(lo.origin_pos, 0),
-		       we.pos IS NOT NULL
+		       we.pos IS NOT NULL, e.content_scope
 		  FROM ledger_event e
 		  LEFT JOIN ledger_origin lo ON lo.pos = e.pos
 		  LEFT JOIN write_end we ON we.session_id = e.session_id AND we.pos = e.pos
@@ -1829,9 +1915,11 @@ func eventsOf(ctx context.Context, db querier, ids, kinds []string) ([]sessionEv
 		var ev sessionEvent
 		var payload []byte
 		e := &ev.entry
-		if err := r.Scan(&ev.session, &e.Pos, &e.FromAgent, &e.Epoch, &e.Kind, &payload, &e.At, &e.OriginPos, &e.ForkPoint); err != nil {
+		var scope string
+		if err := r.Scan(&ev.session, &e.Pos, &e.FromAgent, &e.Epoch, &e.Kind, &payload, &e.At, &e.OriginPos, &e.ForkPoint, &scope); err != nil {
 			return ev, err
 		}
+		e.Content = ownerOfKey(scope)
 		e.Entry = domain.EntryEvent
 		e.Payload = payload
 		e.At = e.At.UTC()
@@ -1904,4 +1992,72 @@ func stateHashesArg(h map[string]string) any {
 		return nil
 	}
 	return mustJSON(h)
+}
+
+// ownerOfKey is the content owner a row's content_scope names (the zero owner
+// for ”, a row written by a node that seals nothing, and for a key that is
+// neither an app's nor a partition's).
+func ownerOfKey(key string) domain.ContentOwner {
+	if key == "" {
+		return domain.ContentOwner{}
+	}
+	return domain.ContentOwnerOfScope(domain.ScopeKey(key))
+}
+
+// sessionOwners reads the content owner of each of the sessions ids name
+// (domain.ContentOwnerOf: the session's content scope), one probe of the key each. The
+// reads whose procedures return a table of their own columns, not a row of
+// the table that keeps content_scope, state the scope of the rows they read
+// from it: every row of a session has the session's.
+func sessionOwners(ctx context.Context, q querier, ids ...string) (map[string]domain.ContentOwner, error) {
+	out := make(map[string]domain.ContentOwner, len(ids))
+	for _, id := range ids {
+		if _, ok := out[id]; ok {
+			continue
+		}
+		// one probe of session's key a session (never an ANY over the table)
+		var key *string
+		if err := q.QueryRow(ctx, `SELECT _content_scope(s) FROM session s WHERE s.id = $1`, id).Scan(&key); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				out[id] = domain.ContentOwner{}
+				continue
+			}
+			return nil, mapErr(ctx, err)
+		}
+		out[id] = ownerOfKey(deref(key))
+	}
+	return out, nil
+}
+
+// sessionOwner is sessionOwners for one session (the zero owner for none).
+func sessionOwner(ctx context.Context, q querier, id string) (domain.ContentOwner, error) {
+	m, err := sessionOwners(ctx, q, id)
+	return m[id], err
+}
+
+// messagesWithContent states the content owner of each message: the message
+// table keeps no scope of its own (a message is read in its session, whose
+// scope it has, and a column of it widened rows enough to tip the plans of
+// the commit's withdrawals), so each session's is looked up once, in one
+// statement.
+func messagesWithContent(ctx context.Context, q querier, ms []domain.Message) ([]domain.Message, error) {
+	if len(ms) == 0 {
+		return ms, nil
+	}
+	seen := map[string]bool{}
+	var ids []string
+	for _, m := range ms {
+		if !seen[m.SessionID] {
+			seen[m.SessionID] = true
+			ids = append(ids, m.SessionID)
+		}
+	}
+	owners, err := sessionOwners(ctx, q, ids...)
+	if err != nil {
+		return nil, err
+	}
+	for i := range ms {
+		ms[i].Content = owners[ms[i].SessionID]
+	}
+	return ms, nil
 }

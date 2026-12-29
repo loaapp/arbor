@@ -60,7 +60,7 @@ func (u PostMessage) Do(ctx context.Context, c domain.Caller, cmd PostMessageCmd
 	// operator answers a held call as itself (Caller.MayAnswer, judged
 	// below by CheckCallAnswer), which is no post to the actor
 	answer := false
-	if c.Kind == domain.CallerOperator && cmd.Kind == domain.KindClientEvent {
+	if (c.Kind == domain.CallerOperator || cmd.AsParent != "") && cmd.Kind == domain.KindClientEvent {
 		_, answer, _ = callAnswerInput(cmd.Payload)
 	}
 	allowed := c.Reaches(domain.ActionPost, domain.AgentByID(cmd.AgentID)) || (u.Dev && c.Kind == domain.CallerOperator) || answer
@@ -168,7 +168,9 @@ func (u PostMessage) Do(ctx context.Context, c domain.Caller, cmd PostMessageCmd
 		// pending records nothing more.
 		if role := inboxRole(c); domain.InboxOf(agent).Refuses(role) {
 			now := u.Clock.Now()
-			if _, _, err := u.Coord.InsertMessage(ctx, domain.InboxRefusalMessage(agent, role, now), now); err != nil {
+			refusal := domain.InboxRefusalMessage(agent, role, now)
+			refusal.Content = domain.ContentOwnerOf(session)
+			if _, _, err := u.Coord.InsertMessage(ctx, refusal, now); err != nil {
 				return PostMessageResult{}, err
 			}
 			// every refusal on the ledger, who and why, never the text:
@@ -180,7 +182,7 @@ func (u PostMessage) Do(ctx context.Context, c domain.Caller, cmd PostMessageCmd
 				refused.Participant = sp.Participant
 			}
 			raw, _ := json.Marshal(refused)
-			if err := u.Coord.AppendEvents(ctx, session.ID, []domain.LedgerEvent{{AgentID: agent.ID, Kind: domain.LedgerEventRefusedAtDoor, Payload: raw}}, now); err != nil {
+			if err := u.Coord.AppendEvents(ctx, session.ID, []domain.LedgerEvent{{Content: domain.ContentOwnerOf(session), AgentID: agent.ID, Kind: domain.LedgerEventRefusedAtDoor, Payload: raw}}, now); err != nil {
 				return PostMessageResult{}, err
 			}
 			return PostMessageResult{}, domain.InboxRefusal(control, role)
@@ -213,6 +215,7 @@ func (u PostMessage) Do(ctx context.Context, c domain.Caller, cmd PostMessageCmd
 		if in, ok, err := callAnswerInput(payload); err != nil {
 			return PostMessageResult{}, err
 		} else if ok {
+			in.ByParent = cmd.AsParent
 			res, done, ans, err := u.judgeAnswer(ctx, c, session.ID, agent, in)
 			if err != nil || done {
 				return res, err
@@ -260,6 +263,7 @@ func (u PostMessage) Do(ctx context.Context, c domain.Caller, cmd PostMessageCmd
 	msg := domain.Message{
 		ID:           id,
 		SessionID:    session.ID,
+		Content:      domain.ContentOwnerOf(session),
 		ToAgent:      agent.ID,
 		Kind:         kind,
 		Payload:      payload,

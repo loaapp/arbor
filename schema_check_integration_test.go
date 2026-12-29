@@ -147,6 +147,47 @@ func TestSchemaCheckPostgres_AnOldRoutineIsRefused(t *testing.T) {
 	assert.Contains(t, de.Reason, pool.Config().ConnConfig.Database, "the database is named")
 }
 
+// The triggers this Arbor makes (the content scope's five, 002_procs.sql) are
+// compared: a database missing one, holding one that differs, or holding
+// another beside them is refused, naming the trigger.
+func TestSchemaCheckPostgres_ATriggerMissingChangedOrExtraIsRefused(t *testing.T) {
+	cases := map[string]struct {
+		stmts       []string
+		field, code string
+	}{
+		"missing": {[]string{`DROP TRIGGER agent_content_scope ON agent`}, "trigger agent_content_scope on agent", "missing"},
+		"another timing": {[]string{`DROP TRIGGER turn_step_content_scope ON turn_step`,
+			`CREATE TRIGGER turn_step_content_scope AFTER INSERT ON turn_step FOR EACH ROW EXECUTE FUNCTION _stamp_content_scope()`},
+			"trigger turn_step_content_scope on turn_step", "type"},
+		"another event": {[]string{`DROP TRIGGER ledger_event_content_scope ON ledger_event`,
+			`CREATE TRIGGER ledger_event_content_scope BEFORE INSERT OR UPDATE ON ledger_event FOR EACH ROW EXECUTE FUNCTION _stamp_content_scope()`},
+			"trigger ledger_event_content_scope on ledger_event", "type"},
+		"disabled": {[]string{`ALTER TABLE outbox_event DISABLE TRIGGER outbox_event_content_scope`}, "trigger outbox_event_content_scope on outbox_event", "type"},
+		"another table": {[]string{`DROP TRIGGER lifecycle_call_content_scope ON lifecycle_call`,
+			`CREATE TRIGGER lifecycle_call_content_scope BEFORE INSERT ON agent FOR EACH ROW EXECUTE FUNCTION _stamp_content_scope()`},
+			"trigger lifecycle_call_content_scope on lifecycle_call", "type"},
+		"extra": {[]string{`CREATE TRIGGER stray_scope BEFORE INSERT ON message FOR EACH ROW EXECUTE FUNCTION _stamp_content_scope()`},
+			"trigger stray_scope on message", "extra"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			pool := integtest.NewPool(t, pgAdminURL)
+			ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
+			defer stop()
+			st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
+			require.NoError(t, err)
+			require.NoError(t, st.Close(ctx))
+			for _, stmt := range tc.stmts {
+				_, err := pool.Exec(ctx, stmt)
+				require.NoError(t, err, stmt)
+			}
+			_, err = arbor.OpenStores(ctx, pgCfg(dbURL(t, pool)))
+			de := requireDetail(t, err, tc.field, tc.code)
+			assert.Contains(t, de.Reason, pool.Config().ConnConfig.Database, "the database is named")
+		})
+	}
+}
+
 func TestSchemaCheckPostgres_AModuleColumnMissingOrChangedIsRefused(t *testing.T) {
 	pool := integtest.NewPool(t, pgAdminURL)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)

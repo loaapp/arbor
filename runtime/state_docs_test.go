@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/store/memory"
 )
 
@@ -44,19 +45,19 @@ func TestAStepKeepsItsStateDocumentOncePerDistinctHash(t *testing.T) {
 	c3, _ := domain.StateChangeOf(st[2].Notes)
 	assert.True(t, c1.Changed)
 	assert.False(t, c2.Changed, "the same state again")
-	assert.Equal(t, c1.SHA256, c2.Before)
+	assert.Equal(t, c1.Digest, c2.Before)
 	assert.True(t, c3.Changed)
-	assert.Equal(t, c1.SHA256, c3.Before)
+	assert.Equal(t, c1.Digest, c3.Before)
 
 	arts, err := blobs.List(context.Background(), f.session.ID)
 	require.NoError(t, err)
 	require.Len(t, arts, 3, "one document per distinct state, the state the turn was claimed with among them")
-	for _, c := range []domain.StateChange{c1, c3, {SHA256: c1.Before}} {
-		art, data, err := blobs.Get(context.Background(), f.session.ID, domain.StateRef(c.SHA256))
+	for _, c := range []domain.StateChange{c1, c3, {Digest: c1.Before}} {
+		art, data, err := blobs.Get(context.Background(), f.session.ID, domain.StateRef(c.Digest))
 		require.NoError(t, err)
 		assert.Equal(t, domain.StateMIME, art.Mime)
 		assert.Equal(t, domain.StateDocCreatedBy, art.CreatedBy)
-		assert.Equal(t, c.SHA256, domain.StateHash(json.RawMessage(data)))
+		assert.Equal(t, c.Digest, statetest.Hash(json.RawMessage(data)))
 	}
 }
 
@@ -92,7 +93,7 @@ func TestAStateDocumentThatCannotBeKeptIsLostNotTheStep(t *testing.T) {
 	c1, ok := domain.StateChangeOf(st[0].Notes)
 	require.True(t, ok, "the step commits with its hash")
 	assert.JSONEq(t, `{"n":2}`, string(h.agent(f.root.ID).State))
-	_, data, err := blobs.Get(context.Background(), f.session.ID, domain.StateRef(c1.SHA256))
+	_, data, err := blobs.Get(context.Background(), f.session.ID, domain.StateRef(c1.Digest))
 	require.NoError(t, err, "the next change kept the lost state as its before")
 	assert.JSONEq(t, `{"n":1}`, string(data))
 }
@@ -136,7 +137,7 @@ func TestAStepThatWritesBackAnUnchangedStatePutsItsDocumentOnce(t *testing.T) {
 	require.Len(t, st, 2)
 	c, ok := domain.StateChangeOf(st[0].Notes)
 	require.True(t, ok)
-	_, _, err := blobs.Get(context.Background(), f.session.ID, domain.StateRef(c.SHA256))
+	_, _, err := blobs.Get(context.Background(), f.session.ID, domain.StateRef(c.Digest))
 	require.NoError(t, err, "the hash the first step noted has its document")
 	assert.Equal(t, 1, blobs.puts, "put once, by the first step; the second knew it kept")
 }

@@ -21,7 +21,10 @@ type window struct {
 	tools        []model.Tool
 	toolChoice   string
 	notes        bool
-	memory       []domain.MemoryEntry
+	// stable is how many of items the conversation made (windowConversation);
+	// every item after them is the call's dynamic tail.
+	stable int
+	memory []domain.MemoryEntry
 }
 
 // request is the model's view of the conversation: the window, what this
@@ -33,6 +36,7 @@ func (r *run) request(ctx context.Context, policy domain.ModelPolicy) (model.Req
 	for _, s := range pipeline.window {
 		s.fn(ctx, r, w)
 	}
+	r.gen.tail = append([]domain.Item(nil), w.items[min(w.stable, len(w.items)):]...)
 	// an image a result names by its handle is handed to the model as itself
 	req := model.Request{Instructions: w.instructions, Items: inlineImages(ctx, r.e.cfg.Artifacts, w.items), Stream: r.req.Turn.Deltas != nil, ToolChoice: w.toolChoice, Tools: w.tools}
 	if r.typed() {
@@ -53,6 +57,7 @@ func windowConversation(_ context.Context, r *run, w *window) {
 	items = append(items, r.conv.journal[r.conv.journalFrom:]...)
 	items = append(items, r.conv.pending...)
 	w.items = forModel(items, r.cfg.voices)
+	w.stable = len(w.items)
 }
 
 // windowModules is what the tool sources and the modules add (the memory

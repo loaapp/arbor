@@ -8,7 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/loaapp/arbor/content/sealtest"
 	"github.com/loaapp/arbor/module/quality"
+	"github.com/loaapp/arbor/module/quality/sealed"
 	"github.com/loaapp/arbor/module/quality/store/sqlite"
 	"github.com/loaapp/arbor/module/quality/storetest"
 	kernel "github.com/loaapp/arbor/store/sqlite"
@@ -29,6 +31,14 @@ func TestContract(t *testing.T) {
 		s, err := sqlite.New(openKernel(t).DB())
 		require.NoError(t, err)
 		return s
+	})
+}
+
+func TestContractSealed(t *testing.T) {
+	storetest.Run(t, func(t *testing.T) quality.Store {
+		s, err := sqlite.New(openKernel(t).DB())
+		require.NoError(t, err)
+		return sealed.Wrap(s, sealtest.New().Sealer)
 	})
 }
 

@@ -985,11 +985,21 @@ timers, so one that hangs is a failed renewal, and the cancel lands at least
 `LeaseTTL/12` before the lease's end, usually a renewal interval (10 s) before: for a
 lease proven on a tick that is the second failed renewal in a row, at 20 s; one claimed
 in the second half of an interval can survive three. A claimer judges the lease's end by its own clock, so
-two nodes never run a turn of one actor at once while every node's clock is within
-`LeaseTTL/24` of the store's: the holder widens its give-up margin by its own measured
-offset from the store, up to that cap, and a claimer's lead over the store is what the
-margin's `LeaseTTL/12` covers (the specification `specs/claim-commit-wake/`, ST-19,
-checks this; a deployment that wants more raises `LeaseTTL`); past it the epoch fence
+two nodes never run a turn of one actor at once while every node's clock stays within
+`LeaseTTL/24` of the store's at every moment (1.25 s at the defaults; a clock step counts
+in full), and on the node holding the lease, the error of its offset reading, any change
+in its offset since that reading, and the lateness of its renewal tick and of its cancel
+together stay under `LeaseTTL/24`. The holder widens its give-up margin by its own
+measured offset from the store, up to that cap, and the margin's `LeaseTTL/12` is one
+budget that clock disagreement and lateness share: the specification
+(`specs/claim-commit-wake/`, ST-19) finds no overlap while P + E + J + Lt + Lc <
+`LeaseTTL/12` with P ≤ the cap (P the bound on every node's distance from the store's
+clock, E the holder's measurement error, J the change in its offset since its last
+reading, Lt and Lc its tick's and its cancel's lateness), and its README gives TLC's
+exact rule, c − h ≥ T/12 + min(max(|h| − E, 0), cap) − Lt − Lc. The two halves trade: a
+fleet on NTP, its clocks tens of milliseconds apart, leaves nearly the whole 2.5 s for
+lateness. Keep the clocks synchronised; a deployment whose nodes can stall for longer
+than a second or two raises `LeaseTTL`. Past the budget the epoch fence
 still refuses the stale holder's commit, so the cost is a turn's work done twice, never
 a ledger written twice; a behavior that does not honour its context can
 still overlap the next holder's turn until it returns, which a recorded call's
@@ -1771,17 +1781,17 @@ fact, except a scopes refresh, which writes the row alone. Who may take a seat i
 ### 2.11 The stores: eight interfaces
 
 `domain.CoordinationStore` is the kernel's store: the union of eight interfaces, each
-named for a construct, 43 methods in all. Only the composition root, the stores, the
+named for a construct, 44 methods in all. Only the composition root, the stores, the
 contract suite and `arbortest` name the union; every consumer takes the interfaces it
 reads (`internal/boundaries` fails anything else). The contract suite is one
 `coordtest.Group` per interface, run on memory, SQLite and Postgres.
 
 | Interface | Methods |
 |---|---|
-| `Sessions` (13) | `CreateSession(session, roots, boots, bindings)`, `GetSession(id)`, `ForkSession(cmd, now)`, `FindSessions(filter)`, `ListPartitions(app)`, `SetCaps(session, agent, caps)`, `TerminateSession(session, now)`, `ArchiveSession(session, record)`, `DeleteSession(session)`, `OwedLifecycleCalls(session, limit)`, `AckLifecycleCall(session, id)`, `DeferLifecycleCall(session, id, at)`, `AdvanceClock(session, by, now)` (the newest: a session's clock; below) |
+| `Sessions` (15) | `CreateSession(session, roots, boots, bindings)`, `GetSession(id)`, `ForkSession(cmd, now)`, `ImportSession(cmd, now)` (a session written from an archive, atomically, one lifecycle call owed per module that exports), `FindSessions(filter)`, `TallySessions(filter, query)` (the listing's aggregate: the counts, buckets and facets over the rows `FindSessions` pages), `ListPartitions(app)`, `SetCaps(session, agent, caps)`, `TerminateSession(session, now)`, `ArchiveSession(session, record)`, `DeleteSession(session)`, `OwedLifecycleCalls(session, limit)`, `AckLifecycleCall(session, id)`, `DeferLifecycleCall(session, id, at)`, `AdvanceClock(session, by, now)` (the newest: a session's clock; below) |
 | `Actors` (6) | `ListAgents(session)`, `GetAgent(id)`, `EnsureRootInstance(instance, now)`, `TerminateSubtree(root, now)`, `KillSubtree(root, now)`, `Sweep(now)` |
 | `Participants` (3) | `JoinParticipant(session, p, max)`, `LeaveParticipant(session, pid, now)`, `IdentifyParticipant(session, pid, subject, audience, scopes, now)` |
-| `Inbox` (2) | `InsertMessage(m, now)`, `PeekDue(agent, now)` |
+| `Inbox` (3) | `InsertMessage(m, now)`, `PeekDue(agent, now)`, `MessageByID(session, id)` (one message of a session by its id, the lowest `seq` if two were ever stored under one) |
 | `Bindings` (4) | `ListBindings(session)`, `StreamBacklog(query)`, `MarkDelivered(binding, pos, now)`, `OutsideSince(session, after, limit)` |
 | `Claims` (6) | `ClaimAgent(agent, node, ttl, now)`, `ClaimDue(node, ttl, limit, now)`, `RenewLeases(node, agents, ttl, now)`, `ReleaseLease(agent, epoch)`, `WatchWork()`, `WatchEvict()` |
 | `Steps` (3) | `CommitStep(commit, now)`, `AppendEvents(session, events, now)`, `LoadSteps(agent, epoch)` |
@@ -2398,8 +2408,8 @@ definition and order (the n-th step of a definition's actors against the n-th), 
 by the four slots a step commits in canonical form: the messages it consumed, its recorded
 calls and results, what its write sent (a withdrawal among it, `withdrawn wake ...`; a
 fork's own bookkeeping, `fork_replayed`, `replay_branched`, aside), and the state's hash. The runtime keeps that hash as a note on
-every step that writes the state (`domain.StateNoteAfter`, `arbor.state`: `{sha256, before?}`,
-the hash it became and the hash the actor had, so whether a step changed its state is read
+every step that writes the state (`domain.StateNoteOf`, `arbor.state`: `{digest, before?}`,
+the digest it became and the digest the actor had, so whether a step changed its state is read
 off the step), and, the same way, the labels a step set (`domain.LabelsNote`, `arbor.labels`:
 the session row keeps only each label's latest value; an eval's `label_set` reads the note,
 2026-11-08) and the bindings it wrote (`domain.BoundNote`, `arbor.bound`: `[{binding,
@@ -2437,7 +2447,7 @@ the document it left once per distinct hash, in the session's home in the blob s
 the exchange records: a step whose hash differs from the actor's previous one puts the
 state's canonical JSON (`domain.StateDocument`, media type
 `application/vnd.arbor.state+json`, created by `arbor.state`) under `domain.StateRef(hash)`
-(`art_<sha256>`, the ArtifactStore's own content address) before its commit, and the
+(`art_<digest>`, the ArtifactStore's own content address: the SHA-256 on a node that seals nothing, the keyed digest of the session's scope on one that does, `domain.StateHasher`) before its commit, and the
 turn's first such put also keeps the state the turn was claimed with (an open's, a
 spawn's, a fork's or an import's, which no step wrote). One state write is one blob put of
 the document (a file on `store/localfs`, an object on S3; nothing on the kernel's store),
@@ -2513,7 +2523,7 @@ audience and stream are not in the ledger's rows), and one line per module the a
 pin by reference: its build digest, app, release and revision, what an import runs and
 checks a revision against; a session row that leaves its definition out (a transcript
 written outside) reads it from there. A reader refuses a version it does not know.
-This node reads version 23 (`archive.Version`, whose comment lists what each version
+This node reads version 24 (`archive.Version`, whose comment lists what each version
 added; 21: a step row's session step, an actor row's two session steps, an outbox row's
 uncarried mark), and a transcript written outside carries 21 in its header like any
 archive. An import of a file of another version is refused, `req.invalid.archive`, and a
@@ -3114,6 +3124,17 @@ awaited); the Supervisor mode line; the deferred-tools line; the budget directiv
 cycle note; the closing directive; the leaked-call note; a typed reply's retry note; then the tool catalog
 (`tool_choice: none` when exhausted or closing).
 
+The one exception to "never journaled": a response whose reasoning the provider binds to
+the content before it (`model.Response.Bound`: Anthropic's thinking blocks on Fable 5.1+,
+Mythos 5.1+, Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, Haiku 5.5, which refuse a request in
+which anything before a thinking block changed) journals the tail its call carried
+(`run.keptTail`), between what the call consumed and the response, so the next request
+holds it where it was sent and its own tail follows. Every other response keeps
+nothing. The Anthropic provider, on the 400 "The block is bound to a different
+conversation" (a history older than this rule, a changed prompt), asks once more with
+`thinking.block_binding.prefix_mismatch_behavior: drop_block` and the
+`thinking-binding-controls-2026-08-01` beta header.
+
 **Compaction.** `prepareFold` asks the context strategy (`domain.ContextStrategy`:
 `ShouldFold`, `Fold`, `AdmitReport`, pure; `loop.DefaultStrategy` or one registered
 by name) once per activation, before the first call: fold when the items
@@ -3512,6 +3533,8 @@ placeholder in a secret reference, is refused with `req.invalid` naming the key 
 headers are validated: a model config, a provider record's put, the node's build for
 `--model-header`.
 
+A header value may also name a **credential source**, `${credential:<name>}`: a token the node mints (a command it runs, or its own client credentials), defined by the operator's `--credential-sources` file and never by an app's settings, filled in on each request by a transport around the endpoint's client, only over https to the source's declared hosts and ports and only for the apps it lists, never stored or logged (`docs/configuration-model.md` §11). An exec source may opt in to the node's own AWS identity with `aws_identity: true` (off by default, the exec kind's alone): its command then also receives a fixed list of `AWS_*` names from the node's environment, if set (`domain.CredentialAWSIdentityEnv`: region, the ECS, EKS Pod Identity and IRSA credential locations, static and profile variables), read when it runs; apps' references and `--env-refs` still refuse the family, and the command's own `env` list may not name it. It is written only in a model header of an app's configuration, never in a provider record or `--model-header`.
+
 **Provider records** (`catalog.Provider`, docs/2026-10-08-design-providers.md) are the fleet's
 endpoints by name (`cf`, `anthropic`, `local`), fleet configuration beside the price
 sheet (`catalog_provider`, one JSON body per name, on the three stores): `name`,
@@ -3534,7 +3557,7 @@ environment's records of how a provider authorizes a connection, beside the prov
 (`oauth2`: `authorize_url`, `token_url`, `revoke_url?`, `client_id`, `client_secret` by
 reference only, `scopes` it offers, `pkce` (absent: true), `token_auth` `basic` (the default)
 or `post`, `authorize_params`; `mcp`: the server's `url` and the `client` its registration
-found), `shipped`, `note`, `updated_at`, `updated_by`. A node loads the shipped templates
+found; `github_app`: `app_id`, `installation_id`, `private_key` by reference only and an optional `api_url`, an App the node signs in as to mint installation tokens for `coding.repo.<alias>.connection`, no flow), `shipped`, `note`, `updated_at`, `updated_by`. A node loads the shipped templates
 (`github`, `google`, `microsoft`, `atlassian`, `atlassian-mcp`) at boot where the name has no
 recipe; an `oauth2` template is `complete: false` until an admin gives it the client
 registered at the provider. `admin:read` reads (`GET /v1/admin/recipes`, `/recipes/{name}`),
@@ -4197,10 +4220,11 @@ no participant, so only an operator or the service holds `quality.read`,
 **Coding.** A workspace is a clone of a repository on the node, worked on by an actor
 (`docs/2026-11-09-design-coding-tools.md`, W1 built 2026-11-09, W2 2026-11-10: the shell, the
 sandbox, processes, approvals and the browser; W3 2026-11-10: `patch`, `outline`, the
-multi-edit, the partition on the row). Every workspace is local, its clone on the node
-that opened it: the HTTP workspace protocol W3 built and its providers were retired on
-2026-11-12, and the first remote workspace will be a Workspace daemon of Loa's workspace
-project reached over `workspace/1`. Declared `uses.coding: {}` (no
+multi-edit, the partition on the row). A workspace is local, its clone on the node that
+opened it, unless the environment says otherwise: with `coding.workspace.provisioner:
+docker` it lives on a **host**, a container of the node's own Docker running a Workspace
+daemon, reached over `workspace/1` (the HTTP workspace protocol W3 built and its providers
+were retired on 2026-11-12; "Workspaces on a host" below). Declared `uses.coding: {}` (no
 configuration: what a workspace may reach is the environment's `coding.*`, read at a
 workspace's open and kept as its policy); refused by `capability.arbor:coding: false`;
 a revision and a session of a bundle that uses it are refused where the environment
@@ -4223,7 +4247,29 @@ content, a credential by reference, a way out) until `coding.trifecta: acknowled
 | store | one store, `coding.Store` (memory, SQLite, Postgres, `module/coding/storetest`): `coding_workspace` (a row per workspace actor: session, app, partition, name, alias or local path, remote, mirror, clone, the engine's state directory, the node that holds the tree, branch, base, head, state `open \| forked \| closed \| pruned`, origin, policy, opened and closed at): `Create`, `Get`, `List`, `Materialize`, `SetHead`, `Close`, `Prune`, `Closed`, `Held`, `Delete`, `DeleteSession` (the session's rows, approvals and waits); `coding_approval` (a person's approval of an invocation, by session; `coding.ApprovalStore`): `RememberApproval`, `Approval`; `coding_wait` (an agent's call held on a process: the workspace, the process, the condition, the call, the deadline; `host.Store`): `AddWait`, `ListWaits`, `RemoveWaits`, `DueWaits`, `DeleteActor`. A workspace's processes are its engine's state (`engine/state/files`: a process's record, its whole output, the outputs and diffs it kept), not rows |
 | routes | `GET /workspaces?session=` (`coding.read`; each with its processes, its live engine's); `POST /workspaces/{actor}/ops?session=` (`coding.write`): an operator's `status \| log \| diff \| checkout \| push \| process (list, output, kill)`, posted to the workspace by the coding service |
 | service | the module's one loop: at its start the engines of the workspaces the node holds brought back where one is needed (their construction marks the processes a stop left lost), then every 500 ms each live engine's watch, in the order of its actor: the bound ports read (lsof on macOS, `/proc` on Linux, the helper's sockets under bubblewrap), the quota, the wake it owes; the engine's wake read as its events, and a notice to the workspace when something moved; the waits past their deadline (`DueWaits`) a notice each; the prune pass: work trees of workspaces closed longer ago than `coding.keep` (7 days) removed, their branches kept |
-| CLI | `arbor session workspace list <session>`, `arbor session workspace status\|log [n]\|diff [path]\|checkout <ref>\|push\|processes\|kill <id> <session> <name>`; `arbor run` on a coding project sets `coding.workspace.local` to the project's directory, a root, and says which sandbox it found; flags `--coding-sandbox`, `--coding-browser`, `--coding-max-timeout`, `--coding-max-output` |
+| CLI | `arbor session workspace list <session>`, `arbor session workspace status\|log [n]\|diff [path]\|checkout <ref>\|push\|processes\|kill <id> <session> <name>`; `arbor run` on a coding project sets `coding.workspace.local` to the project's directory, a root, and says which sandbox it found; flags `--coding-sandbox`, `--coding-browser`, `--coding-max-timeout`, `--coding-max-output`; for hosts `--coding-docker-image`, `--coding-docker-seccomp`, `--coding-docker-scope`, `--coding-host-*` (the operator's guide) |
+
+**Workspaces on a host** (`docs/2026-12-15-design-remote-workspaces.md`, built 2026-12-16 to 2026-12-17;
+operator's guide: `docs/docker-workspaces.md`). The workspace actor and its tools are the
+same; where its tree and processes are is the **place** (`module/coding/place*.go`): the node's own
+engines for a local workspace, a host's daemon for a remote one, every operation a call of the
+daemon's `workspace/1` tools through a translation (`module/coding/remote`) that answers in the
+engine's own reply shapes, so the actor, the facts and the agent's tools do not know which.
+
+| Face | What |
+|---|---|
+| the choice | the environment's setting `coding.workspace.provisioner` (`scope=env`: a session, an actor and the bundle cannot set it, but any holder of `settings:write` can, as `coding.sandbox` and `coding.repo`; absent or `local`: the node's own engines) read at the open and kept as the row's placement; the backends a node has are its flags' (`--coding-docker-image` builds the Docker backend, none builds nothing and the remote path never runs); a backend the node lacks refuses the open, `unavailable.workspace_remote`, never opens local. The size of a host, `coding.workspace.host.{cpus, memory_mib, pids}`, is the environment's within the node's ceilings (`--coding-host-max-*`, `conflict.coding_host_size`); the image, the profile, the timings and the ceilings are flags, since they are the machine's |
+| the row | `coding_workspace` carries a `host` placement beside the lifecycle `state`: backend, id, endpoint, `state` (`provisioning`, `open`, `stopped`, `lost`, `closed`), generation, a version the compare-and-set is on, a deadline, the next look, when it was made, last used and last saved, the hash of its token, whether the actor was told it is ready, and the lease of the node driving it. Never the token. A workspace opens `provisioning` and the open returns at once; the sweep (`Module.Run`, `Reconcile`) does the rest on whichever node holds the row's lease, one idempotent `advance` per row, every change a swap on the row's version, so two nodes cannot both win |
+| the host | `provision.Provisioner` (`module/coding/provision`; Docker's `provision/docker`, the memory backend's `provision.Memory` for tests): `Provision` (idempotent per workspace), `Get`, `Stop` (keeps the disk), `Start`, `Destroy` (the disk too), `Status`, `List`. A host is returned with how to reach it beyond its endpoint (`Host.Access`, `provision.Transport`: the header the daemon's token rides in, a signer kind (none, or the backend's, looked up on the node by that name and never kept), and whether it is local: a bare URL, the published loopback of a local backend, is local; anything else is guarded and https); the row keeps it in its endpoint field (the bare URL for a local host such as Docker's, one JSON object otherwise), holds no secret, and takes it only from a provisioner. The MCP dialer and the control client both read it, so the address guard sees every dial and a signer wraps the guard's transport. Docker: one container and two named volumes per workspace, the daemon's port published to the machine's loopback, the Workspace deployment's seccomp profile and limits, labels by which the node finds only its own. The node tells the daemon its setup (`PUT /control/setup`: remote, ref, branch, author, `allow`, limits, `push`, `existing_branch`, the token's hash, the repository's credential) and polls `GET /control/status` until `ready`; the notice (`coding.host`, posted as the coding service) tells the actor once |
+| the token | per workspace and generation, `HMAC-SHA256(key, workspace id, generation)` under a key kept as a node-owned record of the secret plane, a kind no reference reads (`coding-host-key`, beside the fleet's `fleet-key.*`; made if absent by one writer through the plane's node path, sealed; a node that stores secrets in clear refuses the backend at its boot): every node derives the same token, none stores it, the row keeps its hash, and no reference of any consumer resolves it (the resolver refuses node-owned names, a settings write that names one is refused); no reference of any consumer, a workspace's `coding.env` and repository `auth` among them, names the root key (the chain refuses it before anything is read, `req.invalid`, detail `root_key`). The key is read at each derivation: rotating or erasing it makes every host made before it unreachable, and such a host is lost with a reason naming the key (never rotate it) |
+| the daemon's version | a host whose daemon reports (`engine_version` in its status) another Workspace version than the one the node links (the module's own version of its build information) is not opened: it is lost, `internal.workspace_host`, naming both. A daemon with no version (before v0.13.0), a `dev` build and a `dryrun-` build are refused too, the last two unless `--coding-host-allow-dev-build`. `scripts/workspace-image.sh` builds an image of exactly the linked version |
+| the environment | `coding.env`, literals and `secret:` references, is resolved on the node at each shell command and sent in that command's `_meta` (`run.loa.workspace/env`), never in an argument, row, fact, recorded call, log or error, to a daemon whose image sets `shell.caller_env` (the script does). The daemon redacts each value from the command's output as `[NAME]`, and the node redacts again by its own label (`[coding.env.NAME]`) over the reply and every error. A reference written `${NAME}` (or a `secret:NAME` no record answers) reads the node's process variable only if the operator lists it (`--env-refs`; a `--dev` node's `.env` files), else the settings write and the open refuse it naming the variable and the flag (`req.invalid`, code `env_ref`), and a credential belongs in the secret plane (`secret:<name>`). A name the daemon refuses (`PATH`, `HOME`, `TMPDIR`, `*_PROXY`, `LD_*`, `GIT_*`, `SSH_*`, `XDG_*`, `BASH_*`, the interpreters' start-up variables and the Go runtime's, the daemon's table) or a literal of one to three bytes, or more than 32 variables, refuses the open naming the variable (`unavailable.workspace_remote.policy`); a reference whose value is refused is refused at the command (`unavailable.coding_env`); a host whose image takes none says so (`internal.workspace_host_policy`, the command not run). A host cannot tell a literal from a secret: every value is redacted as a secret on a host, so `echo $NODE_ENV` shows `[NODE_ENV]` |
+| life | the first operation before the host is open is queued in the workspace actor's own state (up to 8 and 256 KiB; the actor answers them at the notice, or refuses each with the reason if the host is lost); an idle host (`--coding-host-idle-stop`, 30 minutes with no operation, held wait or running process) is saved and stopped, its disk kept, and the next operation starts it, slow once (a provisioner says what its hosts are like, `Provisioner.Capabilities`: `KeepsDisk`, `MaxLifetime`, `IdleEndsBy`, `StopStart`; Docker's are a kept disk and no end of its own. On a backend that keeps no disk the idle stop is a whole save, to the workspace's save ref `arbor/save/<session>/<name>` (`save_branch` in the setup; never its branch), and then a destroy, the row stopped with no handle, and the next operation builds a new host from the save ref, the notice saying that the disk is never kept; a save that fails or leaves paths out keeps the host up and is tried again; a changing call (a write, an edit, a patch, a shell command, a commit, a push, a process kill) is recorded before it is sent (`coding_call`: actor, call id, the host generation it was first sent to, the node that holds it and until when), and the first writer sends: a repeat for a host of another generation is answered, finally, `conflict.workspace_call_may_have_run` (the new host has no memory of the old one's call ids), one held by another node within its lease `unavailable.workspace_host.call_in_flight`, and a call that begins on a host the node is ending `unavailable.workspace_host.ending` (all retryable but the first); a read is sent again as always, and Docker's remote workspaces pay one small write per changing call; a host whose saves never succeed says so on its row (`host_save_failures`, `host_save_cause`, `host_ends_by`) and in the status, and a destroy that keeps failing is waited out with a backoff and a bound of 30 minutes, after which the next host is built beside the old one, which the orphan sweep ends (a backend that cannot list its hosts keeps the debt itself, `coding_owed_destroy`, and asks again until it is done or the host's own end has passed); a host the backend ends at a maximum lifetime is saved and recycled 15 minutes before it, a call in flight or a running process deferring it to about three minutes before; the boot refuses an idle stop that cannot fire before the backend's own idle end, and a workspace whose repository push is `none` is refused at the open there, `conflict.coding_host_unsaved`); a host that is gone (the container removed, the machine lost, a deadline) is lost, and the next operation builds a new one, in the next generation, from the ref the last save pushed (the save ref where the setup names one, else the branch; `existing_branch: open`), saying once what was not carried over; a close saves where it can and destroys the host when the save was whole, else stops it and keeps the disk until `coding.keep` (on a backend that keeps no disk nothing is kept: the host is left running, its save tried again every five minutes until it is whole or the backend ends it, and the reply says so); a session's delete or purge destroys the hosts of its workspaces first (a purge's `List` is asked only of the backends the session's rows used, bounded, and a provisioner that cannot be reached makes the purge and an erase answer `complete: false`, never destroy nothing in silence) and a sweep destroys hosts no workspace claims |
+| approvals | the node judges every command before it is sent (a held command is never sent; the daemon runs `held_commands: run` and a `needs.approval` from it is `internal.workspace_host_policy`); the push prompt says the branch, the commit and a count of commits, never a path; `ws_push` asks once a session as locally; a save at close or idle stop pushes the workspace's own branch without a fresh approval on a backend that keeps its disk, and the save ref (never the branch) on one that does not, only where the repository's `push` is `branch`; only an approved push writes the branch there |
+| what differs | refused: a fork, the browser (its `checkout` is the host's `git_reset`), a policy with `coding.check`, a `coding.sandbox` other than `auto` or `coding.browser: on` (`unavailable.workspace_remote.policy`, naming each key: the daemon's own configuration owns what it checks); `coding.paths.deny_read` and the protected names are sent in the setup and held by the host (its status counts must show exactly what was sent, else the host is not opened); a local clone (`{ local: true }`) is not opened on a host. Bounded: a call carries at most 64 KiB of text (a larger write is refused: make it in parts or with a command), a binary file and an image are refused by `read`, a command answers at the daemon's call bound (25 or 90 seconds) and goes on as a process the node waits on by polling (`--coding-host-poll`), the output of a running command is not streamed. Said differently to the agent: the diff of a change is unavailable ("the host cannot give the diff"), a path the owner hides is a count and never a name. Not saved: ignored files, the daemon's snapshots, running processes and their output, the record of answered call ids (a rebuilt host says so) |
+| refusals | `unavailable.workspace_host` (not ready or not reachable, retryable, `host_state` in the details), `.starting` (the host is being started or built again: the operation waits, not retryable), `unavailable.workspace_remote` (no backend, token or way to reach a daemon on this node), `.policy`, `.checkout`, `.browser`, `.unsupported`, `.save`, `internal.workspace_host` (a daemon of another version, a tool it does not list, an answer out of its contract), `internal.workspace_host_policy` (a host that held a command or takes no environment), `conflict.coding_host_size`, `conflict.docker_remote_daemon`, `not_found.workspace_image` |
+| routes | `GET /m/coding/workspaces?session=` shows each workspace's `host`: `{backend, id, state, generation, reason?, active_at?, saved_at?}` (the id is the backend's handle: a container's name), never the endpoint or anything of the token |
+| tests | `module/coding/daemontest`, a stand-in daemon made of the Workspace module's own tool set and control routes over a real engine and git (the credential, the save, `existing_branch`, `restored`, a daemon that takes call environments or not, the daemon's version), and the Docker suites (`module/coding/provision/docker`, `module/coding/remote_docker_test.go`), which skip where `docker` is absent and fail where `ARBOR_REQUIRE_TOOLS` names it |
 
 **Connections.** A holder's authorization of a downstream service, acquired by OAuth at the
 edge and used at the egress (`docs/2026-11-10-design-connections.md`, N2 and N3 built 2026-11-10). Declared `uses.connections: {<name>:
@@ -4531,7 +4577,7 @@ neither is ever marked built-in.
 The authorizer maps audience to scopes from deployment config (`--operator-audiences`,
 default `employee,service`; `--audience-scopes`): an operator audience adds
 `sessions:read_all` and `admin:read`, the service audience `admin:write` too, an
-unnamed audience holds the user scopes, anonymous only the session scopes, and an
+unnamed audience holds the user scopes, anonymous only the session scopes (`--audience-scopes anonymous=`, an empty row, gives it none: a credential-less caller is then 401 on a route that needs a scope; the row can only narrow), and an
 identity from an outside issuer at most the session scopes (above). A managed identity adds
 its `scopes` attribute.
 
@@ -4830,13 +4876,18 @@ reads `[role Name] text`.
 
 An **authenticator** (`domain.Authenticator`, `docs/2026-11-11-design-identity.md` §2) turns a
 credential into an identity or steps aside. The edge reads the request's credential once
-(`domain.Credential`: the Authorization header's scheme and token, the `DPoP` header as
-sent, and whether the request came from loopback with no forwarding header) and refuses a
+(`domain.Credential`: the Authorization header's scheme and token, the declared auth cookies' values (below), the `DPoP` header as
+sent, the request's method and its URL as RFC 9449 §4.3 compares a proof's `htu` (scheme,
+host, port unless default, and path; no query, no fragment) built from the node's
+`--public-url` and never from the `Host` header or a forwarding header, empty on a node
+with no public URL so that an authenticator binding a proof to the URL refuses
+(`domain.SameHTU` compares), and `Local`: whether the request may be trusted as the
+machine's own, see below) and refuses a
 header that is not `<scheme> <token>` before any authenticator runs. A chain runs per node
-(`--auth`, first handled wins): `users` (managed identities, always first), `jwt` (the
+(`--auth`, first handled wins; `custom` names the authenticators added in code alone, and a list naming none is `req.invalid`, never the default): `users` (managed identities, always first), `jwt` (the
 node's self-signed HS256 tokens, `--secret`), `local` (the data dir's `arbor.token` and
 trusted loopback, the local profile's default with `jwt`), `none`; each handles the
-`bearer` scheme alone (`local` also a credential-less loopback request). No credential is
+`bearer` scheme alone (`local` also a credential-less request with `Local` set). No credential is
 anonymous; a credential presented that no authenticator handles is
 `auth.unauthenticated` ("credential scheme not accepted"), never anonymous. An
 authenticator given in code is added to the chain after `users`
@@ -4844,11 +4895,28 @@ authenticator given in code is added to the chain after `users`
 own authenticators may answer the reserved `service` audience (or anonymous, an empty
 subject, `Internal`), and the chain refuses such an identity from an added one as
 `internal.authenticator` (500). `auth.Static` is the in-memory authenticator with its
-failures; `auth/authtest` is the contract suite every implementation passes. Public routes
+failures; `auth/authtest` is the contract suite every implementation passes, with `RunRequestBinding` for one that binds a proof to the request (`authtest.BoundProof` its reference). Public routes
 authenticate leniently. The **issuer** mints session tokens (subject `session:<id>`,
 audience anonymous, 24 h), user tokens (`arbor admin token`) and identity tokens
 (`iid`, `gen`, 365 days by default), and refuses an identity token outside the `users`
 authenticator.
+
+**Loopback trust** (`auth.Local` with `TrustLoopback`, on only where the node listens on loopback alone):
+a request that presents no credential is the machine's operator, holding every coarse scope, which is
+what lets the CLI, `npm` against the local registry and the embedded console work with nothing to
+configure. A browser on the same machine is such a caller too, so `domain.Credential.Local` (the edge's
+`local`, `httpapi/credential.go`) is true only for a request that (1) came from the loopback interface
+with no `Forwarded` or `X-Forwarded-For` header, (2) was not made by a browser for another site, judged
+by the standard library's `http.CrossOriginProtection` as if the request were a write whatever its
+method (`Sec-Fetch-Site` must be `same-origin` or `none`; without it an `Origin` must be the `Host`;
+`same-site` is refused, so a page on another port of `localhost` has no trust), and (3) was sent to a
+loopback `Host` (`localhost`, `127.0.0.0/8`, `[::1]`, any port) or to the host and port of the node's
+`--public-url`, which closes DNS rebinding (a hostile name that resolves to `127.0.0.1` makes its page
+same-origin with the node, and with it able to read replies). A request that fails any of them is not
+refused: it is not trusted, so it is anonymous like any caller with no credential (a write to an
+operator route is `401 auth.unauthenticated`). A request with neither `Origin` nor `Sec-Fetch-*` (the
+CLI, curl, Node) and the console the node serves (same-origin) are unaffected, and so is the static
+token, which no header or Host judges. A bearer token never relied on trust and is unchanged.
 
 **Delegation** wraps every chain: a caller authenticates as itself; with
 `X-Arbor-On-Behalf-Of: <subject>` (which the edge reads into its own argument) it must be a service, or an operator on a `--dev`
@@ -4909,6 +4977,80 @@ chain is counted (`arbor.auth.verify` by `auth.provider` and `auth.outcome`), an
 request to the issuer is an `arbor.auth.jwks` span with its host alone.
 `auth/oidc/fakeissuer` is its issuer in process for tests, served on loopback by
 `arbortest.ServeIssuer` for the node's end-to-end tests.
+
+**Sign-in page** (a deployment's own sign-in; 2026-12-28). A node that is not a development node
+hides the console's token drawer, since a deployment brings its own sign-in, and the console
+links a refused page to a sign-in page only when `GET /v1/capabilities` publishes
+`auth.sign_in: {url}`. Two things name the page: `sign_in` in the `--identity-issuer` file, and,
+for a deployment with an authenticator of its own (`arbor.WithAuthenticator`) and no issuer,
+`--sign-in-url` (env `ARBOR_SIGN_IN_URL`; `Config.SignInURL`) or `arbor.WithSignInURL`. All three
+are one check (`oidc.CheckSignIn`): an absolute `https` URL (`http` only to a loopback host) with no
+fragment, else `req.invalid` at boot naming the field (`sign_in`, or `sign_in_url`). The node never
+redirects to the page and never appends a return address. The flag and the option may both be
+given only when they name the same page; a page named beside an issuer file that has its own
+`sign_in` is refused at boot too (`req.invalid`, field `sign_in_url`, naming both), so the node
+never picks between two pages.
+
+The token's hand-over is promised: the page, served on the console's own origin (a deployment
+may put it beside the console in `ui/dist`), writes the bearer token as a string to
+`localStorage` under the key `arbor.token`, and the console reads it from there on its next load
+(a participant's call and the operator's door both send it as `Authorization: Bearer <token>`;
+an empty or absent value is signed out). The key is the console's contract, pinned by
+`tests/shipped` against the console's source: a rename breaks the build and this paragraph is
+changed with it.
+
+**The auth cookies** (a deployment whose sign-in leaves the token in a cookie; 2026-12-29). A
+deployment with an authenticator of its own (`arbor.WithAuthenticator`) whose single sign-on
+puts the caller's token in a cookie declares the cookie and the scheme its value is presented
+under: `--auth-cookie <name>=<scheme>` (repeatable; env `ARBOR_AUTH_COOKIE`, comma-separated;
+`Config.AuthCookies`) and `arbor.WithAuthCookie(name, scheme)` (callable more than once).
+Off by default. The name is an RFC 6265 token (at most 128 characters), the scheme a lower-case
+RFC 7235 token as an authenticator reads an `Authorization` scheme (`sso-jwt`, `bearer`); a bad
+value, `=` alone, or one name under two schemes is `req.invalid` at boot, field `auth_cookie`.
+The flag's cookies and the option's are joined (the flag's first), the same declaration twice
+being one. The authenticators do not change for it beyond the contract below.
+
+The edge gathers **candidates** and the authenticator chooses. The `domain.Credential` carries the
+`Authorization` header's `Scheme` and `Token` when the request has one, and `Cookies`: one
+`domain.CookieCredential{Name, Scheme, Token}` for each declared cookie that has a value, in the
+order declared, and no other cookie is ever read. An empty cookie is no candidate; two cookies of
+one name with different values are `req.invalid` (400) before any authenticator runs.
+`Credential.Presented()` is true for a header or any cookie candidate. `Authenticate` returns the
+identity and which candidate it used (`domain.CredentialOrigin`: the zero value is the header,
+else the cookie's name), and `auth.Chain` and `auth.Delegation` pass it on. The node's own
+authenticators (`users`, `jwt`, `local`, `none`, `oidc`, `auth.Static`, delegation) all choose by
+`Credential.Pick`: **the header first, then the cookies in declared order**. With an
+`Authorization` header the header is the only candidate they judge, so a bad header is refused and
+never replaced by a cookie; with none, the first cookie under a scheme they take. A custom
+authenticator may choose otherwise (a cookie over the header), and says so in what it returns.
+`local`'s loopback trust is for a request that presented nothing: a request whose only candidate is
+a cookie has presented a credential, so `local` takes it only as the operator's static token under
+the `bearer` scheme and otherwise steps aside, and the chain then answers `auth.unauthenticated`
+("credential scheme not accepted") as it does for a header of a scheme nobody takes.
+`auth/authtest`'s `Candidates` scenario holds every authenticator to this.
+
+The edge keeps the safety rules itself, before any authenticator is asked, so they never rest on
+what an authenticator chooses or reports. A browser sends a cookie by itself, so a cookie reaches
+an authenticator only on a **same-origin** request: `http.CrossOriginProtection`'s judgement
+(`Sec-Fetch-Site`; else `Origin` against `Host`), the node's `--public-url` trusted as an origin,
+asked of the request as if it were a write, so a safe method is judged too. On a request from
+another origin (a listed `--cors-origins` origin included: CORS still answers it, with
+credentials, but the cookie never counts there) the edge drops every cookie candidate. With no
+`Authorization` header left, a method that is not safe, or one of the GET routes that does more
+than read (`httpapi`'s `effectfulGets`: `GET /v1/admin/check`, held to the route table by
+`TestEffectfulGetsAreRoutes`), is refused before authenticating, 403
+`auth.forbidden.cross_origin`, with a reason that says why; any other request is authenticated
+with what is left, the header or nothing (a read is anonymous), so another origin learns nothing
+of whether the cookie is good. A custom authenticator that uses a cookie and reports the header
+changes none of it (`TestNoAuthenticatorSeesACookieFromAnotherOrigin`); `CredentialOrigin` is an
+honest report for tests and audit. `/healthz`'s operator view asks whether the request's
+credential authenticated (whichever candidate), not whether it sent a header.
+
+A candidate's value is a credential: never logged, traced, journaled or passed to an app (it
+lives in `Credential` for the length of the request; `TestTheAuthCookieValueIsNeverRecorded` reads
+every span, log record, node event and the ledger for each candidate). The console sends no header
+when it holds no token, so a cookie-bearing request works with it unchanged; showing the person as
+signed in from `GET /v1/me` is the console's (`docs/console-handoff/2026-12-29-sign-in-from-auth-cookie.md`).
 
 **The token source** (`tokens`, `docs/2026-11-11-design-identity.md` §9) is the node's own credential
 at that issuer: `App.TokenSource`, a `domain.TokenSource` asked for an access token by
@@ -5998,7 +6140,8 @@ a `.env` file is read first):
 |---|---|---|
 | `--listen` | `:8080` (node), `127.0.0.1:8080` (serve) | the one listener |
 | `--store` | `memory | sqlite[:path] | postgres://…`; empty uses `--postgres` | the coordination store; on Postgres the node's pool holds the larger of 4 and its CPUs unless the URL sets `pool_max_conns` (each node a pool of its own, so a fleet's connections are that times its nodes) |
-| `--ephemeral` | `memory | redis:<addr>`; Redis beside Postgres, else memory | the ephemeral store |
+| `--ephemeral` | `memory | redis:<addr> | redis://[user@]<addr> | rediss://[user@]<addr>`; Redis beside Postgres, else memory | the ephemeral store; the URL forms and the password's reference are in "The node's connection to Redis" below |
+| `--redis`, `--trace-redis` | `localhost:6379`; none | the Redis `--ephemeral` defaults to beside Postgres, and the trace store's own instance; both take every spelling `--ephemeral` does |
 | `--redis-readers` | 256 | the Redis client's pool for blocking reads: one connection for each open tail (below) |
 | `--data-dir` | `~/.arbor` | the SQLite file, blobs, `arbor.token`, `tls/` |
 | `--artifact-dir` | memory, or `<data-dir>/artifacts` with SQLite | the blob store |
@@ -6014,7 +6157,7 @@ a `.env` file is read first):
 | `--app <dir>` (repeatable), `--settings <file>` | | apps compiled and published at boot; a build error refuses the start |
 | `--tools <file>`, `--demo-tools` | | the tool registry's sources; `echo` and `wait` |
 | `--exchanges artifacts | off`, `--exchanges-otel metadata | content | off` | artifacts; metadata; none | the exchange record and its sinks |
-| `--otlp` | none | the OTLP endpoint for traces, logs and metrics |
+| `--otlp` | none | the OTLP endpoint for traces, logs and metrics. The node's `service.name` is `--service-name` (env `OTEL_SERVICE_NAME`), else `arbor`; an app's spans (those with `bundle.app`) are exported under the app's name as `service.name`, so a dashboard filtering on `service.name: arbor` no longer matches them (logs and metrics keep the node's service and carry `bundle.app` as an attribute) |
 | `--node-events stream | off`, `--node-events-max`, `--node-events-ttl` | stream; 500; 1 h | the node's activity window |
 | `--tunables fleet | static` | fleet | whether operators may change the live knobs |
 | `--lease-ttl` | 30 s | the claim's lease |
@@ -6061,6 +6204,35 @@ sign that a node has more open tails than `--redis-readers`**: a tail that waite
 ends its stream, and its client reconnects by its cursor and loses nothing; the commands' pool's `waits` and
 `timeouts` stay at zero through it. The metrics are read from the store as the node opened it, so a `--dev`
 node, whose stores run through the chaos decorator, reports them too.
+
+**The node's connection to Redis (K-50, `redis_spec.go`).** One spec names an instance, for `--ephemeral`, `--redis` and
+`--trace-redis` alike, and one function (`redisConn`) builds the options of both pools and of the cluster client from it:
+- `host:port` (or several seeds, comma-separated) and `redis:host:port`: plain, no user, as ever.
+- `redis://[user@]host:port[,host:port…]`: plain, with an ACL user.
+- `rediss://[user@]host:port[,host:port…]`: TLS (1.2 or later), the server verified against the system roots; a single
+  server's certificate must name its seed's host, a cluster's nodes each their own. `?ca=/path/ca.pem` trusts that one CA
+  instead of the system roots. No spelling turns the verification off.
+- The password is never in the spec: `?password_ref=${NAME}` names the process variable that holds it, read through the
+  node's environment (`Deps.EnvLookup`, as `--master-key-ref` is, not bounded by `--env-refs`). A URL that carries one
+  (`user:pass@`, `?password=`) is refused at boot, `req.invalid` naming the setting (`ephemeral`, `trace_redis`) and never
+  repeating the value. `secret:<ref>` is not accepted: the secret plane is on the database, which opens after the
+  ephemeral store.
+- User, password and TLS apply to both pools, to every node a cluster client discovers and to the trace store's instance
+  (each spec its own). A rejected login is one refusal that says so (`req.invalid`), not "refused INFO cluster".
+- The spec, its user, its reference and its CA path are not printed: the boot's description of its stores carries the
+  addresses alone (`storeAddress`), and a refusal or a ping error names the addresses only.
+
+A narrow ACL for the node's user (derived from `store/redis` and the clients in `external.go`; go-redis's own connection
+setup sends `HELLO 3` with the credentials and `CLIENT SETINFO`, the latter's refusal ignored):
+
+| What | Commands | Keys |
+|---|---|---|
+| the store | `GET SET DEL HGET HGETALL HDEL PEXPIRE PTTL XADD XREAD XRANGE XREVRANGE XLEN XINFO` | `arbor:{*}:*` (every key is `arbor:{<session>}:<name>`; a trace is `arbor:{trace:<id>}:…`, the fleet's metrics `arbor:{fleet}:…`) |
+| the hash write (one Lua script, `HashSet`) | `EVALSHA`, and `EVAL` when the server has no such script (`NOSCRIPT`); `HSET` and `PEXPIRE` inside it | the same keys |
+| the boot | `INFO cluster` (refused: the boot says it cannot tell a cluster from a single server) and `PING` | |
+| a cluster client | `CLUSTER SLOTS` (the topology) | |
+
+As a Redis ACL rule: `on >… ~arbor:{*}:* +hello +auth +client|setinfo +ping +info|cluster +cluster|slots +get +set +del +hget +hgetall +hdel +hset +pexpire +pttl +xadd +xread +xrange +xrevrange +xlen +xinfo|stream +evalsha +eval`. `EVAL` and `HSET` are inside the script, which Redis checks against the same user. MemoryDB takes the same rules in its ACL. A trace store on its own instance needs the same list.
 
 **The duration of the node's calls to the ephemeral store** (`arbor.ephemeral.call.duration_seconds`,
 built 2026-11-16, `ephemeral_timed.go`, K-55). The root wraps the ephemeral store, whatever it is (Redis, memory,
@@ -6519,7 +6691,7 @@ What each kind of test proves (`go test ./...` runs all but the Postgres ones;
 | Unit | each package's `_test.go` | One rule, one use case or one handler against the in-memory stores and fakes |
 | Property | `domain/*_prop_test.go`, `jsonmerge`, `jsonschema`, `loop/leaked_prop_test.go` | The pure rules over thousands of seeded random cases: model-config credential scoping, the caller's rules, merge patch, schema checks and coercion, the leak guard's stream/final parity (`ARBOR_PROPS_N`, `ARBOR_PROPS_SEED`) |
 | Fault sweep | `tests/faults` (`faults_sweep_test.go`, `faults_archive_test.go`, `faults_reads_test.go`) | Each writing use case, archive and purge run with each store call it makes failing in turn (the kernel's, the catalog's, the directory's, the blob and ephemeral stores', a module's export and its `SessionDeleted`, the owed lifecycle calls' list and acknowledgment, the node's next sweep making what the command could not), then with each kernel call made under a done context: the store's error surfaces as retryable, nothing in between before and after is visible, the retry ends where a clean run does (the known gaps are listed in the test and in `docs/tasks.md`); each read the same way answers as with no fault or fails retryably |
-| Runtime faults | `runtime/*_fault_test.go`, `store_faults_test.go`, `commit_failure_test.go` | The node under each kernel store call it makes failing, and made under a done context (`runtime/store_fault_test.go` holds the table of all 43 methods and where each is failed), lost notices, a down ephemeral or artifact store: no message lost or consumed twice, no actor left without a claim |
+| Runtime faults | `runtime/*_fault_test.go`, `store_faults_test.go`, `commit_failure_test.go` | The node under each kernel store call it makes failing, and made under a done context (`runtime/store_fault_test.go` holds the table of all 44 methods and where each is failed), lost notices, a down ephemeral or artifact store: no message lost or consumed twice, no actor left without a claim |
 | Scenarios | `tests/scenarios` (`scenario_*_test.go`), run on memory, SQLite and (tagged) Postgres | Whole stories on a real node with the scripted model: parks, retry wakes and unpark; each cap action and its raise; invites, a concurrent redeem, revocation; delegation by header; the outbox rebuilt and followed; retention through the sweeper; a fork with both modules; a panic and its retry; a join under reports arriving apart; the SDK's actor behaviors; and two nodes on one Postgres continuing a crashed turn from code by digest |
 | Floors | `tests/floors` (`floors_test.go`, `floors_matrix_test.go`; memory, SQLite, Postgres) | For every route in `httpapi.Routes()`, every method and every caller kind (operator, service, each role, a `ledger.read` role, an outsider, anonymous): the status class the route's declared access implies, and no step, recorded entry, state, definition, spend or other participant's entry in a non-ledger-reader's body |
 | Chaos | `tests/chaos` | The chaos decorator over every store: a session's kernel rows fault that session's calls alone, and the stores' own suites pass through it unchanged |

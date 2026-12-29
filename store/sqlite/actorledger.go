@@ -31,7 +31,8 @@ const actorLedgerSelect = `SELECT l.idx, l.entry, l.pos, l.epoch, l.step,
                         WHEN 'message' THEN ms.created_at ELSE mr.processed_at END, 0),
   t.processed, t.meter, coalesce(t.final, 0), t.notes, coalesce(t.session_step, 0),
   CASE l.entry WHEN 'step' THEN CASE WHEN t.pos <= s.fork_end THEN s.fork_ids END
-               WHEN 'outbox' THEN CASE WHEN o.pos <= s.fork_end THEN s.fork_ids END END
+               WHEN 'outbox' THEN CASE WHEN o.pos <= s.fork_end THEN s.fork_ids END END,
+  ag.content_scope
 FROM actor_ledger l
 LEFT JOIN agent ag ON ag.id = l.agent_id
 LEFT JOIN session s ON s.id = ag.session_id
@@ -90,13 +91,15 @@ func (s *Store) ActorLedger(ctx context.Context, sessionID, agentID string, from
 func scanActorEntry(r scanner, agentID string) (domain.ActorEntry, error) {
 	var e domain.ActorEntry
 	var typ, body, processed, cost, notes, rekey sql.NullString
+	var scope string
 	var at int64
 	var final int
 	var sessionStep int64
 	if err := r.Scan(&e.Index, &e.Entry, &e.Pos, &e.Epoch, &e.Step, &typ, &body, &e.From, &e.To, &e.Seq, &at,
-		&processed, &cost, &final, &notes, &sessionStep, &rekey); err != nil {
+		&processed, &cost, &final, &notes, &sessionStep, &rekey, &scope); err != nil {
 		return e, err
 	}
+	e.Content = contentOf(scope)
 	e.Kind = domain.ActorEntryKindOf(e.Entry)
 	e.Type = typ.String
 	var err error
@@ -107,7 +110,7 @@ func scanActorEntry(r scanner, agentID string) (domain.ActorEntry, error) {
 	if e.Kind != domain.ActorRecorded {
 		return e, nil
 	}
-	st := domain.TurnStep{AgentID: agentID, Epoch: e.Epoch, Step: e.Step, Pos: e.Pos, SessionStep: sessionStep, Entries: e.Body,
+	st := domain.TurnStep{Content: e.Content, AgentID: agentID, Epoch: e.Epoch, Step: e.Step, Pos: e.Pos, SessionStep: sessionStep, Entries: e.Body,
 		Final: final != 0, CommittedAt: e.At}
 	if processed.Valid && processed.String != "" {
 		if err := json.Unmarshal([]byte(processed.String), &st.Processed); err != nil {

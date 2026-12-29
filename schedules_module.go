@@ -2,6 +2,7 @@ package arbor
 
 import (
 	"context"
+	schedulessealed "github.com/loaapp/arbor/module/schedules/sealed"
 	"log/slog"
 	"sync"
 	"time"
@@ -51,6 +52,10 @@ func withSchedulesModule(ctx context.Context, mods []module.Module, cfg Config, 
 			return nil, nil, nil, err
 		}
 	}
+	if deps.moduleSealer != nil {
+		// a node that seals keeps the module's text sealed under its scope (wave C7)
+		store = schedulessealed.Wrap(store, *deps.moduleSealer)
+	}
 	poster := &schedulePoster{}
 	m, err := schedmod.New(schedmod.Deps{Store: store, Source: source, Poster: poster, Clock: clock, Logger: logger,
 		Tick: deps.ModuleAfter, Node: cfg.NodeID, LeaseTTL: cfg.LeaseTTL, Observer: newSchedulesObserver(tel, cfg.NodeID)})
@@ -65,6 +70,7 @@ func withSchedulesModule(ctx context.Context, mods []module.Module, cfg Config, 
 // handle, Postgres through its pool), each migrated here; in process for
 // any other store (the in-memory profile, a test's wrapper).
 func SchedulesStore(ctx context.Context, coord domain.CoordinationStore) (schedmod.Store, error) {
+	coord = storeBase(coord)
 	switch c := coord.(type) {
 	case *sqlite.Store:
 		s, err := schedsqlite.New(c.DB())

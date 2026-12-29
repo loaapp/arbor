@@ -491,6 +491,10 @@ type turnRun struct {
 	root  context.Context
 	ctx   context.Context
 	agent domain.Agent // State follows the turn's commits; the rest is the claim-time row
+	// content is the app and partition the turn's session's content is
+	// sealed under (domain.ContentOwnerOf of the row the turn loaded),
+	// stated on its commits with the agent's session id.
+	content domain.ContentOwner
 	// stateOf and stateSHA cache the hash of agent.State (stateBefore):
 	// stateOf the bytes it was taken of. Under xmu.
 	stateOf  json.RawMessage
@@ -857,6 +861,9 @@ func (n *Node) runTurn(ctx context.Context, r *resident, c domain.Claim, via tur
 	// on its span and its steps', its log lines, its metrics, and the
 	// baggage the layers below stamp from.
 	t.release, t.revision = ses.Definition.Release, ses.Definition.Revision
+	// the scope the session's content is sealed under, stated on every
+	// commit of the turn (D4): the store refuses one that is not the row's
+	t.content = domain.ContentOwnerOf(ses)
 	t.ingress = ses.Labels[ingressLabel]
 	// so is its kind: the stats leave a replay's metrics out by it
 	t.kind = string(ses.Kind.OrLive())
@@ -1691,9 +1698,16 @@ func (t *turnRun) commit(ctx context.Context, c domain.StepCommit) error {
 		// as hashes a compare and the step's drawer read
 		// (domain.StateNoteAfter), the document kept once per distinct hash
 		// (keepState)
-		before := t.stateBefore()
-		kept = t.keepState(ctx, log, c.Out.State, before)
-		c.Out.Notes = append(append([]domain.Note(nil), c.Out.Notes...), domain.StateNoteAfter(c.Out.State, before))
+		before, err := t.stateBefore(ctx)
+		if err != nil {
+			return t.digestFailed(ctx, log, err)
+		}
+		after, err := t.stateHasher().Hash(ctx, c.Out.State)
+		if err != nil {
+			return t.digestFailed(ctx, log, err)
+		}
+		kept = t.keepState(ctx, log, c.Out.State, before, after)
+		c.Out.Notes = append(append([]domain.Note(nil), c.Out.Notes...), domain.StateNoteOf(after, before))
 	}
 	if bs := domain.BoundBy(t.agent, c.Out); len(bs) > 0 {
 		// what the step bound, computed from its own writes: the bindings
@@ -1724,6 +1738,7 @@ func (t *turnRun) commit(ctx context.Context, c domain.StepCommit) error {
 	// the commit's own span, under the step's; the delivery after it stays
 	// under the step (its ctx is not this one)
 	_, span := t.n.d.Tracer.Start(ctx, "arbor.kernel.commit", trace.WithAttributes(t.facets(c.Step).Attributes()...))
+	c.SessionID, c.Content = t.agent.SessionID, t.content
 	err = t.n.d.Coord.CommitStep(ctx, c, began)
 	if err != nil {
 		span.RecordError(err)
@@ -1802,16 +1817,34 @@ func (t *turnRun) commit(ctx context.Context, c domain.StepCommit) error {
 
 // stateBefore is the hash of the actor's state before the step in hand
 // ("" when it has none): the state the last commit left, or the claim's.
-func (t *turnRun) stateBefore() string {
+func (t *turnRun) stateBefore(ctx context.Context) (string, error) {
 	t.xmu.Lock()
 	defer t.xmu.Unlock()
 	if len(t.agent.State) == 0 {
-		return ""
+		return "", nil
 	}
 	if !bytes.Equal(t.stateOf, t.agent.State) {
-		t.stateOf, t.stateSHA = t.agent.State, domain.StateHash(t.agent.State)
+		h, err := t.stateHasher().Hash(ctx, t.agent.State)
+		if err != nil {
+			return "", err
+		}
+		t.stateOf, t.stateSHA = t.agent.State, h
 	}
-	return t.stateSHA
+	return t.stateSHA, nil
+}
+
+// stateHasher names a state of this turn's session by its digest, under
+// the scope its content is sealed under.
+func (t *turnRun) stateHasher() domain.StateHasher {
+	return domain.StateHasher{Digester: t.n.d.Digester, Scope: t.content.Scope()}
+}
+
+// digestFailed ends the turn on a state that could not be named (a key
+// service that is down, retryable): the step is not committed, and the
+// turn is taken again as any commit that failed.
+func (t *turnRun) digestFailed(ctx context.Context, log *slog.Logger, err error) error {
+	log.WarnContext(ctx, "state not digested; step not committed", slog.Any("error", err))
+	return err
 }
 
 // putState puts one state document into the session's home; a put that
@@ -1837,11 +1870,11 @@ func (t *turnRun) putState(ctx context.Context, log *slog.Logger, doc json.RawMe
 // down never fails a turn); the drawer then gives the hash alone. kept is
 // whether the step's own document is. A commit lost after the put leaves a
 // document no step names: harmless, and removed with the session's home.
-func (t *turnRun) keepState(ctx context.Context, log *slog.Logger, state json.RawMessage, before string) (kept bool) {
+func (t *turnRun) keepState(ctx context.Context, log *slog.Logger, state json.RawMessage, before, after string) (kept bool) {
 	if t.n.d.States == nil {
 		return false
 	}
-	if domain.StateHash(state) == before {
+	if after == before {
 		if t.stateKept {
 			return true
 		}
@@ -2570,6 +2603,31 @@ type deltaSink struct {
 	act   *activity
 	key   domain.Key
 	epoch string // the turn's epoch, on every fragment
+
+	// a sealing ephemeral store seals a fragment under the session's content
+	// scope: read from the session row once for the sink's life (a turn's), not
+	// once per token (docs/2026-12-26-design-content-encryption.md §10)
+	scopeMu sync.Mutex
+	scope   domain.ScopeKey
+}
+
+// sealedScope is the scope the session's content is sealed under, read once
+// and kept for the turn; false when the store seals nothing here.
+func (s *deltaSink) sealedScope(ctx context.Context) (sealer domain.EphemeralSealer, scope domain.ScopeKey, err error) {
+	sealer, ok := s.n.d.Streams.(domain.EphemeralSealer)
+	if !ok {
+		return nil, "", nil
+	}
+	s.scopeMu.Lock()
+	defer s.scopeMu.Unlock()
+	if s.scope == "" {
+		sc, err := sealer.SessionScope(ctx, s.key.Session)
+		if err != nil {
+			return sealer, "", err
+		}
+		s.scope = sc
+	}
+	return sealer, s.scope, nil
 }
 
 func (s *deltaSink) Delta(ctx context.Context, text string) {
@@ -2591,7 +2649,13 @@ func (s *deltaSink) ToolProgress(ctx context.Context, p domain.ToolProgress) {
 func (s *deltaSink) append(ctx context.Context, fields map[string]string) {
 	s.act.stamp()
 	opts := domain.AppendOpts{MaxLen: s.n.cfg.DeltaMaxLen, TTL: s.n.cfg.StreamTTL}
-	if _, err := s.n.d.Streams.AppendStream(ctx, s.key, nil, fields, opts, s.n.d.Clock.Now()); err != nil {
+	sealer, scope, err := s.sealedScope(ctx)
+	if err == nil && sealer != nil {
+		_, err = sealer.AppendStreamIn(ctx, scope, s.key, nil, fields, opts, s.n.d.Clock.Now())
+	} else if err == nil {
+		_, err = s.n.d.Streams.AppendStream(ctx, s.key, nil, fields, opts, s.n.d.Clock.Now())
+	}
+	if err != nil {
 		s.n.d.Logger.DebugContext(ctx, "delta dropped", slog.Any("error", err))
 	}
 }

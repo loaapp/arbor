@@ -307,22 +307,33 @@ func (c Config) Check(operatorAudiences []domain.Audience, audienceScopes map[do
 	if c.JWKSMaxStale <= 0 {
 		add("jwks_max_stale", "range", "a positive interval")
 	}
-	if c.SignIn != "" {
-		u, err := url.Parse(c.SignIn)
-		switch {
-		case err != nil || !u.IsAbs() || u.Host == "":
-			add("sign_in", "format", "an absolute URL, the page a person signs in at")
-		case u.Fragment != "" || strings.Contains(c.SignIn, "#"):
-			add("sign_in", "format", "a URL with no fragment")
-		case u.Scheme == "https", u.Scheme == "http" && domain.IsLoopbackHost(u.Hostname()):
-		default:
-			add("sign_in", "scheme", "https, or http to a loopback host")
-		}
+	if det, bad := CheckSignIn("sign_in", c.SignIn); bad {
+		d = append(d, det)
 	}
 	if len(d) > 0 {
 		return domain.Invalid("the identity issuer file is refused", d...)
 	}
 	return nil
+}
+
+// CheckSignIn is the one check of a sign-in page, the issuer file's sign_in
+// and the node's --sign-in-url alike: "" is no page; else an absolute URL,
+// https (http only to a loopback host), with no fragment. field names the
+// key in the detail it returns when the page is refused.
+func CheckSignIn(field, signIn string) (domain.Detail, bool) {
+	if signIn == "" {
+		return domain.Detail{}, false
+	}
+	u, err := url.Parse(signIn)
+	switch {
+	case err != nil || !u.IsAbs() || u.Host == "":
+		return domain.FieldDetail(field, "format", "an absolute URL, the page a person signs in at"), true
+	case u.Fragment != "" || strings.Contains(signIn, "#"):
+		return domain.FieldDetail(field, "format", "a URL with no fragment"), true
+	case u.Scheme == "https", u.Scheme == "http" && domain.IsLoopbackHost(u.Hostname()):
+		return domain.Detail{}, false
+	}
+	return domain.FieldDetail(field, "scheme", "https, or http to a loopback host"), true
 }
 
 func sortedKeys[V any](m map[string]V) []string {

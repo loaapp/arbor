@@ -30,34 +30,34 @@ const (
 // Message is the only interaction primitive. A DeliverAt in the future makes
 // it a timer.
 type Message struct {
-	Seq            int64 // assigned by the store; global order
-	ID             string
-	SessionID      string
-	ToAgent        string
-	FromAgent      string // empty = client edge
-	Kind           MessageKind
-	Payload        json.RawMessage
-	DeliverAt      time.Time
-	TraceContext   string
-	CreatedAt      time.Time
-	ProcessedAt    *time.Time
-	ProcessedEpoch int64
-	ProcessedPos   int64 // ledger position allocated when the consuming step committed
+	Seq            int64           `content:"clear"` // assigned by the store; global order
+	ID             string          `content:"clear"`
+	SessionID      string          `content:"clear"`
+	ToAgent        string          `content:"clear"`
+	FromAgent      string          `content:"clear"` // empty = client edge
+	Kind           MessageKind     `content:"clear"`
+	Payload        json.RawMessage `content:"head"`
+	DeliverAt      time.Time       `content:"clear"`
+	TraceContext   string          `content:"clear"`
+	CreatedAt      time.Time       `content:"clear"`
+	ProcessedAt    *time.Time      `content:"clear"`
+	ProcessedEpoch int64           `content:"clear"`
+	ProcessedPos   int64           `content:"clear"` // ledger position allocated when the consuming step committed
 	// Withdrawn says the message left the inbox withdrawn by its sender
 	// (Step.Withdraw), not consumed: ProcessedAt, ProcessedEpoch and
 	// ProcessedPos are the withdrawing commit's, and the ledger reads the
 	// row at ProcessedPos as EntryWithdrawn, never as "processed".
-	Withdrawn bool
+	Withdrawn bool `content:"clear"`
 	// Via names the binding that delivered the message (Delivery); nil for
 	// a message something sent.
-	Via *Delivery
+	Via *Delivery `content:"clear"`
 	// Speaker is who spoke (docs/model.md §4.1 "The identity a turn runs
 	// as"), written by the platform and never by the sender's code: the
 	// caller's participant on a post from outside, the sending turn's
 	// speaker on everything a turn sends (Send.Speaker), the entry's on a
 	// binding's delivery (BoundEntry.Speaker). Nil when nobody in
 	// particular spoke. A turn runs as the speaker of what woke it.
-	Speaker *Speaker
+	Speaker *Speaker `content:"clear"`
 	// IfLedgerHead is an insert-time precondition of Inbox.InsertMessage,
 	// never stored and never read back: when set, the message lands only
 	// while the target actor's LedgerHead is still this value, else the
@@ -67,7 +67,12 @@ type Message struct {
 	// committed since (a timeout's decision) cannot be missed between the
 	// door's read of the steps and the insert (docs/held-calls.md H5). A
 	// repeat of a held id is answered first, as always.
-	IfLedgerHead *int64 `json:"-"`
+	IfLedgerHead *int64 `json:"-" content:"clear"`
+	// Content is the scope the caller took from the session the message
+	// lands in (zero states none, SessionID is checked as ever); never
+	// stored and never read back: the store refuses one that is not the
+	// session row's (conflict.content_scope).
+	Content ContentOwner `json:"-" content:"clear"`
 }
 
 // ProcessedEntry is the ledger entry of m's row at its processed position

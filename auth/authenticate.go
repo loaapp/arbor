@@ -42,14 +42,14 @@ func Builtin(a domain.Authenticator) domain.Authenticator { return builtin{a} }
 type builtin struct{ domain.Authenticator }
 
 // Authenticate implements domain.Authenticator.
-func (c Chain) Authenticate(ctx context.Context, cred domain.Credential) (domain.Identity, bool, error) {
+func (c Chain) Authenticate(ctx context.Context, cred domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
 	if err := done(ctx); err != nil {
-		return domain.Identity{}, true, err
+		return domain.Identity{}, domain.CredentialOrigin{}, true, err
 	}
 	for i, a := range c.Links {
-		id, handled, err := a.Authenticate(ctx, cred)
+		id, from, handled, err := a.Authenticate(ctx, cred)
 		if err != nil {
-			return domain.Identity{}, true, err
+			return domain.Identity{}, domain.CredentialOrigin{}, true, err
 		}
 		if !handled {
 			continue
@@ -65,15 +65,15 @@ func (c Chain) Authenticate(ctx context.Context, cred domain.Credential) (domain
 			if why := outsideRefusal(id); why != "" {
 				c.logger().ErrorContext(ctx, "authenticator answered an identity it may not produce",
 					slog.Int("link", i), slog.String("why", why))
-				return domain.Identity{}, true, domain.New(CodeAuthenticator, "the node's authenticator answered an identity it may not produce")
+				return domain.Identity{}, domain.CredentialOrigin{}, true, domain.New(CodeAuthenticator, "the node's authenticator answered an identity it may not produce")
 			}
 		}
-		return id, true, nil
+		return id, from, true, nil
 	}
 	if cred.Presented() {
-		return domain.Identity{}, true, domain.Unauthenticated("credential scheme not accepted")
+		return domain.Identity{}, domain.CredentialOrigin{}, true, domain.Unauthenticated("credential scheme not accepted")
 	}
-	return domain.Anonymous(), false, nil
+	return domain.Anonymous(), domain.CredentialOrigin{}, false, nil
 }
 
 func (c Chain) logger() *slog.Logger {
@@ -108,12 +108,12 @@ func done(ctx context.Context) error {
 	return nil
 }
 
-// bearer is the credential's token when its scheme is bearer.
-func bearer(c domain.Credential) (string, bool) {
-	if c.Scheme != domain.CredentialBearer || c.Token == "" {
-		return "", false
-	}
-	return c.Token, true
+// bearer is the credential's bearer token, chosen as every authenticator of
+// the node's own chooses (domain.Credential.Pick): the Authorization header's
+// when the request has one, else the first declared cookie presented as a
+// bearer token; from says which.
+func bearer(c domain.Credential) (tok string, from domain.CredentialOrigin, ok bool) {
+	return c.Pick(func(scheme string) bool { return scheme == domain.CredentialBearer })
 }
 
 // Verifier turns a bearer token into an identity; *Issuer is one.
@@ -128,19 +128,19 @@ type JWT struct {
 }
 
 // Authenticate implements domain.Authenticator.
-func (j JWT) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, bool, error) {
+func (j JWT) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
 	if err := done(ctx); err != nil {
-		return domain.Identity{}, true, err
+		return domain.Identity{}, domain.CredentialOrigin{}, true, err
 	}
-	tok, ok := bearer(c)
+	tok, from, ok := bearer(c)
 	if !ok {
-		return domain.Identity{}, false, nil
+		return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 	}
 	id, err := j.Verifier.Verify(ctx, tok)
 	if err != nil {
-		return domain.Identity{}, true, err
+		return domain.Identity{}, domain.CredentialOrigin{}, true, err
 	}
-	return id, true, nil
+	return id, from, true, nil
 }
 
 // Local is the local profile's authenticator (model.md §16): the operator
@@ -148,7 +148,9 @@ func (j JWT) Authenticate(ctx context.Context, c domain.Credential) (domain.Iden
 // the data dir) is the operator; with TrustLoopback, so is a request from
 // this machine that carries no credentials at all (Credential.Local),
 // which is what lets the CLI and the embedded UI work with nothing to
-// configure. It answers only for its own token and steps aside otherwise.
+// configure. The edge sets Credential.Local only for a request that is not
+// cross-site and was sent to a loopback or the public host
+// (httpapi/credential.go), so a web page cannot ride this trust. It answers only for its own token and steps aside otherwise.
 type Local struct {
 	Token         string // "" = no static token
 	TrustLoopback bool   // trust credential-less callers on the loopback interface
@@ -163,23 +165,29 @@ type Local struct {
 func AllScopes() []string { return domain.CoarseScopes() }
 
 // Authenticate implements domain.Authenticator.
-func (l Local) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, bool, error) {
+//
+// A request that presents a candidate of any kind (a header, or a declared
+// cookie with a value) is not credential-less: the loopback trust is only for
+// a caller that sent nothing, so a cookie-only request on this machine is
+// judged by its cookie (bearer scheme and the static token: the operator) or
+// stepped aside from, never taken for the operator without a credential.
+func (l Local) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
 	if err := done(ctx); err != nil {
-		return domain.Identity{}, true, err
+		return domain.Identity{}, domain.CredentialOrigin{}, true, err
 	}
 	if c.Presented() {
-		tok, ok := bearer(c)
+		tok, from, ok := bearer(c)
 		if ok && l.Token != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(l.Token)) == 1 {
-			return l.identity(), true, nil
+			return l.identity(), from, true, nil
 		}
-		return domain.Identity{}, false, nil // somebody else's credential
+		return domain.Identity{}, domain.CredentialOrigin{}, false, nil // somebody else's credential
 	}
 	// No credentials at all: the edge says whether the request came from
 	// this machine unproxied.
 	if l.TrustLoopback && c.Local {
-		return l.identity(), true, nil
+		return l.identity(), domain.CredentialOrigin{}, true, nil
 	}
-	return domain.Identity{}, false, nil
+	return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 }
 
 func (l Local) identity() domain.Identity {
@@ -212,11 +220,11 @@ func IsLoopback(remoteAddr string) bool {
 type None struct{}
 
 // Authenticate implements domain.Authenticator.
-func (None) Authenticate(ctx context.Context, _ domain.Credential) (domain.Identity, bool, error) {
+func (None) Authenticate(ctx context.Context, _ domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
 	if err := done(ctx); err != nil {
-		return domain.Identity{}, true, err
+		return domain.Identity{}, domain.CredentialOrigin{}, true, err
 	}
-	return domain.Identity{}, false, nil
+	return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 }
 
 // Authorize is the second layer: the coarse scopes an identity holds by who

@@ -262,7 +262,7 @@ func TestVerify_APrefixOutlivesItsSession(t *testing.T) {
 	shipsEval(t, n, app, ops)
 	c := qualityCase(t, n, app, ops, map[string]any{"name": "where", "origin": map[string]any{"session": sid, "at": at}})
 	digest := c["origin"].(map[string]any)["prefix"].(string)
-	_, before, err := n.App.Stores.Artifacts.Get(n.Ctx, quality.Home(app), "art_"+digest)
+	_, before, err := n.App.Stores.Artifacts.Get(n.Ctx, quality.Home(app, ""), "art_"+digest)
 	require.NoError(t, err)
 
 	arbortest.CloseAndWait(t, n, sid, arbortest.Caller{Identity: arbortest.Service})

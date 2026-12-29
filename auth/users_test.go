@@ -71,7 +71,7 @@ func TestVerifyRefusesAManagedToken(t *testing.T) {
 	require.NoError(t, err)
 	_, err = iss.Verify(ctx, tok)
 	assert.True(t, domain.HasCode(err, domain.CodeUnauthenticated), "%v", err)
-	_, _, err = auth.JWT{Verifier: iss}.Authenticate(ctx, withBearer(tok))
+	_, _, _, err = auth.JWT{Verifier: iss}.Authenticate(ctx, withBearer(tok))
 	assert.True(t, domain.HasCode(err, domain.CodeUnauthenticated), "%v", err)
 }
 
@@ -83,7 +83,7 @@ func TestUsersAuthenticatesAManagedTokenFromTheRow(t *testing.T) {
 	require.NoError(t, err)
 	users := auth.Users{Tokens: iss, Identities: s}
 
-	id, handled, err := users.Authenticate(ctx, withBearer(tok))
+	id, _, handled, err := users.Authenticate(ctx, withBearer(tok))
 	require.NoError(t, err)
 	assert.True(t, handled)
 	assert.Equal(t, "u_sam", id.Subject)
@@ -106,7 +106,7 @@ func TestUsersStepsAsideForEverythingElse(t *testing.T) {
 		"static token":  withBearer("4f1c0ffee"),
 		"basic auth":    {Scheme: "basic", Token: "Zm9vOmJhcg=="},
 	} {
-		_, handled, err := users.Authenticate(ctx, r)
+		_, _, handled, err := users.Authenticate(ctx, r)
 		assert.NoError(t, err, name)
 		assert.False(t, handled, name)
 	}
@@ -123,14 +123,14 @@ func TestUsersRefusesRevokedUnknownReissuedAndExpired(t *testing.T) {
 	// unknown: a token for a row that does not exist
 	ghost, err := iss.MintIdentityToken(ctx, directory.ManagedIdentity{Subject: "u_ghost", Audience: domain.AudienceCustomer, Generation: 1})
 	require.NoError(t, err)
-	_, handled, err := users.Authenticate(ctx, withBearer(ghost))
+	_, _, handled, err := users.Authenticate(ctx, withBearer(ghost))
 	assert.True(t, handled)
 	assert.True(t, domain.HasCode(err, domain.CodeUnauthenticated), "%v", err)
 
 	// revoked
 	_, err = s.RevokeIdentity(ctx, "u_sam", t0.Add(time.Minute))
 	require.NoError(t, err)
-	_, handled, err = users.Authenticate(ctx, withBearer(old))
+	_, _, handled, err = users.Authenticate(ctx, withBearer(old))
 	assert.True(t, handled)
 	assert.True(t, domain.HasCode(err, domain.CodeUnauthenticated), "%v", err)
 
@@ -141,16 +141,16 @@ func TestUsersRefusesRevokedUnknownReissuedAndExpired(t *testing.T) {
 	require.NoError(t, err)
 	fresh, err := iss.MintIdentityToken(ctx, m)
 	require.NoError(t, err)
-	_, handled, err = users.Authenticate(ctx, withBearer(old))
+	_, _, handled, err = users.Authenticate(ctx, withBearer(old))
 	assert.True(t, handled)
 	assert.True(t, domain.HasCode(err, domain.CodeUnauthenticated), "the reissue retired it: %v", err)
-	id, _, err := users.Authenticate(ctx, withBearer(fresh))
+	id, _, _, err := users.Authenticate(ctx, withBearer(fresh))
 	require.NoError(t, err)
 	assert.Equal(t, "u_sam", id.Subject)
 
 	// expired
 	clock.Advance(49 * time.Hour)
-	_, handled, err = users.Authenticate(ctx, withBearer(fresh))
+	_, _, handled, err = users.Authenticate(ctx, withBearer(fresh))
 	assert.True(t, handled)
 	assert.True(t, domain.HasCode(err, domain.CodeUnauthenticated), "%v", err)
 }
@@ -167,10 +167,10 @@ func TestChainWithUsersFirst(t *testing.T) {
 	plain, err := iss.MintUserToken(ctx, "alice", domain.AudienceService, nil, time.Hour)
 	require.NoError(t, err)
 
-	id, _, err := chain.Authenticate(ctx, withBearer(managed))
+	id, _, _, err := chain.Authenticate(ctx, withBearer(managed))
 	require.NoError(t, err)
 	assert.Equal(t, "u_sam", id.Subject)
-	id, _, err = chain.Authenticate(ctx, withBearer(plain))
+	id, _, _, err = chain.Authenticate(ctx, withBearer(plain))
 	require.NoError(t, err)
 	assert.Equal(t, "alice", id.Subject)
 }

@@ -44,7 +44,7 @@ func testPollFindsAnImportsOpenTurn(t *testing.T, s SessionsStore) {
 	ctx := context.Background()
 	fx := buildForkFixture(t, s, s1ID)
 	arc := archiveFrom(t, s, s1ID)
-	prefix, err := arc.Prefix(fx.step1)
+	prefix, err := arc.Prefix(ctxOf(), domain.PlainDigester{}, fx.step1)
 	require.NoError(t, err)
 	cmd := importCmd(prefix)
 	now := T0().Add(time.Hour)

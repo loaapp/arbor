@@ -139,7 +139,11 @@ type AgentProjection struct {
 	Summary string      `json:"summary,omitempty"`
 	Phase   string      `json:"phase,omitempty"`
 	Held    []HeldCall  `json:"held,omitempty"`
-	Inbox   *InboxState `json:"inbox,omitempty"`
+	// HeldN is how many calls are held, kept clear beside a sealed
+	// projection (whose held list is sealed with the rest) so a listing
+	// tells a waiting session without opening anything.
+	HeldN int         `json:"held_n,omitempty"`
+	Inbox *InboxState `json:"inbox,omitempty"`
 	// Join is the pending join on children (AgentState.Join): the
 	// children it waits on and the deadline; nil when it waits on none.
 	Join *JoinState `json:"join,omitempty"`
@@ -308,4 +312,13 @@ func recordedStep(agentID string, e ActorEntry) TurnStep {
 		return s
 	}
 	return TurnStep{AgentID: agentID, Epoch: e.Epoch, Step: e.Step, Pos: e.Pos, Entries: bytes.Clone(e.Body), CommittedAt: e.At}
+}
+
+// HeldCount is how many calls the projection holds: the list when it is
+// there, else the count a sealed projection keeps clear.
+func (p AgentProjection) HeldCount() int {
+	if len(p.Held) > 0 {
+		return len(p.Held)
+	}
+	return p.HeldN
 }

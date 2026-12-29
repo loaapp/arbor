@@ -6,13 +6,16 @@ import (
 	"encoding/base64"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor"
 	"github.com/loaapp/arbor/arbortest"
+	contentcipher "github.com/loaapp/arbor/content/cipher"
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/ciphertest"
 	"github.com/loaapp/arbor/secrets"
 	"github.com/loaapp/arbor/usecase"
 )
@@ -98,4 +101,53 @@ func TestARootKeyTurnsTheEnvelopeCipherOn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, domain.IdentityCipher{}, plain.Cipher)
 	assert.Contains(t, logs.String(), "secrets are stored in clear")
+}
+
+// WithContentKeySource and WithContentCipher (docs/2026-12-26-design-content-encryption.md)
+// keep the choice and seal the kernel's content through it (C3), and leave
+// the secret plane's cipher alone: that one is WithCipher's.
+func TestTheContentOptionsKeepTheChoiceAndLeaveTheSecretPlaneAlone(t *testing.T) {
+	ctx := context.Background()
+	plain, err := arbor.New(ctx, arbor.Config{InMemory: true, Behavior: "echo", Secret: "test", NodeID: "plain"})
+	require.NoError(t, err)
+	assert.Nil(t, plain.ContentKeySource)
+	assert.Nil(t, plain.ContentCipher)
+
+	clock := ciphertest.NewClock(time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC))
+	src := ciphertest.NewFake(clock)
+	own := contentcipher.New(src, clock)
+	wired, err := arbor.New(ctx, arbor.Config{InMemory: true, Behavior: "echo", Secret: "test", NodeID: "wired"},
+		arbor.WithContentKeySource(src), arbor.WithContentCipher(own))
+	require.NoError(t, err)
+	assert.Same(t, src, wired.ContentKeySource)
+	assert.Same(t, own, wired.ContentCipher)
+	assert.Equal(t, domain.IdentityCipher{}, wired.Cipher, "the secret plane's cipher is WithCipher's alone")
+	assert.Zero(t, src.Calls(), "nothing asked the key source for a key")
+}
+
+// The environment keeps its content mode (docs/2026-12-26-design-content-
+// encryption.md, "The first boot"): the first node to open a database records
+// plain or sealed, and a node of the other mode refuses the database,
+// conflict.content_mode, rather than read clear rows as sealed or the reverse.
+func TestADatabaseKeepsTheContentModeItWasMadeIn(t *testing.T) {
+	ctx := context.Background()
+	clock := ciphertest.NewClock(time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC))
+	sealing := func() arbor.Option { return arbor.WithContentKeySource(ciphertest.NewFake(clock)) }
+	for name, c := range map[string]struct{ first, second []arbor.Option }{
+		"plain then sealed": {nil, []arbor.Option{sealing()}},
+		"sealed then plain": {[]arbor.Option{sealing()}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := arbor.Config{Store: "sqlite", Ephemeral: "memory", DataDir: t.TempDir(), Secret: "test", NodeID: "mode", Behavior: "echo"}
+			first, err := arbor.New(ctx, cfg, c.first...)
+			require.NoError(t, err)
+			require.NoError(t, first.Stores.Close(ctx))
+			again, err := arbor.New(ctx, cfg, c.first...)
+			require.NoError(t, err, "the mode it was made in opens it")
+			require.NoError(t, again.Stores.Close(ctx))
+			_, err = arbor.New(ctx, cfg, c.second...)
+			require.Error(t, err)
+			assert.True(t, domain.HasCode(err, domain.CodeContentMode), "the other mode is refused: %v", err)
+		})
+	}
 }

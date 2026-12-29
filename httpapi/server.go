@@ -31,7 +31,7 @@ import (
 // false when no authenticator took the credential and it presented none;
 // the caller is then anonymous.
 type Authentication interface {
-	Authenticate(ctx context.Context, c domain.Credential, onBehalfOf string) (id domain.Identity, handled bool, err error)
+	Authenticate(ctx context.Context, c domain.Credential, onBehalfOf string) (id domain.Identity, from domain.CredentialOrigin, handled bool, err error)
 }
 
 // Authorizer maps an authenticated identity to the coarse scopes it holds
@@ -235,6 +235,20 @@ type ConsistencyCheck interface {
 	DoResidue(ctx context.Context, cmd usecase.ResidueCmd) (usecase.CheckAnswer, error)
 }
 
+// HostBootstrap is the operator's read of an AgentCore runtime's bootstrap hash, the one value the runtime's environment
+// holds of the secret its sessions' daemons start from (the root's HostBootstrapHash).
+type HostBootstrap interface {
+	Hash(ctx context.Context, runtime string) (HostBootstrapView, error)
+}
+
+// HostBootstrapView is the hash of a runtime's bootstrap secret at its epoch: never the secret.
+type HostBootstrapView struct {
+	Runtime string `json:"runtime"`
+	ARN     string `json:"arn"`
+	Epoch   int    `json:"epoch"`
+	SHA256  string `json:"sha256"`
+}
+
 // PostToPartition posts to a partition (model.md §2.1): its running
 // session, or one the post opens.
 type PostToPartition interface {
@@ -382,6 +396,7 @@ type Deps struct {
 	ErasePartition      ErasePartition   // nil = the erase answers 503
 	EraseParticipant    EraseParticipant // nil = a participant's erase answers 503
 	ConsistencyCheck    ConsistencyCheck // nil = the check routes answer 503
+	HostBootstrap       HostBootstrap    // nil = the host bootstrap route answers 503
 	PostToPartition     PostToPartition  // nil = the partition post answers 503
 	GetPartition        GetPartition     // nil = the partition read answers 503
 	ReadSchedules       ReadSchedules    // nil = the schedules routes answer 503
@@ -498,6 +513,11 @@ type Deps struct {
 	// (ValidateCORSOrigins, which the root runs). Nil: none but the
 	// console's own.
 	CORSOrigins []string
+	// AuthCookies are the cookies whose value is a candidate credential,
+	// each with the scheme it is presented under, in the order declared
+	// (auth_cookie.go; --auth-cookie, arbor.WithAuthCookie, checked by the
+	// root with CheckAuthCookies). Nil: the Authorization header alone.
+	AuthCookies []AuthCookie
 	// Warnings are what is wrong with how the node runs (the root's,
 	// domain.NodeWarning): /healthz's operator view reads them.
 	Warnings []domain.NodeWarning
@@ -563,10 +583,11 @@ type Deps struct {
 
 // Server is the REST and SSE edge.
 type Server struct {
-	deps       Deps
-	propagator propagation.TextMapPropagator
-	mux        *http.ServeMux
-	corsPolicy corsPolicy
+	deps        Deps
+	propagator  propagation.TextMapPropagator
+	mux         *http.ServeMux
+	corsPolicy  corsPolicy
+	crossOrigin *http.CrossOriginProtection // judges whether the auth cookie counts (auth_cookie.go)
 }
 
 // New builds the handler. Clock, Authentication, the use cases, and the stores are
@@ -629,7 +650,7 @@ func New(deps Deps) http.Handler {
 	if deps.A2AFirstWait <= 0 {
 		deps.A2AFirstWait = DefaultA2AFirstWait
 	}
-	s := &Server{deps: deps, propagator: propagation.TraceContext{}, mux: http.NewServeMux(), corsPolicy: newCORSPolicy(deps.CORSOrigins, deps.PublicURL)}
+	s := &Server{deps: deps, propagator: propagation.TraceContext{}, mux: http.NewServeMux(), corsPolicy: newCORSPolicy(deps.CORSOrigins, deps.PublicURL), crossOrigin: newCrossOriginProtection(deps.PublicURL)}
 	s.routes()
 	return s
 }
@@ -897,6 +918,9 @@ var routeTable = []struct {
 	// The residue check is a POST only because an erase's ids do not fit a query string; it changes nothing.
 	{Route{http.MethodGet, "/v1/admin/check", "check.run", operators(domain.ScopeAdminRead)}, (*Server).checkRun},
 	{Route{http.MethodPost, "/v1/admin/check/residue", "check.residue", operators(domain.ScopeAdminRead)}, (*Server).checkResidue},
+	// a workspace host's bootstrap: the hash of the secret an AgentCore runtime's sessions start from, which the operator puts
+	// in the runtime's environment (docs/agentcore-workspaces.md). It prints the hash, never the secret, so admin:read.
+	{Route{http.MethodGet, "/v1/admin/hosts/bootstrap", "hosts.bootstrap", operators(domain.ScopeAdminRead)}, (*Server).hostBootstrap},
 	// an app's schedules (docs/2026-10-04-design-resource.md §6): each declared one,
 	// armed or not, its next run and firings; pause and resume write the
 	// environment document's setting (settings:write, as a settings put)
@@ -1057,7 +1081,9 @@ func (s *Server) routes() {
 		// The warnings are an operator's view: never an outside identity's,
 		// whatever its own credential carries (outsideOperator's rule; the
 		// probe applies no authorizer, so the scope table's cap is not here).
-		if id := domain.IdentityFrom(r.Context()); r.Header.Get("Authorization") != "" && id.Issuer == "" && scopeAllowed(id, domain.ScopeAdminRead) {
+		// the request's resolved credential (the candidate the authenticator
+		// used, the header's or a cookie's), never the header alone
+		if id := domain.IdentityFrom(r.Context()); authenticated(r.Context()) && id.Issuer == "" && scopeAllowed(id, domain.ScopeAdminRead) {
 			var live []domain.NodeWarning
 			if s.deps.LiveWarnings != nil {
 				live = s.deps.LiveWarnings()
@@ -1286,8 +1312,20 @@ func (s *Server) publicAuthn(inApp bool, next http.Handler) http.Handler {
 			id.Scopes = slices.Clone(s.deps.AnonymousScopes)
 		}
 		trace.SpanFromContext(r.Context()).SetAttributes(telemetry.KeyIdentity.String(id.Subject), telemetry.KeyIdentityAuthenticated.Bool(handled))
-		next.ServeHTTP(w, r.WithContext(domain.WithIdentity(r.Context(), id)))
+		ctx := context.WithValue(domain.WithIdentity(r.Context(), id), authenticatedKey{}, handled)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// authenticatedKey carries, on a public route, whether the request's
+// credential authenticated (publicAuthn reads a refused one as anonymous).
+type authenticatedKey struct{}
+
+// authenticated says whether the request's credential, whichever candidate
+// the authenticator used, authenticated.
+func authenticated(ctx context.Context) bool {
+	v, _ := ctx.Value(authenticatedKey{}).(bool)
+	return v
 }
 
 // scopeAllowed is "scope X or admin:write" (CLAUDE.md, docs/tasks.md §3), in

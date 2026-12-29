@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 )
 
 // A state document is named by the hash the step records: its content
@@ -18,32 +20,32 @@ func TestAStateDocumentIsAddressedByTheStepsHash(t *testing.T) {
 	doc := domain.StateDocument(state)
 	assert.JSONEq(t, `{"a":1,"b":[2]}`, string(doc))
 	assert.Equal(t, `{"a":1,"b":[2]}`, string(doc), "canonical: keys sorted, no spacing")
-	assert.Equal(t, domain.ArtifactRef(doc), domain.StateRef(domain.StateHash(state)))
+	assert.Equal(t, domain.ArtifactRef(doc), domain.StateRef(statetest.Hash(state)))
 	raw := json.RawMessage(`not json`)
 	assert.Equal(t, "not json", string(domain.StateDocument(raw)))
-	assert.Equal(t, domain.ArtifactRef(domain.StateDocument(raw)), domain.StateRef(domain.StateHash(raw)))
+	assert.Equal(t, domain.ArtifactRef(domain.StateDocument(raw)), domain.StateRef(statetest.Hash(raw)))
 }
 
 // The state note says what the state became and what it was, so whether
 // a step changed it is read off the step.
 func TestTheStateNoteSaysWhatTheStateWas(t *testing.T) {
 	a, b := json.RawMessage(`{"n":1}`), json.RawMessage(`{"n":2}`)
-	n := domain.StateNoteAfter(b, domain.StateHash(a))
+	n := statetest.Note(b, statetest.Hash(a))
 	got, ok := domain.StateChangeOf([]domain.Note{{Type: "loop.x"}, n})
 	require.True(t, ok)
-	assert.Equal(t, domain.StateChange{SHA256: domain.StateHash(b), Before: domain.StateHash(a), Changed: true}, got)
-	assert.Equal(t, domain.StateHash(b), domain.StateHashOf([]domain.Note{n}))
+	assert.Equal(t, domain.StateChange{Digest: statetest.Hash(b), Before: statetest.Hash(a), Changed: true}, got)
+	assert.Equal(t, statetest.Hash(b), domain.StateHashOf([]domain.Note{n}))
 
-	same, ok := domain.StateChangeOf([]domain.Note{domain.StateNoteAfter(b, domain.StateHash(b))})
+	same, ok := domain.StateChangeOf([]domain.Note{statetest.Note(b, statetest.Hash(b))})
 	require.True(t, ok)
 	assert.False(t, same.Changed, "a step that wrote the state it had changed nothing")
 
-	first, ok := domain.StateChangeOf([]domain.Note{domain.StateNoteAfter(a, "")})
+	first, ok := domain.StateChangeOf([]domain.Note{statetest.Note(a, "")})
 	require.True(t, ok)
 	assert.True(t, first.Changed)
 	assert.Empty(t, first.Before)
 	var body map[string]any
-	require.NoError(t, json.Unmarshal(domain.StateNoteAfter(a, "").Body, &body))
+	require.NoError(t, json.Unmarshal(statetest.Note(a, "").Body, &body))
 	assert.NotContains(t, body, "before", "an actor with no state before says none")
 
 	_, ok = domain.StateChangeOf(nil)
@@ -56,15 +58,15 @@ func TestAnArchivePrefixKeepsTheStateDocumentsItsStepsName(t *testing.T) {
 	a, b, c := json.RawMessage(`{"n":1}`), json.RawMessage(`{"n":2}`), json.RawMessage(`{"n":3}`)
 	step := func(pos int64, state json.RawMessage, before string) domain.LedgerEntry {
 		return domain.LedgerEntry{Pos: pos, Entry: domain.EntryStep, ForkPoint: true,
-			Step: &domain.TurnStep{AgentID: "r", Pos: pos, Notes: []domain.Note{domain.StateNoteAfter(state, before)}}}
+			Step: &domain.TurnStep{AgentID: "r", Pos: pos, Notes: []domain.Note{statetest.Note(state, before)}}}
 	}
-	entries := []domain.LedgerEntry{step(1, b, domain.StateHash(a)), step(2, c, domain.StateHash(b)), {Pos: 3, Entry: domain.EntryEvent, Kind: "x.y", ForkPoint: true}}
-	assert.Equal(t, []string{domain.StateHash(a), domain.StateHash(b), domain.StateHash(c)}, domain.StateHashesOf(entries))
+	entries := []domain.LedgerEntry{step(1, b, statetest.Hash(a)), step(2, c, statetest.Hash(b)), {Pos: 3, Entry: domain.EntryEvent, Kind: "x.y", ForkPoint: true}}
+	assert.Equal(t, []string{statetest.Hash(a), statetest.Hash(b), statetest.Hash(c)}, domain.StateHashesOf(entries))
 	doc := func(s json.RawMessage) domain.StateDoc {
-		return domain.StateDoc{SHA256: domain.StateHash(s), Document: domain.StateDocument(s)}
+		return domain.StateDoc{Digest: statetest.Hash(s), Document: domain.StateDocument(s)}
 	}
 	arc := domain.Archive{Head: 3, Entries: entries, States: []domain.StateDoc{doc(a), doc(b), doc(c)}}
-	cut, err := arc.Prefix(1)
+	cut, err := arc.Prefix(context.Background(), domain.PlainDigester{}, 1)
 	require.NoError(t, err)
 	assert.Equal(t, []domain.StateDoc{doc(a), doc(b)}, cut.States, "the step past the head takes its document with it")
 }
@@ -98,9 +100,9 @@ func TestAnArchivePrefixCutsItsBindingsCursorsAtItsHead(t *testing.T) {
 	at := func(ahead, behind int64) domain.Archive {
 		return domain.Archive{Head: 4, Entries: entries, Bindings: []domain.Binding{{ID: "ahead", Position: ahead}, {ID: "behind", Position: behind}}}
 	}
-	early, err := at(2, 1).Prefix(2)
+	early, err := at(2, 1).Prefix(context.Background(), domain.PlainDigester{}, 2)
 	require.NoError(t, err)
-	late, err := at(4, 1).Prefix(2)
+	late, err := at(4, 1).Prefix(context.Background(), domain.PlainDigester{}, 2)
 	require.NoError(t, err)
 	assert.Equal(t, early, late, "one point, one prefix, however far delivery went after it")
 	assert.Equal(t, int64(2), late.Bindings[0].Position)

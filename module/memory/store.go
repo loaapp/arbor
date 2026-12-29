@@ -14,18 +14,18 @@ import (
 // wrote it last (an actor's id, "operator:<subject>", "participant:<subject>"),
 // CallID the call that did, Version how many writes it has had.
 type Note struct {
-	App         string    `json:"app"`
-	Partition   string    `json:"partition,omitempty"`
-	Session     string    `json:"session,omitempty"`
-	Among       Among     `json:"among"`
-	Owner       string    `json:"owner,omitempty"`
-	Key         string    `json:"key"`
-	Description string    `json:"description,omitempty"`
-	Text        string    `json:"text"`
-	By          string    `json:"by,omitempty"`
-	CallID      string    `json:"call_id,omitempty"`
-	Version     int64     `json:"version"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	App         string    `json:"app" content:"clear"`
+	Partition   string    `json:"partition,omitempty" content:"clear"`
+	Session     string    `json:"session,omitempty" content:"clear"`
+	Among       Among     `json:"among" content:"clear"`
+	Owner       string    `json:"owner,omitempty" content:"clear"`
+	Key         string    `json:"key" content:"clear"`
+	Description string    `json:"description,omitempty" content:"seal"`
+	Text        string    `json:"text" content:"seal"`
+	By          string    `json:"by,omitempty" content:"clear"`
+	CallID      string    `json:"call_id,omitempty" content:"clear"`
+	Version     int64     `json:"version" content:"clear"`
+	UpdatedAt   time.Time `json:"updated_at" content:"clear"`
 }
 
 // Across is how far the note reaches, from where it lives.
@@ -95,40 +95,41 @@ func contains(xs []string, x string) bool {
 // Call is who makes a write and with which id: a write is idempotent on
 // (App, Session, By, ID). An empty ID is never deduplicated.
 type Call struct {
-	App     string
-	Session string // the session the call is made from; "" outside one
-	By      string
-	ID      string
-	At      time.Time
+	App     string    `content:"clear"`
+	Session string    `content:"clear"` // the session the call is made from; "" outside one
+	By      string    `content:"clear"`
+	ID      string    `content:"clear"`
+	At      time.Time `content:"clear"`
 	// Digest is a hash of the request the call makes (Module.Write and
 	// Module.Delete compute it); the store keeps it beside the call's
 	// result and hands it back on Result.Digest. A store never compares it.
-	Digest string
+	// It is a hash of the note's text, so the sealed store keeps it sealed.
+	Digest string `content:"seal"`
 }
 
 // Write is one create-or-replace.
 type Write struct {
-	Ref         Ref
-	Description string
-	Text        string
-	Call        Call
+	Ref         Ref    `content:"clear"`
+	Description string `content:"seal"`
+	Text        string `content:"seal"`
+	Call        Call   `content:"clear"`
 }
 
 // Result is what a write or a delete did, as its call recorded it: a
 // repeat of the call returns the first one's result.
 type Result struct {
-	Key     string `json:"key"`
-	Scope   string `json:"scope"`
-	Version int64  `json:"version,omitempty"`
-	Written bool   `json:"written,omitempty"`
+	Key     string `json:"key" content:"clear"`
+	Scope   string `json:"scope" content:"clear"`
+	Version int64  `json:"version,omitempty" content:"clear"`
+	Written bool   `json:"written,omitempty" content:"clear"`
 	// Unchanged says the write's text and description were the note's
 	// already: nothing was stored and Version is the current one.
-	Unchanged bool `json:"unchanged,omitempty"`
-	Deleted   bool `json:"deleted,omitempty"`
+	Unchanged bool `json:"unchanged,omitempty" content:"clear"`
+	Deleted   bool `json:"deleted,omitempty" content:"clear"`
 	// Digest is the digest the call was recorded with (Call.Digest of the
 	// first call under its key): on a repeat, the first request's, so the
 	// caller can tell another request under the key. Never on the wire.
-	Digest string `json:"-"`
+	Digest string `json:"-" content:"clear"`
 }
 
 // Store is the memory module's storage: the notes of every app, and the

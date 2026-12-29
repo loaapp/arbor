@@ -170,7 +170,7 @@ func (s *Server) identifyParticipant(w http.ResponseWriter, r *http.Request, c d
 // session token (an anonymous session subject) is a proof.
 func (s *Server) verifySessionToken(r *http.Request, tok string) (domain.Identity, error) {
 	c := domain.Credential{Scheme: domain.CredentialBearer, Token: tok}
-	id, handled, err := s.deps.Authentication.Authenticate(r.Context(), c, "")
+	id, _, handled, err := s.deps.Authentication.Authenticate(r.Context(), c, "")
 	if err != nil || !handled || !strings.HasPrefix(id.Subject, domain.SessionTokenSubject("")) {
 		return domain.Identity{}, domain.Unauthenticated(SessionTokenHeader + " is not a valid session token")
 	}

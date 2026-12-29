@@ -41,38 +41,42 @@ import (
 // module removed the session's rows would bring them back). So a session
 // has at most one owed row per (module, call).
 type LifecycleCall struct {
+	// Content is the scope the call's sealed members (Successor, Export)
+	// are under: the session's content scope as it was when the call was
+	// owed, kept on the row so it can be read after the session is gone.
+	Content ContentOwner `json:"-" content:"clear"`
 	// ID is the store's, increasing in the order the calls were owed (the
 	// list's order, oldest first); an id is never reused.
-	ID int64
+	ID int64 `content:"clear"`
 	// Session is the session the call is about (for a fork, the fork), as
 	// it was: its app, partition and revision.
-	Session   string
-	App       string
-	Partition string
-	Revision  int
-	Module    string
-	Call      string // ModuleSessionClosed | ModuleSessionForked | ModuleSessionImported | ModuleSessionDeleted | KernelSessionSuccessor (Module "")
+	Session   string `content:"clear"`
+	App       string `content:"clear"`
+	Partition string `content:"clear"`
+	Revision  int    `content:"clear"`
+	Module    string `content:"clear"`
+	Call      string `content:"clear"` // ModuleSessionClosed | ModuleSessionForked | ModuleSessionImported | ModuleSessionDeleted | KernelSessionSuccessor (Module "")
 	// From and At are a fork's origin and the ledger position it was forked
 	// at, and Actors how the fork renamed the actors it copied (origin id →
 	// fork id); empty for every other call.
-	From   string
-	At     int64
-	Actors map[string]string
+	From   string            `content:"clear"`
+	At     int64             `content:"clear"`
+	Actors map[string]string `content:"clear"`
 	// AsOf is the time of the origin's ledger entry at At
 	// (ForkOrigin.AsOf): a module copies what it held then. Zero for every
 	// other call, and for a fork that named none.
-	AsOf time.Time
+	AsOf time.Time `content:"clear"`
 	// Successor is a KernelSessionSuccessor row's request (SuccessorSpec,
 	// as the outcome named it); nil for every other call.
-	Successor json.RawMessage
+	Successor json.RawMessage `content:"head"`
 	// Export is a ModuleSessionImported row's module export (what the
 	// module wrote into the archive the session was imported from), with
 	// From and At the archive's origin and head and Actors how the import
 	// renamed the actors; nil for every other call.
-	Export json.RawMessage
+	Export json.RawMessage `content:"seal"`
 	// AttemptedAt is the call's last failed attempt (DeferLifecycleCall);
 	// nil for a call never attempted. The owed list orders by it.
-	AttemptedAt *time.Time
+	AttemptedAt *time.Time `content:"clear"`
 }
 
 // PurgedCallOf is the one row a purge owes besides its deleted rows: the
@@ -81,7 +85,7 @@ type LifecycleCall struct {
 // session's app uses. Every store writes it in DeleteSession's transaction,
 // after the deleted rows, for a session whose app uses no module too.
 func PurgedCallOf(s Session) LifecycleCall {
-	return LifecycleCall{Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Call: ModuleSessionPurged}
+	return LifecycleCall{Content: ContentOwnerOf(s), Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Call: ModuleSessionPurged}
 }
 
 // LifecycleCallsOf is the calls a lifecycle change owes for session s: one
@@ -103,7 +107,7 @@ func LifecycleCallsOf(s Session, call string, actors map[string]string) []Lifecy
 	sort.Strings(names)
 	out := make([]LifecycleCall, 0, len(names))
 	for _, n := range names {
-		c := LifecycleCall{Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Module: n, Call: call}
+		c := LifecycleCall{Content: ContentOwnerOf(s), Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Module: n, Call: call}
 		if call == ModuleSessionForked || call == ModuleSessionImported {
 			c.Actors = CloneActorMap(actors)
 		}

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
@@ -101,7 +102,7 @@ func New(ctx context.Context, cfg Config) (*Telemetry, error) {
 			if err != nil {
 				return nil, err
 			}
-			traceOpts = append(traceOpts, sdktrace.WithBatcher(te))
+			traceOpts = append(traceOpts, sdktrace.WithBatcher(AppServiceExporter(te)))
 		}
 		if os.Getenv("OTEL_LOGS_EXPORTER") != "none" {
 			opt := []otlploghttp.Option{otlploghttp.WithEndpoint(cfg.OTLPEndpoint), otlploghttp.WithInsecure()}
@@ -333,3 +334,60 @@ func (h *traceIDHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 func (h *traceIDHandler) WithGroup(name string) slog.Handler {
 	return &traceIDHandler{Handler: h.Handler.WithGroup(name)}
 }
+
+// AppServiceExporter wraps a trace exporter so a span about an app (one
+// carrying the bundle.app facet) is exported under that app's service.name:
+// its resource is the node's with the service name replaced, every other
+// attribute kept. A span about no app keeps the node's resource. Logs and
+// metrics, and the in-memory store, are not touched.
+func AppServiceExporter(inner sdktrace.SpanExporter) sdktrace.SpanExporter {
+	return &appServiceExporter{inner: inner, byApp: map[string]*resource.Resource{}}
+}
+
+type appServiceExporter struct {
+	inner sdktrace.SpanExporter
+	mu    sync.Mutex
+	byApp map[string]*resource.Resource // keyed by app and the node's resource it was merged over
+}
+
+type appSpan struct {
+	sdktrace.ReadOnlySpan
+	res *resource.Resource
+}
+
+func (s appSpan) Resource() *resource.Resource { return s.res }
+
+func (e *appServiceExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
+	out := make([]sdktrace.ReadOnlySpan, len(spans))
+	for i, s := range spans {
+		out[i] = s
+		for _, kv := range s.Attributes() {
+			if kv.Key == KeyBundleApp && kv.Value.AsString() != "" {
+				if r := e.merged(s.Resource(), kv.Value.AsString()); r != nil {
+					out[i] = appSpan{ReadOnlySpan: s, res: r}
+				}
+				break
+			}
+		}
+	}
+	return e.inner.ExportSpans(ctx, out)
+}
+
+// merged is the node's resource with the app as its service, cached per app
+// (the node's resource is one value for a provider's life).
+func (e *appServiceExporter) merged(node *resource.Resource, app string) *resource.Resource {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	key := app + "\x00" + node.Set().Encoded(attribute.DefaultEncoder())
+	if r, ok := e.byApp[key]; ok {
+		return r
+	}
+	r, err := resource.Merge(node, resource.NewSchemaless(semconv.ServiceName(app)))
+	if err != nil {
+		return nil
+	}
+	e.byApp[key] = r
+	return r
+}
+
+func (e *appServiceExporter) Shutdown(ctx context.Context) error { return e.inner.Shutdown(ctx) }

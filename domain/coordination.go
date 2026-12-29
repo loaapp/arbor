@@ -97,6 +97,10 @@ type Claim struct {
 // binding of another root over its definition or the forest needs nothing
 // new: it matches the instance's entries by its definition.
 type RootInstance struct {
+	// Content is the scope the caller took from the session the instance
+	// opens in (zero states none); the store refuses one that is not the
+	// session row's (conflict.content_scope).
+	Content    ContentOwner `json:"-"`
 	Agent      Agent
 	Definition string
 	Boot       Message
@@ -293,17 +297,25 @@ type EvictNotice struct {
 // a position by CommitStep so it interleaves with the rows it caused). This
 // is the marble diagram's source and what `arbor admin session watch` tails.
 type LedgerEntry struct {
-	Pos          int64
-	Entry        string // message | processed | withdrawn | outbox | event | step
-	Kind         string
-	FromAgent    string // empty = client
-	ToAgent      string // empty for outbox
-	Seq          int64  // message seq for message/processed rows
-	Payload      json.RawMessage
-	At           time.Time
-	Epoch        int64
-	TraceContext string
-	Step         *TurnStep // set when Entry == EntryStep; nil otherwise
+	// Content is the scope the row's content is sealed under, read with it
+	// (the session's: Agent.Content); not part of its wire form.
+	Content ContentOwner `json:"-"`
+	Pos     int64
+	// PayloadDigest is the keyed digest (D2) of an outbox row's payload
+	// plaintext, the name of its blob, on a row an import writes (a step's
+	// is Step.EntriesDigest); empty on a read and on a node that seals
+	// nothing.
+	PayloadDigest string `json:"-"`
+	Entry         string // message | processed | withdrawn | outbox | event | step
+	Kind          string
+	FromAgent     string // empty = client
+	ToAgent       string // empty for outbox
+	Seq           int64  // message seq for message/processed rows
+	Payload       json.RawMessage
+	At            time.Time
+	Epoch         int64
+	TraceContext  string
+	Step          *TurnStep // set when Entry == EntryStep; nil otherwise
 	// OriginPos is, in a forked session, the position this row had in the
 	// origin's ledger (0 for a row the fork made itself, and in a session
 	// that is not a fork).
@@ -354,7 +366,7 @@ type SweepResult struct {
 // deterministically. Postgres implements them with stored procedures; the
 // in-memory implementation is the unit-test substrate.
 
-// CoordinationStore is the union of the eight (43 methods; the newest,
+// CoordinationStore is the union of the eight (44 methods; the newest,
 // Sessions.TallySessions, is the listing's aggregate): what a
 // store implements and what the composition root holds. Nothing else names it (internal/boundaries
 // fails a struct field or a parameter of this type outside the root, the

@@ -7,14 +7,21 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/loaapp/arbor/content/sealtest"
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/module/quality"
+	"github.com/loaapp/arbor/module/quality/sealed"
 	"github.com/loaapp/arbor/module/quality/store/memory"
 	"github.com/loaapp/arbor/module/quality/storetest"
 )
 
 func TestContract(t *testing.T) {
 	storetest.Run(t, func(*testing.T) quality.Store { return memory.New() })
+}
+
+// the same contract through the content codec
+func TestContractSealed(t *testing.T) {
+	storetest.Run(t, func(*testing.T) quality.Store { return sealed.Wrap(memory.New(), sealtest.New().Sealer) })
 }
 
 func TestDown(t *testing.T) {

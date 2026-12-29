@@ -62,6 +62,9 @@ type ImportSession struct {
 	// into (the new session's home, before its rows are written: a step's
 	// state is read by its hash, StateDocs); nil restores none.
 	Artifacts domain.ArtifactStore
+	// Digester names the archive's state documents (under the archive's
+	// content scope); nil is domain.PlainDigester.
+	Digester domain.Digester
 	// ModelAPIs lists the model APIs the node has a provider for: what an
 	// overlaid model may name (nil, or empty: domain.BuiltinModelAPIs).
 	ModelAPIs func() []string
@@ -290,7 +293,10 @@ func (u ImportSession) Do(ctx context.Context, cmd ImportSessionCmd) (ImportSess
 			renames[old] = n
 		}
 	}
-	if ic.StateHashes, err = u.restoreStates(ctx, arc, ic.NewID, renames); err != nil {
+	ic.Content = domain.ImportContentOwner(ic) // the scope the imported content is sealed under: the origin's (a session's content never changes scope)
+	// the documents are put before the session row exists (a failure leaves no
+	// session), so a store that seals is told the scope the row will carry
+	if ic.StateHashes, err = u.restoreStates(ctx, arc, ic.Content.Scope(), ic.NewID, renames); err != nil {
 		return ImportSessionResult{}, err
 	}
 	disarm := armKernel(u.Faults, ic.NewID, cmd.Intercepts)
@@ -323,10 +329,17 @@ func (u ImportSession) Do(ctx context.Context, cmd ImportSessionCmd) (ImportSess
 // the renaming changes (ids, the rename of the actors it names) is put
 // re-keyed, under its own hash, and the result maps the archive's hash to
 // it (ImportCmd.StateHashes); the origin's is never put.
-func (u ImportSession) restoreStates(ctx context.Context, arc domain.Archive, sessionID string, ids map[string]string) (map[string]string, error) {
+func (u ImportSession) restoreStates(ctx context.Context, arc domain.Archive, dest domain.ScopeKey, sessionID string, ids map[string]string) (map[string]string, error) {
 	if u.Artifacts == nil || len(arc.States) == 0 {
 		return nil, nil
 	}
+	// a document is checked against the digest it is filed under in the
+	// archive's own scope, and filed in the new session under the digest of
+	// the scope the import states (the two differ when the import changes
+	// scope: a keyed digest names the bytes per scope)
+	hasher := domain.StateHasher{Digester: digesterOf(u.Digester), Scope: domain.ContentScope(arc.Session)}
+	into := domain.StateHasher{Digester: digesterOf(u.Digester), Scope: dest}
+	scope := blobScopeOf(u.Artifacts, dest)
 	var kept []domain.LedgerEntry
 	for _, e := range arc.Entries {
 		if e.Pos <= arc.Head {
@@ -339,22 +352,32 @@ func (u ImportSession) restoreStates(ctx context.Context, arc domain.Archive, se
 	}
 	var hashes map[string]string
 	for _, d := range arc.States {
-		if !named[d.SHA256] {
+		if !named[d.Digest] {
 			continue
 		}
-		if domain.StateHash(d.Document) != d.SHA256 {
-			return nil, domain.New(CodeInvalidArchive, "a state document of the archive is not the document of its hash").
-				WithDetails(domain.FieldDetail("file", "state", d.SHA256))
+		have, err := hasher.Hash(ctx, d.Document)
+		if err != nil {
+			return nil, err
+		}
+		if have != d.Digest {
+			return nil, domain.New(CodeInvalidArchive, "a state document of the archive is not the document of its digest").
+				WithDetails(domain.FieldDetail("file", "state", d.Digest))
 		}
 		doc := d.Document
-		if re := domain.RekeyJSON(doc, ids); domain.StateHash(re) != d.SHA256 {
-			if hashes == nil {
-				hashes = map[string]string{}
+		if re := domain.RekeyJSON(doc, ids); true {
+			nh, err := into.Hash(ctx, re)
+			if err != nil {
+				return nil, err
 			}
-			hashes[d.SHA256] = domain.StateHash(re)
-			doc = re
+			if nh != d.Digest {
+				if hashes == nil {
+					hashes = map[string]string{}
+				}
+				hashes[d.Digest] = nh
+				doc = re
+			}
 		}
-		if _, err := u.Artifacts.Put(ctx, sessionID, domain.StateMIME, domain.StateDocument(doc), domain.StateDocCreatedBy, u.Clock.Now()); err != nil {
+		if _, err := putHome(ctx, u.Artifacts, scope, sessionID, domain.StateMIME, domain.StateDocument(doc), domain.StateDocCreatedBy, u.Clock.Now()); err != nil {
 			return nil, err
 		}
 	}

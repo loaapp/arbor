@@ -12,6 +12,7 @@ import (
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/domain/coordtest"
+	"github.com/loaapp/arbor/domain/statetest"
 	"github.com/loaapp/arbor/store/memory"
 	"github.com/loaapp/arbor/usecase"
 )
@@ -41,7 +42,7 @@ func TestAForkOfAForkNamesItsOwnStateDocuments(t *testing.T) {
 	require.True(t, ok)
 	require.NoError(t, coordtest.CommitStamped(ctx, f.coord, c.Due, domain.StepCommit{AgentID: "alpha", Epoch: c.Agent.Epoch, Step: 1,
 		Out: domain.Step{Recorded: json.RawMessage(`[]`), Consumed: []int64{c.Due[0].Seq}, State: state, Status: domain.AgentRunning, Done: true,
-			Notes: []domain.Note{domain.StateNoteAfter(state, "")}}}, T0))
+			Notes: []domain.Note{statetest.Note(state, "")}}}, T0))
 	require.NoError(t, f.coord.ReleaseLease(ctx, "alpha", c.Agent.Epoch))
 
 	uc := usecase.ForkSession{Coord: f.coord, Clock: f.clock, IDs: f.ids, Dev: true, States: usecase.StateDocs{Artifacts: blobs}}
@@ -61,11 +62,11 @@ func TestAForkOfAForkNamesItsOwnStateDocuments(t *testing.T) {
 		for _, e := range es {
 			if e.Kind == domain.ActorRecorded && e.Recorded != nil {
 				if ch, ok := domain.StateChangeOf(e.Recorded.Notes); ok {
-					noted = ch.SHA256
+					noted = ch.Digest
 				}
 			}
 		}
-		assert.Equal(t, domain.StateHash(a.State), noted, "the step's note holds the hash of the re-keyed state")
+		assert.Equal(t, statetest.Hash(a.State), noted, "the step's note holds the hash of the re-keyed state")
 		_, data, err := blobs.Get(ctx, res.Session.ID, domain.StateRef(noted))
 		require.NoError(t, err, "the document is kept in the fork's own home")
 		assert.JSONEq(t, string(a.State), string(data))
@@ -123,7 +124,7 @@ func TestAForkReadsNoStateDocumentOfAnActorItDoesNotCopy(t *testing.T) {
 		require.True(t, ok)
 		require.NoError(t, coordtest.CommitStamped(ctx, f.coord, c.Due, domain.StepCommit{AgentID: id, Epoch: c.Agent.Epoch, Step: 1,
 			Out: domain.Step{Recorded: json.RawMessage(`[]`), Consumed: []int64{c.Due[0].Seq}, State: st, Status: domain.AgentRunning, Done: true,
-				Notes: []domain.Note{domain.StateNoteAfter(st, "")}}}, T0))
+				Notes: []domain.Note{statetest.Note(st, "")}}}, T0))
 		require.NoError(t, f.coord.ReleaseLease(ctx, id, c.Agent.Epoch))
 	}
 	l, err := f.coord.LedgerSince(ctx, "s3", 0, 0)

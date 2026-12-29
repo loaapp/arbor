@@ -43,9 +43,13 @@ type ToolsChangedPayload struct {
 // commit (Steps.AppendEvents). AgentID is the agent the event
 // concerns, empty for a session-wide one.
 type LedgerEvent struct {
-	AgentID string
-	Kind    string
-	Payload json.RawMessage
+	// Content is the scope the caller took from the session it appends to
+	// (zero states none); the store refuses one that is not the session
+	// row's (conflict.content_scope).
+	Content ContentOwner    `json:"-" content:"clear"`
+	AgentID string          `content:"clear"`
+	Kind    string          `content:"clear"`
+	Payload json.RawMessage `content:"head"`
 }
 
 // ---- extension events ----------------------------------------------------------

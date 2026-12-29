@@ -23,11 +23,15 @@ func (s *CoordinationStore) ImportSession(ctx context.Context, cmd domain.Import
 		return domain.Session{}, err
 	}
 	n := int64(0)
-	if _, err := domain.PlanImport(cmd, now, func() int64 { n++; return n }); err != nil {
+	counted, err := domain.PlanImport(cmd, now, func() int64 { n++; return n })
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if err := domain.CheckContentScope(counted.Session, "", cmd.Content); err != nil {
 		return domain.Session{}, err
 	}
 	var out domain.Session
-	err := s.retry(ctx, "import session", func() error {
+	err = s.retry(ctx, "import session", func() error {
 		var positions []int64
 		if err := s.pool.QueryRow(ctx, `SELECT coalesce(array_agg(p), '{}') FROM (SELECT nextval('ledger_pos') AS p FROM generate_series(1, $1::bigint)) x`, n).Scan(&positions); err != nil {
 			return mapErr(ctx, err)
@@ -113,7 +117,7 @@ func importRows(plan domain.ForkPlan, calls []domain.LifecycleCall) (importArgs,
 			notes = []domain.Note{}
 		}
 		steps = append(steps, map[string]any{
-			"agent_id": st.AgentID, "epoch": st.Epoch, "step": st.Step, "pos": st.Pos, "session_step": st.SessionStep, "entries": opaqueArg(st.Entries),
+			"agent_id": st.AgentID, "epoch": st.Epoch, "step": st.Step, "pos": st.Pos, "session_step": st.SessionStep, "entries": opaqueArg(st.Entries), "digest": st.EntriesDigest,
 			"processed": processed, "final": st.Final, "committed_at": usec(st.CommittedAt.UTC()), "meter": orNoMeter(st.Meter), "notes": notes, "projection": rawOrNull(st.Projection),
 		})
 	}
@@ -129,7 +133,7 @@ func importRows(plan domain.ForkPlan, calls []domain.LifecycleCall) (importArgs,
 		row := map[string]any{
 			"pos": e.Pos, "agent_id": e.AgentID, "epoch": e.Epoch, "idx": idx[e.Pos], "kind": e.Kind,
 			"trace_context": e.TraceContext, "created_at": usec(e.CreatedAt.UTC()), "pumped_at": utcp(e.PumpedAt), "for_whom": string(e.For), "uncarried": e.Uncarried,
-			"speaker": e.Speaker,
+			"speaker": e.Speaker, "digest": e.PayloadDigest,
 		}
 		withPayload(row, e.Payload)
 		outbox = append(outbox, row)

@@ -108,6 +108,7 @@ func (h *connectionsHost) Answer(ctx context.Context, w connmod.Wait) error {
 // store's handle, Postgres through its pool), each migrated here; in
 // process for any other store (the in-memory profile, a test's wrapper).
 func ConnectionsStore(ctx context.Context, coord domain.CoordinationStore) (connmod.Store, error) {
+	coord = storeBase(coord)
 	switch c := coord.(type) {
 	case *sqlite.Store:
 		s, err := connsqlite.New(c.DB())

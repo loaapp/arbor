@@ -45,12 +45,12 @@ const extSecret = "ext-secret-7c1f2b"
 // every identity it authenticates (the bearer token's).
 type extAuth struct{ next domain.Authenticator }
 
-func (a *extAuth) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, bool, error) {
-	id, ok, err := a.next.Authenticate(ctx, c)
+func (a *extAuth) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
+	id, from, ok, err := a.next.Authenticate(ctx, c)
 	if ok && err == nil {
 		id = id.WithExt(domain.Ext{Type: "test.creds", Data: extCreds{Token: extSecret}})
 	}
-	return id, ok, err
+	return id, from, ok, err
 }
 
 // An identity may carry typed data for middleware on the other side

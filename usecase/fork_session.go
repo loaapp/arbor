@@ -72,6 +72,9 @@ type ForkSession struct {
 	// document no home holds refuses the fork (not_found.state), never the
 	// origin's current state in its place.
 	States StateDocs
+	// Digester names the states the fork re-keys and reads, under the
+	// origin's content scope; nil is domain.PlainDigester.
+	Digester domain.Digester
 	// MaxBlobs is the most blobs a fork copies (0: MaxForkBlobs).
 	MaxBlobs int
 }
@@ -204,7 +207,7 @@ func (u ForkSession) Do(ctx context.Context, c domain.Caller, cmd ForkSessionCmd
 	// each copied actor starts from its state at the point, read from its
 	// own ledger and the origin's home (domain.StatesForFork), before the
 	// write as everything else the fork reads
-	if fc.States, err = domain.StatesForFork(ctx, u.Coord, origin.ID, copiedAgents(agents, copied), cmd.At, func(h string) (json.RawMessage, bool, error) {
+	if fc.States, err = domain.StatesForFork(ctx, domain.StateHasher{Digester: digesterOf(u.Digester), Scope: domain.ContentScope(origin)}, u.Coord, origin.ID, copiedAgents(agents, copied), cmd.At, func(h string) (json.RawMessage, bool, error) {
 		return u.States.Read(ctx, origin, h)
 	}); err != nil {
 		return ForkSessionResult{}, err
@@ -286,6 +289,7 @@ func (u ForkSession) Do(ctx context.Context, c domain.Caller, cmd ForkSessionCmd
 	// the fork owns the bytes its copied steps name: written into its home
 	// before its rows, so a failure leaves no fork (the home is removed, and
 	// no row was written); see ownForkBlobs
+	fc.Content = domain.ContentOwnerOf(origin)
 	if err := u.ownForkBlobs(ctx, origin.ID, fc, scan, rekeyed); err != nil {
 		return ForkSessionResult{}, err
 	}
@@ -452,7 +456,7 @@ func (u ForkSession) ownForkBlobs(ctx context.Context, originID string, fc domai
 	if len(scan.Refs) > max {
 		return domain.New("limit.fork_blobs", fmt.Sprintf("this fork would copy %d blobs (its steps name them) and a fork copies at most %d: fork earlier in the session, or import a prefix", len(scan.Refs), max))
 	}
-	if _, err := WriteForkBlobs(ctx, u.States.Artifacts, originID, fc.NewID, scan.Refs, rekeyed, u.Clock); err != nil {
+	if _, err := WriteForkBlobsIn(ctx, u.States.Artifacts, blobScopeOf(u.States.Artifacts, fc.Content.Scope()), originID, fc.NewID, scan.Refs, rekeyed, u.Clock); err != nil {
 		u.dropForkBlobs(ctx, fc.NewID)
 		return err
 	}
@@ -536,6 +540,7 @@ func (u ForkSession) rekeyStateDocs(ctx context.Context, origin domain.Session, 
 		}
 	}
 	hashes := scan.StateHashesOf(copied)
+	hasher := domain.StateHasher{Digester: digesterOf(u.Digester), Scope: domain.ContentScope(origin)}
 	// the documents are read ForkCopyWorkers at a time (as WriteForkBlobs
 	// writes them): the first error cancels the rest, and the call returns
 	// after every worker has stopped
@@ -566,7 +571,13 @@ func (u ForkSession) rekeyStateDocs(ctx context.Context, origin domain.Session, 
 					}
 				case ok:
 					re := domain.StateDocument(domain.RekeyJSON(doc, ids))
-					if nh := domain.StateHash(re); nh != h {
+					nh, herr := hasher.Hash(rctx, re)
+					if herr != nil {
+						if first == nil {
+							first = herr
+							cancel()
+						}
+					} else if nh != h {
 						if out == nil {
 							out = ForkRekeyed{}
 						}

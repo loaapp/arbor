@@ -2,6 +2,7 @@ package arbor
 
 import (
 	"context"
+	outboundsealed "github.com/loaapp/arbor/module/outbound/sealed"
 	"log/slog"
 	"net/http"
 	"time"
@@ -51,6 +52,10 @@ func withOutboundModule(ctx context.Context, mods []module.Module, cfg Config, d
 			return nil, nil, err
 		}
 	}
+	if deps.moduleSealer != nil {
+		// a node that seals keeps the module's text sealed under its scope (wave C7)
+		store = outboundsealed.Wrap(store, *deps.moduleSealer)
+	}
 	var self []string
 	if cfg.Listen != "" {
 		self = append(self, cfg.Listen)
@@ -93,6 +98,7 @@ func outboundWaitSessions(readers int) int {
 // handle, Postgres through its pool), each migrated here; in process for
 // any other store (the in-memory profile, a test's wrapper).
 func OutboundStore(ctx context.Context, coord domain.CoordinationStore) (outmod.Store, error) {
+	coord = storeBase(coord)
 	switch c := coord.(type) {
 	case *sqlite.Store:
 		s, err := outsqlite.New(c.DB())

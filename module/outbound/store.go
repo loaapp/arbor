@@ -11,62 +11,62 @@ import (
 // root's stream and how its latest attempts went. The module's own
 // row (outbound_cursor), never the kernel's.
 type Cursor struct {
-	Session string
-	Ingress string // the ingress's name (domain.OutboundPin.Ingress)
-	App     string
-	Agent   string // the exposed root it follows, by name
-	Actor   string // the root's actor id: the stream is domain.OutboxStreamKey(Session, Actor)
+	Session string `content:"clear"`
+	Ingress string `content:"clear"` // the ingress's name (domain.OutboundPin.Ingress)
+	App     string `content:"clear"`
+	Agent   string `content:"clear"` // the exposed root it follows, by name
+	Actor   string `content:"clear"` // the root's actor id: the stream is domain.OutboxStreamKey(Session, Actor)
 	// Target is the target as the session pinned it, references kept; a
 	// run-time target's as its registrar gave it, every value a literal.
-	Target domain.OutboundTarget
+	Target domain.OutboundTarget `content:"clear"`
 	// Runtime says an edge registered the target while the session runs
 	// (a client's webhook for one actor's stream, Module.AddTarget), never
 	// pinned at the open: its values are literals the module never resolves
 	// as references, and it ends at the entry its formatter calls final.
-	Runtime bool
+	Runtime bool `content:"clear"`
 	// Format names the formatter the root hands the module
 	// (Deps.Formats) that makes an entry's request body; "" is the
 	// module's own Body.
-	Format string
+	Format string `content:"clear"`
 	// Position is the stream position delivered through: every entry at or
 	// below it was delivered, dead-lettered, or not one the target wants.
-	Position int64
+	Position int64 `content:"clear"`
 	// Attempts are the failed attempts on the entry after Position (0 when
 	// the last one went through); LastError the latest failure's.
-	Attempts      int
-	LastError     string
-	LastAttemptAt time.Time
+	Attempts      int       `content:"clear"`
+	LastError     string    `content:"seal"`
+	LastAttemptAt time.Time `content:"clear"`
 	// NextAt is when the next attempt may go (the backoff after a failure);
 	// zero: now.
-	NextAt time.Time
+	NextAt time.Time `content:"clear"`
 	// Delivered and DeadLetters count the entries delivered and the ones
 	// given up on (a 4xx other than 429).
-	Delivered   int64
-	DeadLetters int64
+	Delivered   int64 `content:"clear"`
+	DeadLetters int64 `content:"clear"`
 	// Closing is set when the session closed: the module delivers what is
 	// left, then marks the cursor Done.
-	Closing bool
-	Done    bool
+	Closing bool `content:"clear"`
+	Done    bool `content:"clear"`
 	// Owner is the node delivering it, until LeaseUntil: another node takes
 	// it over only after the lease ran out (Claim).
-	Owner      string
-	LeaseUntil time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	Owner      string    `content:"clear"`
+	LeaseUntil time.Time `content:"clear"`
+	CreatedAt  time.Time `content:"clear"`
+	UpdatedAt  time.Time `content:"clear"`
 }
 
 // Attempt is one failed attempt to deliver an entry (outbound_attempt): a
 // retry, or the dead letter that gave up on it.
 type Attempt struct {
-	Session string
-	Ingress string
-	Pos     int64
-	At      time.Time
+	Session string    `content:"clear"`
+	Ingress string    `content:"clear"`
+	Pos     int64     `content:"clear"`
+	At      time.Time `content:"clear"`
 	// Status is the receiver's HTTP status; 0 when none came (the network,
 	// the guard, a credential that did not resolve).
-	Status int
-	Error  string
-	Dead   bool
+	Status int    `content:"clear"`
+	Error  string `content:"seal"`
+	Dead   bool   `content:"clear"`
 }
 
 // CursorQuery narrows Cursors: one session's (Session set, done ones
@@ -123,14 +123,14 @@ type Store interface {
 
 // DeadLetterGroup is the dead letters to one app's ingress (Store.DeadLetters).
 type DeadLetterGroup struct {
-	App        string
-	Ingress    string
-	Count      int64
-	Sessions   int64
-	FirstAt    time.Time
-	LastAt     time.Time
-	LastError  string
-	LastStatus int
+	App        string    `content:"clear"`
+	Ingress    string    `content:"clear"`
+	Count      int64     `content:"clear"`
+	Sessions   int64     `content:"clear"`
+	FirstAt    time.Time `content:"clear"`
+	LastAt     time.Time `content:"clear"`
+	LastError  string    `content:"seal"`
+	LastStatus int       `content:"clear"`
 }
 
 // CodeCursorNotFound is a cursor the store does not have.

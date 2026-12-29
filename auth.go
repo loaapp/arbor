@@ -78,28 +78,40 @@ func newAuthenticator(ctx context.Context, cfg Config, issuer *auth.Issuer, iden
 }
 
 // authChain reads Config.Auth: the authenticator names in the order they
-// run (empty = jwt), users hoisted to the front, duplicates dropped.
+// run (an unset Auth is jwt), users hoisted to the front, duplicates
+// dropped. custom names the authenticators added in code (WithAuthenticator),
+// which join the chain wherever the root puts them whether it is named or
+// not (see newAuthenticator): naming it alone is how a node runs with only
+// them, and it adds no link of its own. A list that names nothing ("," or
+// " , ") is req.invalid, never the default.
 func authChain(spec string) ([]string, error) {
 	if strings.TrimSpace(spec) == "" {
 		spec = "jwt"
 	}
 	var names []string
-	users := false
+	users, named := false, false
 	for _, name := range strings.Split(spec, ",") {
 		name = strings.TrimSpace(name)
 		switch name {
 		case "":
 			continue
 		case "users":
-			users = true
+			users, named = true, true
+			continue
+		case "custom":
+			named = true
 			continue
 		case "jwt", "local", "none":
+			named = true
 		default:
-			return nil, domain.Invalid("unknown authenticator", domain.FieldDetail("auth", "enum", name+" (users | jwt | local | none)"))
+			return nil, domain.Invalid("unknown authenticator", domain.FieldDetail("auth", "enum", name+" (users | jwt | local | none | custom)"))
 		}
 		if !slices.Contains(names, name) {
 			names = append(names, name)
 		}
+	}
+	if !named {
+		return nil, domain.Invalid("no authenticator named", domain.FieldDetail("auth", "required", "name at least one of users | jwt | local | none | custom (custom: only the authenticators added in code)"))
 	}
 	if users {
 		names = append([]string{"users"}, names...)

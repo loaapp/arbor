@@ -46,7 +46,7 @@ import (
 // (SQLite: an in-memory one; Postgres: a schema made and rolled back inside
 // one transaction), table by table, column by column. It only compares and
 // refuses (conflict.schema_outdated); it migrates and repairs nothing
-// (CLAUDE.md, no backwards compatibility). Not compared: indexes, the
+// (CLAUDE.md, no backwards compatibility). Not compared: the
 // functions of the stores but the kernel's (their names, kinds and counts are
 // compared: store/postgres RoutineDiffs), and tables the database has that no store creates.
 // What a table is made of beyond its columns' types (defaults, constraints,
@@ -93,6 +93,7 @@ func schemaStores() []schemaStore {
 // that is in process), conflict.schema_outdated naming each difference
 // otherwise.
 func checkSchema(ctx context.Context, coord domain.CoordinationStore, name string) error {
+	coord = storeBase(coord)
 	var store *schemaStore
 	for _, s := range schemaStores() {
 		if s.name == name {
@@ -608,6 +609,10 @@ func comparePostgres(ctx context.Context, pool *pgxpool.Pool, ddl, procs string,
 	if err != nil {
 		return res, err
 	}
+	haveTriggers, err := readTriggers(ctx, tx, liveSchema)
+	if err != nil {
+		return res, err
+	}
 	// named for the server's backend of this connection (pg_backend_pid(), not
 	// the OS process: two nodes in one process hold two connections), so no two
 	// concurrent checks ever contend for a schema name
@@ -653,6 +658,11 @@ func comparePostgres(ctx context.Context, pool *pgxpool.Pool, ddl, procs string,
 		sig, routineBodies := diffRoutines(liveRoutines, wantRoutines)
 		res.diffs = append(res.diffs, sig...)
 		res.bodies = append(res.bodies, routineBodies...)
+		wantTriggers, err := readTriggers(ctx, tx, strings.Trim(throwaway, `"`))
+		if err != nil {
+			return res, err
+		}
+		res.diffs = append(res.diffs, diffTriggers(wantTriggers, haveTriggers, expected)...)
 		procViews, err := postgresObjects(ctx, tx, strings.Trim(throwaway, `"`), res.database, bodies)
 		if err != nil {
 			return res, err
@@ -957,4 +967,79 @@ func checkRoutinesBeforeMigrate(ctx context.Context, pool *pgxpool.Pool) error {
 		return domain.SchemaOutdated(database, diffs)
 	}
 	return nil
+}
+
+// readTriggers is the triggers of one schema's tables (not a constraint's):
+// by name, the table and what the trigger is, read from pg_trigger and the
+// catalogs it points to and never from a definition's text (no deparse, so no
+// lock on the table): its timing, its events, row or statement, the function
+// it calls (by name: the schema it lives in differs between the live schema
+// and the throwaway), whether it is enabled, its columns, its arguments and
+// whether it has a WHEN condition.
+func readTriggers(ctx context.Context, tx pgx.Tx, schema string) (map[string][2]string, error) {
+	rows, err := tx.Query(ctx, `SELECT tg.tgname, c.relname,
+       concat_ws(' ',
+         CASE WHEN tg.tgtype & 64 <> 0 THEN 'INSTEAD OF' WHEN tg.tgtype & 2 <> 0 THEN 'BEFORE' ELSE 'AFTER' END,
+         concat_ws(' OR ', CASE WHEN tg.tgtype & 4 <> 0 THEN 'INSERT' END, CASE WHEN tg.tgtype & 8 <> 0 THEN 'DELETE' END,
+                           CASE WHEN tg.tgtype & 16 <> 0 THEN 'UPDATE' END, CASE WHEN tg.tgtype & 32 <> 0 THEN 'TRUNCATE' END),
+         CASE WHEN tg.tgtype & 1 <> 0 THEN 'FOR EACH ROW' ELSE 'FOR EACH STATEMENT' END,
+         'EXECUTE ' || p.proname || '(' || encode(tg.tgargs, 'hex') || ')',
+         'enabled=' || tg.tgenabled::text,
+         'columns=' || coalesce((SELECT string_agg(a.attname::text, ',' ORDER BY k.ord)
+                                   FROM unnest(tg.tgattr::int2[]) WITH ORDINALITY k(attnum, ord)
+                                   JOIN pg_attribute a ON a.attrelid = tg.tgrelid AND a.attnum = k.attnum), ''),
+         'when=' || (tg.tgqual IS NOT NULL)::text)
+  FROM pg_trigger tg
+  JOIN pg_class c ON c.oid = tg.tgrelid
+  JOIN pg_proc p ON p.oid = tg.tgfoid
+ WHERE NOT tg.tgisinternal AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $1)`, schema)
+	if err != nil {
+		return nil, schemaFail(ctx, "read postgres triggers", err)
+	}
+	defer rows.Close()
+	out := map[string][2]string{}
+	for rows.Next() {
+		var name, table, def string
+		if err := rows.Scan(&name, &table, &def); err != nil {
+			return nil, schemaFail(ctx, "read postgres triggers", err)
+		}
+		out[name] = [2]string{table, def}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, schemaFail(ctx, "read postgres triggers", err)
+	}
+	return out, nil
+}
+
+// diffTriggers lists the triggers the procedures file makes that the live
+// schema lacks or holds otherwise, and those live has on a table this Arbor
+// makes that the file does not: a trigger is created OR REPLACE and nothing
+// drops one, so an extra one would fire beside the ones this Arbor relies on.
+func diffTriggers(expected, live map[string][2]string, tables schemaShape) []domain.Detail {
+	var names []string
+	for n := range expected {
+		names = append(names, n)
+	}
+	for n, tg := range live {
+		if _, ok := expected[n]; !ok {
+			if _, mine := tables[tg[0]]; mine {
+				names = append(names, n)
+			}
+		}
+	}
+	sort.Strings(names)
+	var out []domain.Detail
+	for _, n := range names {
+		want, wantOK := expected[n]
+		have, haveOK := live[n]
+		switch {
+		case !haveOK:
+			out = append(out, domain.SchemaDiff("trigger "+n+" on "+want[0], "missing", "trigger "+n+" is missing"))
+		case !wantOK:
+			out = append(out, domain.SchemaDiff("trigger "+n+" on "+have[0], "extra", "trigger "+n+" is not one this Arbor creates: drop the trigger, or delete the database"))
+		case have != want:
+			out = append(out, domain.SchemaDiff("trigger "+n+" on "+want[0], "type", "expected "+want[1]+" on "+want[0]+", found "+have[1]+" on "+have[0]))
+		}
+	}
+	return out
 }

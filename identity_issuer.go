@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"go.opentelemetry.io/otel/codes"
@@ -17,6 +18,7 @@ import (
 	"github.com/loaapp/arbor/auth"
 	"github.com/loaapp/arbor/auth/oidc"
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/httpapi"
 	"github.com/loaapp/arbor/telemetry"
 	"github.com/loaapp/workspace/egress"
 )
@@ -93,6 +95,38 @@ func newOutsideIssuer(ctx context.Context, cfg Config, deps Deps, operators []do
 	// tenant id)
 	logger.InfoContext(ctx, "outside identity issuer configured", slog.String("issuer.host", host), slog.Any("apps", c.Apps))
 	return &OutsideIssuer{Config: c, Client: &client, Provider: oidc.New(c, clock, &client, logger), guarded: guarded}, nil
+}
+
+// resolveSignIn is the sign-in page the node publishes as auth.sign_in.url:
+// the page --sign-in-url (Config.SignInURL) or WithSignInURL names, else
+// the issuer file's sign_in, else none. The page is checked as the file's is
+// (oidc.CheckSignIn). Two sources naming a page are refused, req.invalid
+// naming both, unless the flag and the option name the same one: the node
+// never picks between two pages.
+func resolveSignIn(cfg Config, deps Deps, issuer *OutsideIssuer) (string, error) {
+	fromFlag, fromOption := cfg.SignInURL, deps.SignInURL
+	for _, s := range []struct{ name, url string }{{"--sign-in-url", fromFlag}, {"WithSignInURL", fromOption}} {
+		if d, bad := oidc.CheckSignIn("sign_in_url", s.url); bad {
+			return "", domain.Invalid(fmt.Sprintf("%s is refused: %s", s.name, d.Message), d)
+		}
+	}
+	if fromFlag != "" && fromOption != "" && fromFlag != fromOption {
+		return "", domain.Invalid("--sign-in-url and WithSignInURL name different sign-in pages: name one",
+			domain.FieldDetail("sign_in_url", "conflict", "one page, from the flag or the option"))
+	}
+	named := fromFlag
+	source := "--sign-in-url"
+	if named == "" {
+		named, source = fromOption, "WithSignInURL"
+	}
+	if named == "" {
+		return "", nil
+	}
+	if issuer != nil && issuer.Config.SignIn != "" {
+		return "", domain.Invalid(fmt.Sprintf("%s and the sign_in of the --identity-issuer file both name a sign-in page: name one", source),
+			domain.FieldDetail("sign_in_url", "conflict", "the issuer file's sign_in is the page; drop one of the two"))
+	}
+	return named, nil
 }
 
 // liveWarnings is the issuer's warning as the node's reflection and
@@ -221,13 +255,13 @@ type recorded struct {
 	verify metric.Int64Counter
 }
 
-func (r recorded) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, bool, error) {
-	id, ok, err := r.next.Authenticate(ctx, c)
+func (r recorded) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
+	id, from, ok, err := r.next.Authenticate(ctx, c)
 	if !ok && err == nil {
-		return id, ok, err // stepped aside: not counted, to keep the series small
+		return id, from, ok, err // stepped aside: not counted, to keep the series small
 	}
 	r.verify.Add(ctx, 1, metric.WithAttributes(telemetry.KeyAuthProvider.String(r.name), telemetry.KeyAuthOutcome.String(authOutcome(err))))
-	return id, ok, err
+	return id, from, ok, err
 }
 
 // authOutcome is a judgement's outcome: ok, a refusal's class, unavailable
@@ -284,4 +318,20 @@ func refusalClass(reason string) string {
 // marked (auth.Builtin outside the recorder, so the chain's rule sees it).
 func builtinRecorded(r *authRecorder, name string, a domain.Authenticator) domain.Authenticator {
 	return auth.Builtin(r.wrap(name, a))
+}
+
+// resolveAuthCookies is the cookies --auth-cookie (Config.AuthCookies) then
+// WithAuthCookie declare, in that order, checked (httpapi.CheckAuthCookies):
+// the same declaration from both is one, a name under two schemes is
+// refused, req.invalid on auth_cookie; the node never picks between two.
+func resolveAuthCookies(cfg Config, deps Deps) ([]httpapi.AuthCookie, error) {
+	fromFlags, err := httpapi.ParseAuthCookies(cfg.AuthCookies)
+	if err != nil {
+		return nil, err
+	}
+	all := append(slices.Clone(fromFlags), deps.AuthCookies...)
+	if err := httpapi.CheckAuthCookies(all); err != nil {
+		return nil, err
+	}
+	return httpapi.UniqueAuthCookies(all), nil
 }

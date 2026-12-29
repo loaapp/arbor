@@ -89,16 +89,20 @@ type Delegation struct {
 
 // Authenticate authenticates c through Next and, when onBehalfOf names a
 // subject ("" names none), judges the caller acting for it.
-func (d Delegation) Authenticate(ctx context.Context, c domain.Credential, onBehalfOf string) (domain.Identity, bool, error) {
-	id, handled, err := d.Next.Authenticate(ctx, c)
+//
+// from is the caller's own candidate, whoever it then acts for: a cookie that
+// vouched for the caller is a cookie still.
+func (d Delegation) Authenticate(ctx context.Context, c domain.Credential, onBehalfOf string) (domain.Identity, domain.CredentialOrigin, bool, error) {
+	id, from, handled, err := d.Next.Authenticate(ctx, c)
 	subject := onBehalfOf
 	if err != nil || subject == "" {
-		return id, handled, err
+		return id, from, handled, err
 	}
 	if !handled {
-		return domain.Identity{}, true, domain.Unauthenticated("acting on behalf of someone needs the caller's own credentials")
+		return domain.Identity{}, domain.CredentialOrigin{}, true, domain.Unauthenticated("acting on behalf of someone needs the caller's own credentials")
 	}
-	return Delegate(ctx, Authorize(id, d.Scopes), subject, d.Subjects, d.Dev)
+	person, ok, err := Delegate(ctx, Authorize(id, d.Scopes), subject, d.Subjects, d.Dev)
+	return person, from, ok, err
 }
 
 // Delegate is the rule, for the authenticator and an in-process caller that

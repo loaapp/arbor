@@ -164,7 +164,7 @@ func testImportOfAPrefixShowsTheProjectionAsOfTheHead(t *testing.T, s SessionsSt
 	ctx := context.Background()
 	fx := buildProjectionFixture(t, s)
 	arc := archiveFrom(t, s, s1ID)
-	prefix, err := arc.Prefix(fx.at)
+	prefix, err := arc.Prefix(ctxOf(), domain.PlainDigester{}, fx.at)
 	require.NoError(t, err)
 	cmd := importCmd(prefix)
 	_, err = s.ImportSession(ctx, cmd, T0().Add(time.Hour))

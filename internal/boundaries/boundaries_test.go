@@ -47,6 +47,21 @@ var allowed = map[string][]string{
 	// the source); its contract suites see domain and tokens
 	"tokens":            {"domain"},
 	"tokens/tokenstest": {"domain", "tokens"},
+	// the credential sources (docs/2026-12-20-design-credential-sources.md): the shared cache and
+	// its in-memory implementation see domain alone, and so does the contract suite;
+	// the exec kind also the cache it plugs into. TestCredentialsSpawnNoProcessOutsideExec
+	// holds os/exec to credentials/exec
+	"credentials":                 {"domain"},
+	"credentials/credentialstest": {"domain"},
+	"credentials/exec":            {"domain", "credentials"},
+	// the AWS kind (aws_web_identity): domain and the cache it plugs into, and the
+	// AWS SDK; TestSTSClientStaysApart holds the STS client to it
+	"credentials/awsfed": {"domain", "credentials"},
+	// the GitHub App kind (docs/2026-12-15-design-remote-workspaces.md §6): domain and the cache it
+	// plugs into; its assertion is signed with golang-jwt (the node's own tokens'), not JOSE; its
+	// in-process GitHub imports nothing of ours
+	"credentials/githubapp":               {"domain", "credentials"},
+	"credentials/githubapp/githubapptest": {},
 	// use cases span the kernel, the catalog (session creation reads it; the
 	// operator's catalog routes) and the directory (the identity routes);
 	// the views read the nodes' metric samples in telemetry's format; the
@@ -96,7 +111,7 @@ var allowed = map[string][]string{
 	"module/quality/store": {"domain", "module/quality", "storeerr"},
 	// the coding module runs git and works on files on the node's side
 	// through its own packages; its stores, its own package
-	"module/coding": {"domain", "module"},
+	"module/coding": {"domain", "module", "module/coding/control", "module/coding/provision", "module/coding/remote"},
 	// The workspace engine, its leaves, its error (fault) and its state are
 	// another module's (github.com/loaapp/workspace):
 	// TestTheWorkspaceModuleIsImportedWhereListed holds which package here
@@ -110,6 +125,15 @@ var allowed = map[string][]string{
 	// wire names the engine dropped, the shell's approval, the words of the
 	// next call): the engine's alone, nothing of Arbor's
 	"module/coding/host": {},
+	// the translation between the actor's operations and a workspace host's
+	// tools: the engine's reply types (the workspace module's, see
+	// workspaceImports) and domain's errors; the module will import it, so
+	// it never imports the module
+	"module/coding/remote": {"domain"},
+	// the stand-in Workspace daemon (a test helper): the control routes'
+	// stand-in beside it, so that two cannot disagree, and the tool decision
+	// of the tests; of the workspace module, workspaceImports says which
+	"module/coding/daemontest": {"module/coding/control/controltest", "tooltest"},
 	// the connections module runs the OAuth flow over the secret plane and
 	// the recipes the root hands it; its stores, its own package; its
 	// shipped recipes and its test provider see domain alone
@@ -156,8 +180,26 @@ var allowed = map[string][]string{
 	// the secret plane's stores and their suite: the plane's record, and
 	// domain
 	"secrets/store":     {"domain", "secrets", "storeerr"},
-	"secrets/storetest": {"domain", "secrets"},
+	"secrets/storetest": {"domain", "secrets", "content/cipher", "domain/ciphertest"},
+	// the content cipher (docs/2026-12-26-design-content-encryption.md §13): domain alone, over
+	// a domain.KeySource; its contract suite is domain/ciphertest. TestContentCryptoStaysApart
+	// holds the key derivation to domain
+	"content/cipher": {"domain"},
+	// the content codec over the kernel store: domain alone (the root wires it over a
+	// store; its tests may name the stores)
+	"content/kernel": {"domain"},
+	// the content codec over the blob store: domain alone (it takes the kernel's session
+	// reader as an interface; the root wires it, and its tests may name the stores)
+	"content/artifact": {"domain"},
+	// the content codec over the ephemeral store: domain alone (the root wires it over the
+	// store it opens; its tests may name the stores)
+	"content/ephemeral": {"domain"},
 	"model/exchange":    {"domain"},
+	// the provider registry fills a header from a credential source on the
+	// request (docs/2026-12-20-design-credential-sources.md): it holds the contract
+	// (domain.CredentialSource) and never the cache (credentials), the token
+	// source (tokens) or a process (os/exec); the root hands it the sources
+	"model/providers": {"domain", "model", "model/anthropic", "model/chat", "model/responses", "secrets"},
 	// the loop holds a tool's result to its output schema (jsonschema
 	// imports nothing of ours)
 	"loop":        {"domain", "model", "telemetry", "jsonschema"},
@@ -310,16 +352,17 @@ func TestLayering(t *testing.T) {
 			}
 		}
 	}
-	for _, must := range []string{".", "domain", "runtime", "store/memory", "store/postgres", "store/routed", "store/localfs", "store/redis", "httpapi", "script", "usecase", "telemetry", "telemetry/telemetrytest", "telemetry/fleet", "auth", "auth/authtest", "auth/oidc", "auth/oidc/fakeissuer", "tokens", "tokens/tokenstest", "model", "model/chat", "model/responses", "model/anthropic", "model/price", "model/breaker", "model/gateway", "model/providers", "model/exchange", "loop", "store/sqlite", "tools", "tools/mcp", "ui", "behavior/echo", "cli", "cli/soak", "arbortest", "apps",
+	for _, must := range []string{".", "domain", "runtime", "store/memory", "store/postgres", "store/routed", "store/localfs", "store/redis", "httpapi", "script", "usecase", "telemetry", "telemetry/telemetrytest", "telemetry/fleet", "auth", "auth/authtest", "auth/oidc", "auth/oidc/fakeissuer", "tokens", "tokens/tokenstest", "credentials", "credentials/credentialstest", "credentials/exec", "model", "model/chat", "model/responses", "model/anthropic", "model/price", "model/breaker", "model/gateway", "model/providers", "model/exchange", "loop", "store/sqlite", "tools", "tools/mcp", "ui", "behavior/echo", "cli", "cli/soak", "arbortest", "apps",
 		"module/memory", "module/memory/storetest", "module/memory/store/memory", "module/memory/store/sqlite", "module/memory/store/postgres",
 		"module/artifacts", "module/artifacts/storetest", "module/artifacts/store/memory", "module/artifacts/store/sqlite", "module/artifacts/store/postgres",
 		"module/outbound", "module/outbound/storetest", "module/outbound/store/memory", "module/outbound/store/sqlite", "module/outbound/store/postgres",
 		"module/schedules", "module/schedules/storetest", "module/schedules/store/memory", "module/schedules/store/sqlite", "module/schedules/store/postgres",
 		"module/quality", "module/quality/storetest", "module/quality/store/memory", "module/quality/store/sqlite", "module/quality/store/postgres",
 		"module/coding", "module/coding/storetest", "module/coding/store/memory", "module/coding/store/sqlite", "module/coding/store/postgres", "module/coding/host",
+		"module/coding/provision", "module/coding/provision/provisiontest", "module/coding/provision/docker", "module/coding/control", "module/coding/control/controltest", "module/coding/daemontest", "module/coding/remote",
 		"module/connections", "module/connections/recipes", "module/connections/storetest", "module/connections/store/memory", "module/connections/store/sqlite", "module/connections/store/postgres",
 		"module/console", "module/quality/check", "module/quality/match", "nodemod",
-		"jsonmerge", "jsonschema", "textindex", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
+		"jsonmerge", "jsonschema", "textindex", "content/cipher", "content/kernel", "content/artifact", "content/ephemeral", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
 		"storeerr", "storeerr/sqliteerr", "storeerr/pgerr", "storeerr/rediserr",
 		"uplink", "uplink/edge", "uplink/uplinktest",
 		"catalog", "catalog/catalogtest", "catalog/store/memory", "catalog/store/sqlite", "catalog/store/postgres",
@@ -367,11 +410,11 @@ func TestModulesStayApart(t *testing.T) {
 // (the root package), the stores' own packages, the contract suite's entry
 // point and the test harness. Everyone else declares the one or two of the
 // kernel's eight interfaces it uses (docs/2026-10-04-design-catalog.md §2).
-var coordinationStoreAllowed = []string{".", "store", "domain/coordtest", "arbortest"}
+var coordinationStoreAllowed = []string{".", "store", "domain/coordtest", "arbortest", "content/kernel"}
 
 // The kernel's store is eight interfaces, and a consumer takes the ones it
 // uses: no package but the root, the stores, the contract suite and
-// arbortest holds domain.CoordinationStore in a struct field or takes it as
+// arbortest and the content codec (content/kernel, a decorator over a store) hold domain.CoordinationStore in a struct field or takes it as
 // a parameter (tests may).
 func TestCoordinationStoreOnlyAtTheRoot(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -528,6 +571,197 @@ func TestJOSEStaysApart(t *testing.T) {
 	for dir := range joseImporters {
 		if !seen[dir] {
 			t.Errorf("joseImporters lists %s, which no longer imports %s: drop it from the list", dir, joseLibrary)
+		}
+	}
+}
+
+// contentKeyLibraries are the key-derivation libraries content encryption's
+// keys go through (docs/2026-12-26-design-content-encryption.md §11, §13): the
+// standard library's HKDF (Go 1.24, which is golang.org/x/crypto/hkdf moved
+// in) and x/crypto itself. No Tink, no AES-SIV (owner D2): the primitives are
+// AES-GCM and HMAC-SHA-256 of the standard library.
+var contentKeyLibraries = []string{"crypto/hkdf", "golang.org/x/crypto"}
+
+// contentKeyImporters are the packages that may import them, in code or in
+// tests: domain, whose DeriveKey is the one place a key is derived from a
+// key (subkeys of a purpose, the per-blob key of a stream); the content
+// cipher, the envelope cipher and the fakes call it.
+var contentKeyImporters = map[string]bool{"domain": true}
+
+// Only the listed packages import a key-derivation library, and nothing
+// imports Tink.
+func TestContentCryptoStaysApart(t *testing.T) {
+	fset, files := parseModule(t)
+	seen := map[string]bool{}
+	for _, gf := range files {
+		for _, imp := range gf.f.Imports {
+			p, _ := strconv.Unquote(imp.Path.Value)
+			if strings.HasPrefix(p, "github.com/google/tink") || strings.HasPrefix(p, "github.com/tink-crypto") {
+				t.Errorf("%s: imports %s: no Tink (content encryption's primitives are AES-GCM and HMAC-SHA-256)", fset.Position(imp.Pos()), p)
+			}
+			for _, lib := range contentKeyLibraries {
+				if p != lib && !strings.HasPrefix(p, lib+"/") {
+					continue
+				}
+				if contentKeyImporters[gf.dir] {
+					seen[gf.dir] = true
+					continue
+				}
+				t.Errorf("%s: imports %s: a key is derived from a key only in domain.DeriveKey (contentKeyImporters)", fset.Position(imp.Pos()), p)
+			}
+		}
+	}
+	for dir := range contentKeyImporters {
+		if !seen[dir] {
+			t.Errorf("contentKeyImporters lists %s, which no longer imports a key-derivation library: drop it from the list", dir)
+		}
+	}
+}
+
+// credentialExecImporters are the packages under credentials/ that may import
+// os/exec, in code or in tests: the exec kind, which runs a configured command
+// inside the directory the node allows (docs/2026-12-20-design-credential-sources.md).
+// The cache, its in-memory implementation and the contract suite start no process.
+var credentialExecImporters = map[string]bool{"credentials/exec": true}
+
+// Under credentials/, only credentials/exec imports os/exec.
+func TestCredentialsSpawnNoProcessOutsideExec(t *testing.T) {
+	fset, files := parseModule(t)
+	seen := map[string]bool{}
+	for _, gf := range files {
+		if gf.dir != "credentials" && !strings.HasPrefix(gf.dir, "credentials/") {
+			continue
+		}
+		for _, imp := range gf.f.Imports {
+			if p, _ := strconv.Unquote(imp.Path.Value); p != "os/exec" {
+				continue
+			}
+			if credentialExecImporters[gf.dir] {
+				seen[gf.dir] = true
+				continue
+			}
+			t.Errorf("%s: imports os/exec: only credentials/exec may start a process (credentialExecImporters)", fset.Position(imp.Pos()))
+		}
+	}
+	for dir := range credentialExecImporters {
+		if !seen[dir] {
+			t.Errorf("credentialExecImporters lists %s, which no longer imports os/exec: drop it from the list", dir)
+		}
+	}
+}
+
+// dockerLibraries are the engine's own Go packages, the Docker API client
+// and what it is made of (docs/2026-12-15-design-remote-workspaces.md §4): the
+// client is Docker's, never a hand-written one for the engine's API, and
+// never the docker executable.
+var dockerLibraries = []string{"github.com/moby/moby/", "github.com/docker/docker/", "github.com/containerd/errdefs"}
+
+// dockerImporters are the packages that may import dockerLibraries, in code
+// or in tests: the Docker backend of the coding module's provisioner. Every
+// one listed imports one.
+var dockerImporters = map[string]bool{"module/coding/provision/docker": true}
+
+// Only the Docker backend imports the Docker client: the coding module, the
+// provisioner's interface, its in-memory implementation and the control
+// client are reached by a node that has no Docker.
+func TestDockerClientStaysApart(t *testing.T) {
+	fset, files := parseModule(t)
+	seen := map[string]bool{}
+	for _, gf := range files {
+		for _, imp := range gf.f.Imports {
+			p, _ := strconv.Unquote(imp.Path.Value)
+			lib := false
+			for _, l := range dockerLibraries {
+				lib = lib || strings.HasPrefix(p, l)
+			}
+			if !lib {
+				continue
+			}
+			if dockerImporters[gf.dir] {
+				seen[gf.dir] = true
+				continue
+			}
+			t.Errorf("%s: imports %s: the Docker client is the Docker backend's alone (dockerImporters)", fset.Position(imp.Pos()), p)
+		}
+	}
+	for dir := range dockerImporters {
+		if !seen[dir] {
+			t.Errorf("dockerImporters lists %s, which no longer imports the Docker client: drop it from the list", dir)
+		}
+	}
+}
+
+// awsAgentCoreLibraries are the AWS SDK's packages of Amazon Bedrock AgentCore
+// Runtime: its service client, its control-plane client (the operator's `arbor admin runtime`), and the SigV4 signer that signs the requests to a
+// session. The SDK's other packages the node links for
+// its own reasons (the S3 artifact store, the credential chain) are not listed.
+var awsAgentCoreLibraries = []string{"github.com/aws/aws-sdk-go-v2/service/bedrockagentcore", "github.com/aws/aws-sdk-go-v2/service/bedrockagentcorecontrol", "github.com/aws/aws-sdk-go-v2/aws/signer/v4"}
+
+// awsAgentCoreImporters are the packages that may import awsAgentCoreLibraries,
+// in code or in tests: the AgentCore backend of the coding module's provisioner and
+// its test double of the front door that checks a signature, and the operator's runtime
+// package (agentcoreruntime, with its test double of the control plane). Every one listed imports one.
+var awsAgentCoreImporters = map[string]bool{"module/coding/provision/agentcore": true, "module/coding/provision/agentcore/agentcoretest": true, "agentcoreruntime": true, "agentcoreruntime/runtimetest": true}
+
+// Only the AgentCore backend imports the AgentCore client and signer: the coding
+// module, the provisioner's interface, its in-memory implementation, the control
+// client and the root are reached by a node with no AWS account.
+func TestAWSClientStaysApart(t *testing.T) {
+	fset, files := parseModule(t)
+	seen := map[string]bool{}
+	for _, gf := range files {
+		for _, imp := range gf.f.Imports {
+			p, _ := strconv.Unquote(imp.Path.Value)
+			lib := false
+			for _, l := range awsAgentCoreLibraries {
+				lib = lib || p == l || strings.HasPrefix(p, l+"/")
+			}
+			if !lib {
+				continue
+			}
+			if awsAgentCoreImporters[gf.dir] {
+				seen[gf.dir] = true
+				continue
+			}
+			t.Errorf("%s: imports %s: the AgentCore client and signer are the AgentCore backend's alone (awsAgentCoreImporters)", fset.Position(imp.Pos()), p)
+		}
+	}
+	for dir := range awsAgentCoreImporters {
+		if !seen[dir] {
+			t.Errorf("awsAgentCoreImporters lists %s, which no longer imports the AgentCore client: drop it from the list", dir)
+		}
+	}
+}
+
+// awsSTSLibrary is the AWS SDK's STS service client, whose GetWebIdentityToken
+// the aws_web_identity credential kind calls, and awsSTSImporters the packages
+// that may import it, in code or in tests: the kind alone. The node's other
+// reasons for the SDK (the credential chain, S3, AgentCore) do not need it.
+const awsSTSLibrary = "github.com/aws/aws-sdk-go-v2/service/sts"
+
+var awsSTSImporters = map[string]bool{"credentials/awsfed": true}
+
+// Only credentials/awsfed imports the STS client: the node's other credential
+// sources, the model registry and the root are reached by a node with no AWS account.
+func TestSTSClientStaysApart(t *testing.T) {
+	fset, files := parseModule(t)
+	seen := map[string]bool{}
+	for _, gf := range files {
+		for _, imp := range gf.f.Imports {
+			p, _ := strconv.Unquote(imp.Path.Value)
+			if p != awsSTSLibrary && !strings.HasPrefix(p, awsSTSLibrary+"/") {
+				continue
+			}
+			if awsSTSImporters[gf.dir] {
+				seen[gf.dir] = true
+				continue
+			}
+			t.Errorf("%s: imports %s: the STS client is the aws_web_identity credential kind's alone (awsSTSImporters)", fset.Position(imp.Pos()), p)
+		}
+	}
+	for dir := range awsSTSImporters {
+		if !seen[dir] {
+			t.Errorf("awsSTSImporters lists %s, which no longer imports the STS client: drop it from the list", dir)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 )
 
 // What a step commits, in the words of its helpers
@@ -18,20 +19,20 @@ import (
 // a withdrawal, and the shapes of a commit no store may apply.
 
 func TestAStatesNoteIsReadOnlyFromANoteOfItsType(t *testing.T) {
-	state := domain.StateNoteAfter(json.RawMessage(`{"a":1}`), "")
+	state := statetest.Note(json.RawMessage(`{"a":1}`), "")
 	// a note of another type that happens to name a hash is not the state's
-	other := domain.Note{Type: "loop.x", Body: json.RawMessage(`{"sha256":"decoy","before":"decoy0"}`)}
+	other := domain.Note{Type: "loop.x", Body: json.RawMessage(`{"digest":"decoy","before":"decoy0"}`)}
 	got, ok := domain.StateChangeOf([]domain.Note{other, state})
 	require.True(t, ok)
-	assert.Equal(t, domain.StateHash(json.RawMessage(`{"a":1}`)), got.SHA256)
+	assert.Equal(t, statetest.Hash(json.RawMessage(`{"a":1}`)), got.Digest)
 	assert.Equal(t, "", got.Before)
 	assert.True(t, got.Changed)
-	assert.Equal(t, domain.StateHash(json.RawMessage(`{"a":1}`)), domain.StateHashOf([]domain.Note{other, state}))
+	assert.Equal(t, statetest.Hash(json.RawMessage(`{"a":1}`)), domain.StateHashOf([]domain.Note{other, state}))
 
 	// a state note that names no hash says nothing; one before and after the same is no change
 	_, ok = domain.StateChangeOf([]domain.Note{{Type: domain.NoteState, Body: json.RawMessage(`{}`)}})
 	assert.False(t, ok)
-	same := domain.StateNoteAfter(json.RawMessage(`{"a":1}`), domain.StateHash(json.RawMessage(`{"a":1}`)))
+	same := statetest.Note(json.RawMessage(`{"a":1}`), statetest.Hash(json.RawMessage(`{"a":1}`)))
 	got, ok = domain.StateChangeOf([]domain.Note{same})
 	require.True(t, ok)
 	assert.False(t, got.Changed)

@@ -31,7 +31,7 @@ func (s *ArtifactStore) Unavailable(down bool) {
 	s.down = down
 }
 
-// FailNext makes the next call of the named method ("Put", "Get", "Stat", "Copy",
+// FailNext makes the next call of the named method ("Put", "PutNamed", "Get", "GetRange", "Stat", "Copy",
 // "SetDescription", "List", "Delete", "DeleteSession") fail with err (nil: the
 // store's unavailable error), changing nothing. One shot; several may be
 // armed per method and are spent in order.
@@ -75,16 +75,31 @@ func NewArtifactStore() *ArtifactStore {
 
 var _ domain.ArtifactStore = (*ArtifactStore)(nil)
 
-func (s *ArtifactStore) Put(_ context.Context, sessionID, mime string, data []byte, createdBy string, now time.Time) (domain.Artifact, error) {
+func (s *ArtifactStore) Put(ctx context.Context, sessionID, mime string, data []byte, createdBy string, now time.Time) (domain.Artifact, error) {
 	if err := domain.ValidateArtifactPut(sessionID, mime, data); err != nil {
 		return domain.Artifact{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.fault("Put"); err != nil {
+	return s.put(ctx, "Put", domain.Artifact{Ref: domain.ArtifactRef(data), SessionID: sessionID, Mime: mime, Bytes: int64(len(data)), CreatedBy: createdBy, CreatedAt: now}, data)
+}
+
+// PutNamed is domain.ArtifactStore.PutNamed.
+func (s *ArtifactStore) PutNamed(ctx context.Context, a domain.Artifact, data []byte) (domain.Artifact, error) {
+	if err := domain.ValidateArtifactNamed(a, data); err != nil {
 		return domain.Artifact{}, err
 	}
-	ref := domain.ArtifactRef(data)
+	if a.Bytes == 0 {
+		a.Bytes = int64(len(data))
+	}
+	return s.put(ctx, "PutNamed", a, data)
+}
+
+func (s *ArtifactStore) put(_ context.Context, op string, meta domain.Artifact, data []byte) (domain.Artifact, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fault(op); err != nil {
+		return domain.Artifact{}, err
+	}
+	sessionID, ref := meta.SessionID, meta.Ref
 	sess := s.items[sessionID]
 	if sess == nil {
 		sess = map[string]*artifact{}
@@ -93,12 +108,26 @@ func (s *ArtifactStore) Put(_ context.Context, sessionID, mime string, data []by
 	if existing, ok := sess[ref]; ok {
 		return existing.meta, nil
 	}
-	a := &artifact{
-		meta: domain.Artifact{Ref: ref, SessionID: sessionID, Mime: mime, Bytes: int64(len(data)), CreatedBy: createdBy, CreatedAt: now},
-		data: append([]byte(nil), data...),
-	}
+	a := &artifact{meta: meta, data: append([]byte(nil), data...)}
 	sess[ref] = a
 	return a.meta, nil
+}
+
+// GetRange is domain.ArtifactStore.GetRange.
+func (s *ArtifactStore) GetRange(_ context.Context, sessionID, ref string, off, n int64) (domain.ArtifactRange, error) {
+	if err := domain.ValidateArtifactRange(off, n); err != nil {
+		return domain.ArtifactRange{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fault("GetRange"); err != nil {
+		return domain.ArtifactRange{}, err
+	}
+	a, err := s.find(sessionID, ref)
+	if err != nil {
+		return domain.ArtifactRange{}, err
+	}
+	return domain.ArtifactRange{Artifact: a.meta, Data: domain.SliceRange(a.data, off, n), Total: int64(len(a.data))}, nil
 }
 
 func (s *ArtifactStore) find(sessionID, ref string) (*artifact, error) {

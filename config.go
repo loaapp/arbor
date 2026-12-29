@@ -101,6 +101,26 @@ type Config struct {
 	// boot). Its tokens make participants. One issuer per node; "" none,
 	// and nothing about the node changes.
 	IdentityIssuer string
+	// SignInURL is the page a person signs in at (--sign-in-url), for a
+	// deployment whose sign-in is an authenticator of its own
+	// (arbor.WithAuthenticator) and has no OIDC issuer: published as
+	// auth.sign_in.url, never followed by the node, checked as the issuer
+	// file's sign_in is (oidc.CheckSignIn). It and arbor.WithSignInURL name
+	// the same page (two different ones are refused), and it is refused
+	// beside an issuer file that names a sign_in. "" none.
+	SignInURL string
+	// AuthCookies are "<name>=<scheme>" (--auth-cookie, repeatable), for a
+	// deployment whose sign-in leaves the caller's token in a cookie: the
+	// value of each declared cookie is a candidate credential beside the
+	// Authorization header's, in the order declared, and the authenticator
+	// chooses (the node's own: the header first, then the cookies in order).
+	// A candidate chosen from a cookie counts on a request from the node's
+	// own origin only (never cross-origin, listed CORS origins included).
+	// Checked at boot (httpapi.ParseAuthCookies: a name RFC 6265 allows, a
+	// lower-case token scheme, no name twice under two schemes; req.invalid,
+	// field auth_cookie). Joined with arbor.WithAuthCookie's, the same
+	// declaration twice being one. Nil: the Authorization header alone.
+	AuthCookies []string
 	// IdentityClient is the principal the fleet signs as at the outside
 	// issuer (service:<uuid>, docs/2026-11-11-design-identity.md §9.3): with
 	// IdentityIssuer set, the node builds its token source (App.TokenSource)
@@ -188,6 +208,22 @@ type Config struct {
 	// the cloud credentials') are never readable, and a list that names or
 	// covers one is refused at boot.
 	EnvRefs string
+	// CredentialSources is the operator's file of credential sources
+	// (--credential-sources, env ARBOR_CREDENTIAL_SOURCES;
+	// docs/2026-12-20-design-credential-sources.md): YAML or JSON,
+	// {sources: {<name>: {kind, hosts, apps, ...}}}, read and checked at boot
+	// (a bad file refuses the boot) and again on SIGHUP (a bad file keeps the
+	// sources there). A model header in an app's settings names a source
+	// here as ${credential:<name>}; the sources are never a setting. The file
+	// is configuration, not a secret store: no token or password belongs in it.
+	CredentialSources string
+	// CredentialExecDir is the one directory the node's exec credential
+	// sources may run a command from (--credential-exec-dir, env
+	// ARBOR_CREDENTIAL_EXEC_DIR; docs/2026-12-20-design-credential-sources.md): a
+	// source of kind exec names an absolute command whose path, symlinks
+	// resolved, is inside it. Empty: the kind is refused where it is written
+	// and where it is used, since a setting alone never runs a program.
+	CredentialExecDir string
 	// HTTPMaxTimeout bounds one outbound call (0 = 60s);
 	// HTTPMaxResponseBytes and HTTPMaxRequestBytes its bodies (0 = 5 MiB
 	// and 1 MiB).
@@ -217,6 +253,59 @@ type Config struct {
 	// coding.shell.output_chars as the environment sets it).
 	CodingMaxTimeout time.Duration
 	CodingMaxOutput  int
+	// The Docker backend of workspaces on a host (docs/2026-12-15-design-remote-workspaces.md
+	// §4; the environment's setting coding.workspace.provisioner: docker chooses it, a
+	// node that was given none refuses). CodingDockerImage is the Workspace image the
+	// hosts run (--coding-docker-image; empty: the node has no Docker backend, and
+	// nothing of the remote path runs), CodingDockerSeccomp the path of that
+	// deployment's bwrap-seccomp.json (--coding-docker-seccomp), CodingDockerScope
+	// what the node labels its hosts with so nodes that share a Docker daemon never
+	// touch each other's (--coding-docker-scope; "": arbor). Docker is reached
+	// through the environment the node runs in (DOCKER_HOST), on the node's own
+	// machine, and the image is never pulled.
+	CodingDockerImage   string
+	CodingDockerSeccomp string
+	CodingDockerScope   string
+	// The AgentCore backend of workspaces on a host (docs/agentcore-workspaces.md; the
+	// environment's setting coding.workspace.provisioner: agentcore chooses it). A host is a
+	// session of a runtime the operator made in their AWS account, reached over SigV4 with the
+	// node's own credentials (the AWS SDK's default chain: never a setting, never stored).
+	// CodingAgentCoreRegion is the region of the runtimes (--coding-agentcore-region);
+	// CodingAgentCoreRuntimes name a runtime per size, each "name=<short name>,arn=<runtime ARN>,cpus=N,memory_mib=N"
+	// (--coding-agentcore-runtime, repeatable), a host being made in the smallest that fits;
+	// CodingAgentCoreScope labels this node's hosts (--coding-agentcore-scope; "": arbor); the
+	// last two say the runtimes' own maximum lifetime and idle timeout, which the node's idle stop
+	// and recycle are arithmetic over (--coding-agentcore-max-lifetime, --coding-agentcore-idle-timeout;
+	// 0: AgentCore's documented defaults, 8h and 15m). With none of these set the node has no
+	// AgentCore backend.
+	CodingAgentCoreRegion      string
+	CodingAgentCoreRuntimes    []string
+	CodingAgentCoreScope       string
+	CodingAgentCoreMaxLifetime time.Duration
+	CodingAgentCoreIdleTimeout time.Duration
+	// CodingHost* are what a workspace on a host is bounded and timed by, the
+	// operator's about the machine and never an environment's setting
+	// (--coding-host-*; 0: the module's default, which is also each flag's default
+	// value): the ceilings over coding.workspace.host (cores, MiB, processes),
+	// how long a host may take to be ready, how often the node looks at hosts that
+	// need a move, how often it reads the processes of a workspace that holds a wait
+	// or a running process, how long a host idles before it is saved and stopped
+	// (negative: never), how often it looks for hosts no workspace claims and how
+	// long a host must have been there to be destroyed as one.
+	CodingHostMaxCPUs      float64
+	CodingHostMaxMemoryMiB int64
+	CodingHostMaxPIDs      int64
+	CodingHostDeadline     time.Duration
+	CodingHostReconcile    time.Duration
+	CodingHostPoll         time.Duration
+	CodingHostIdleStop     time.Duration
+	CodingHostOrphanEvery  time.Duration
+	CodingHostOrphanGrace  time.Duration
+	// CodingHostAllowDevBuild lets a host whose daemon is a build with no release
+	// version (dev, dryrun-<commit>) open (--coding-host-allow-dev-build): for a
+	// development node. By default a host whose daemon is not the Workspace version
+	// this node links is refused and lost.
+	CodingHostAllowDevBuild bool
 	// CodingBrowser is the workspaces' browser runtime (--coding-browser):
 	// the command that runs playwright-mcp, the Node.js runtime and its
 	// cli.js ("node /opt/pw/node_modules/@playwright/mcp/cli.js"); empty:

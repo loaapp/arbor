@@ -58,15 +58,31 @@ type EnvelopeCipher struct {
 	// TTL is how long an unwrapped key is kept (DefaultKeyTTL when 0).
 	TTL time.Duration
 
-	mu      sync.Mutex
-	keys    map[string]heldKey          // by key id
-	current map[domain.ScopeKey]heldKey // the scope's newest key
+	rootHeld heldKey
+	mu       sync.Mutex
+	keys     map[string]heldKey           // by key id
+	current  map[domain.ScopeKey]heldKey  // the scope's newest key
+	dkeys    map[heldDigestKey]heldDigest // the digest keys (keysource.go)
 }
 
 type heldKey struct {
-	id  string
-	key []byte
-	at  time.Time
+	id   string
+	key  []byte
+	aead cipher.AEAD // ready: a value's seal and open build no block and no GCM
+	at   time.Time
+}
+
+// newHeld is a key ready to seal with.
+func newHeld(id string, key []byte, at time.Time) (heldKey, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return heldKey{}, domain.Internal("the envelope cipher: a key of the wrong size", err)
+	}
+	g, err := cipher.NewGCM(block)
+	if err != nil {
+		return heldKey{}, domain.Internal("the envelope cipher: GCM", err)
+	}
+	return heldKey{id: id, key: key, aead: g, at: at}, nil
 }
 
 var (
@@ -79,8 +95,14 @@ func NewEnvelopeCipher(store Store, root []byte, clock domain.Clock) (*EnvelopeC
 	if len(root) != RootKeyBytes {
 		return nil, domain.Invalid("the root key is 32 bytes", domain.FieldDetail("master_key", "size", "an AES-256 key: 32 bytes, base64"))
 	}
-	return &EnvelopeCipher{store: store, root: append([]byte(nil), root...), clock: clock,
-		keys: map[string]heldKey{}, current: map[domain.ScopeKey]heldKey{}}, nil
+	c := &EnvelopeCipher{store: store, root: append([]byte(nil), root...), clock: clock,
+		keys: map[string]heldKey{}, current: map[domain.ScopeKey]heldKey{}, dkeys: map[heldDigestKey]heldDigest{}}
+	r, err := newHeld(rootKeyID, c.root, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	c.rootHeld = r
+	return c, nil
 }
 
 // ParseRootKey reads a root key as the resolver gives it: 32 bytes,
@@ -195,10 +217,7 @@ func (c *EnvelopeCipher) Encrypt(ctx context.Context, scope domain.ScopeKey, id 
 	if err != nil {
 		return domain.Envelope{}, err
 	}
-	data, err := seal(k.key, nonce, plaintext, dataAAD(scope, id, k.id))
-	if err != nil {
-		return domain.Envelope{}, err
-	}
+	data := k.aead.Seal(nonce, nonce, plaintext, dataAAD(scope, id, k.id))
 	_, version, _ := parseKeyID(k.id)
 	return domain.Envelope{KeyID: k.id, Version: version, Data: data}, nil
 }
@@ -212,45 +231,64 @@ func (c *EnvelopeCipher) Decrypt(ctx context.Context, scope domain.ScopeKey, id 
 	if !ok || ks != scope {
 		return nil, gone("a value sealed under key " + e.KeyID + " is not this scope's (" + string(scope) + ")")
 	}
-	k, err := c.unwrap(ctx, e.KeyID)
+	k, err := c.heldKey(ctx, e.KeyID)
 	if err != nil {
 		return nil, err
 	}
-	return open(k, e.Data, dataAAD(scope, id, e.KeyID))
+	n := k.aead.NonceSize()
+	if len(e.Data) < n {
+		return nil, gone("a sealed value too short to open")
+	}
+	out, err := k.aead.Open(nil, e.Data[:n], e.Data[n:], dataAAD(scope, id, e.KeyID))
+	if err != nil {
+		return nil, gone("the value does not open under its key (destroyed and made again, another root, or not this record's)")
+	}
+	return out, nil
 }
 
 // unwrap is the key a key id names, unwrapped down the chain (and kept).
 func (c *EnvelopeCipher) unwrap(ctx context.Context, id string) ([]byte, error) {
+	h, err := c.heldKey(ctx, id)
+	return h.key, err
+}
+
+// heldKey is the key a key id names, ready to seal with, unwrapped down
+// the chain (and kept until its TTL).
+func (c *EnvelopeCipher) heldKey(ctx context.Context, id string) (heldKey, error) {
 	if id == rootKeyID {
-		return c.root, nil
+		return c.rootHeld, nil
 	}
 	now := c.clock.Now()
 	c.mu.Lock()
 	h, ok := c.keys[id]
 	c.mu.Unlock()
 	if ok && now.Sub(h.at) < c.ttl() {
-		return h.key, nil
+		return h, nil
 	}
 	scope, version, ok := parseKeyID(id)
 	if !ok {
-		return nil, gone("not a key id: " + id)
+		return heldKey{}, gone("not a key id: " + id)
 	}
 	rec, err := c.store.Get(ctx, scope, KindKey, keyName(version))
 	if domain.HasCode(err, domain.CodeSecretNotFound) {
 		c.forget(func(h heldKey) bool { return h.id == id })
-		return nil, gone("key " + id + " is destroyed, or was never made")
+		return heldKey{}, gone("key " + id + " is destroyed, or was never made")
 	}
 	if err != nil {
-		return nil, err
+		return heldKey{}, err
 	}
 	key, err := c.openKey(ctx, rec)
 	if err != nil {
-		return nil, err
+		return heldKey{}, err
+	}
+	h, err = newHeld(id, key, now)
+	if err != nil {
+		return heldKey{}, err
 	}
 	c.mu.Lock()
-	c.keys[id] = heldKey{id: id, key: key, at: now}
+	c.keys[id] = h
 	c.mu.Unlock()
-	return key, nil
+	return h, nil
 }
 
 // openKey unwraps a key record with its parent's key.
@@ -320,7 +358,7 @@ func (c *EnvelopeCipher) currentKey(ctx context.Context, scope domain.ScopeKey) 
 			if err != nil {
 				return heldKey{}, err
 			}
-			return c.hold(scope, keyID(scope, v), key, now), nil
+			return c.hold(scope, keyID(scope, v), key, now)
 		}
 		key, err := c.makeKey(ctx, scope, 1)
 		if domain.HasCode(err, CodeVersion) {
@@ -329,18 +367,21 @@ func (c *EnvelopeCipher) currentKey(ctx context.Context, scope domain.ScopeKey) 
 		if err != nil {
 			return heldKey{}, err
 		}
-		return c.hold(scope, keyID(scope, 1), key, now), nil
+		return c.hold(scope, keyID(scope, 1), key, now)
 	}
 	return heldKey{}, domain.Conflict(CodeVersion, "the key of "+string(scope)+" is being made elsewhere; try again")
 }
 
-func (c *EnvelopeCipher) hold(scope domain.ScopeKey, id string, key []byte, now time.Time) heldKey {
-	h := heldKey{id: id, key: key, at: now}
+func (c *EnvelopeCipher) hold(scope domain.ScopeKey, id string, key []byte, now time.Time) (heldKey, error) {
+	h, err := newHeld(id, key, now)
+	if err != nil {
+		return heldKey{}, err
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.current[scope] = h
 	c.keys[id] = h
-	return h
+	return h, nil
 }
 
 // makeKey writes scope's version v, a new random key wrapped by the
@@ -392,7 +433,10 @@ func (c *EnvelopeCipher) Rotate(ctx context.Context, scope domain.ScopeKey) (Rot
 		return out, err
 	}
 	now := c.clock.Now()
-	h := c.hold(scope, keyID(scope, v+1), key, now)
+	h, err := c.hold(scope, keyID(scope, v+1), key, now)
+	if err != nil {
+		return out, err
+	}
 	out.KeyID = h.id
 
 	// the children's keys, rewrapped
@@ -498,6 +542,7 @@ func (c *EnvelopeCipher) Drop(ch Change) {
 		s, _, ok := parseKeyID(h.id)
 		return ok && ch.Scope.Covers(s)
 	})
+	c.forgetDigests(ch.Scope)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for s := range c.current {

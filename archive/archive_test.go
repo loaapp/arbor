@@ -18,6 +18,7 @@ import (
 
 	"github.com/loaapp/arbor/archive"
 	"github.com/loaapp/arbor/domain"
+	"github.com/loaapp/arbor/domain/statetest"
 )
 
 var t0 = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
@@ -96,7 +97,7 @@ func gen(r *rand.Rand) domain.Archive {
 	a.Index = append(a.Index, domain.ActorIndexRow{AgentID: "r1", Index: int64(len(a.Index)) + 1, Pos: last + 1, Entry: domain.EntryWithdrawn, Epoch: 1, Step: 1})
 	for i := 1 + r.Intn(2); i > 0; i-- {
 		doc := domain.StateDocument(js()) // the documents the steps name (version 17)
-		a.States = append(a.States, domain.StateDoc{SHA256: domain.StateHash(doc), Document: doc})
+		a.States = append(a.States, domain.StateDoc{Digest: statetest.Hash(doc), Document: doc})
 	}
 	return a
 }

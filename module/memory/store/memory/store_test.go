@@ -7,14 +7,22 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/loaapp/arbor/content/sealtest"
 	"github.com/loaapp/arbor/domain"
 	mem "github.com/loaapp/arbor/module/memory"
+	"github.com/loaapp/arbor/module/memory/sealed"
 	"github.com/loaapp/arbor/module/memory/store/memory"
 	"github.com/loaapp/arbor/module/memory/storetest"
 )
 
 func TestContract(t *testing.T) {
 	storetest.Run(t, func(*testing.T) mem.Store { return memory.New() })
+}
+
+// the same contract, through the content codec: a note's text is sealed
+// under its scope and every behaviour the contract names is unchanged
+func TestContractSealed(t *testing.T) {
+	storetest.Run(t, func(*testing.T) mem.Store { return sealed.Wrap(memory.New(), sealtest.New().Sealer) })
 }
 
 func TestDown(t *testing.T) {

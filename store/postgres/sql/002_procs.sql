@@ -317,18 +317,18 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
 $$;
 
 -- _fork_rekey_state_note is a step's note with, for an arbor.state note, the
--- hashes it names (sha256, and before when it has one) renamed by p_hashes
+-- hashes it names (digest, and before when it has one) renamed by p_hashes
 -- (old hash to the hash of the document re-keyed to the fork's ids,
 -- domain.RekeyStateNote); a hash absent from it, a NULL or an empty p_hashes,
--- a note with no sha256 (missing or empty: no state change), and any other
+-- a note with no digest (missing or empty: no state change), and any other
 -- note, are as they were.
 CREATE OR REPLACE FUNCTION _fork_rekey_state_note(p_note jsonb, p_hashes jsonb)
 RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
     SELECT CASE WHEN p_hashes IS NOT NULL AND p_note ->> 'type' = 'arbor.state' AND jsonb_typeof(p_note -> 'body') = 'object'
-                     AND coalesce(p_note #>> ARRAY['body', 'sha256'], '') <> ''
+                     AND coalesce(p_note #>> ARRAY['body', 'digest'], '') <> ''
                 THEN jsonb_set(p_note, '{body}', (p_note -> 'body') ||
                          coalesce((SELECT jsonb_object_agg(k, to_jsonb(coalesce(p_hashes ->> (p_note #>> ARRAY['body', k]), p_note #>> ARRAY['body', k])))
-                                     FROM unnest(ARRAY['sha256', 'before']) k
+                                     FROM unnest(ARRAY['digest', 'before']) k
                                     WHERE jsonb_typeof(p_note #> ARRAY['body', k]) = 'string'), '{}'::jsonb))
                 ELSE p_note END;
 $$;
@@ -354,6 +354,35 @@ BEGIN
         RETURN NULL;
     END IF;
     v_sha := encode(sha256(convert_to(p, 'UTF8')), 'hex');
+    LOOP
+        INSERT INTO ledger_blob (sha, body) VALUES (v_sha, p) ON CONFLICT (sha) DO NOTHING;
+        IF FOUND THEN
+            RETURN v_sha;
+        END IF;
+        PERFORM 1 FROM ledger_blob b WHERE b.sha = v_sha FOR KEY SHARE;
+        IF FOUND THEN
+            RETURN v_sha;
+        END IF;
+    END LOOP;
+END;
+$$;
+
+-- _blob_put(p_sha, p) stores p under the name p_sha, which the caller computed: a
+-- sealing node names a blob by the keyed digest of its plaintext (D2,
+-- docs/2026-12-26-design-content-encryption.md), never by the bytes it stores, which
+-- are a fresh ciphertext each time. Two rows of one plaintext in one scope name one blob
+-- and so share one stored copy (the first's bytes; each opens to the same
+-- plaintext). A NULL or empty p_sha is the SHA-256 of p, as _blob_put(text).
+CREATE OR REPLACE FUNCTION _blob_put(p_sha text, p text)
+RETURNS text LANGUAGE plpgsql
+SET enable_seqscan = off
+AS $$
+DECLARE
+    v_sha text := coalesce(nullif(p_sha, ''), _blob_sha(p));
+BEGIN
+    IF p IS NULL THEN
+        RETURN NULL;
+    END IF;
     LOOP
         INSERT INTO ledger_blob (sha, body) VALUES (v_sha, p) ON CONFLICT (sha) DO NOTHING;
         IF FOUND THEN
@@ -395,7 +424,8 @@ $$;
 CREATE OR REPLACE VIEW turn_step_read AS
     SELECT t.agent_id, t.epoch, t.step,
            CASE WHEN t.pos <= s.fork_end THEN (CASE WHEN s.fork_rekey_one_pass THEN _fork_rekey(b.body, s.fork_ids) ELSE _fork_rekey_seq(b.body, s.fork_ids) END) ELSE b.body END AS entries,
-           t.processed, t.final, t.committed_at, t.pos, t.meter, t.notes, t.session_step, t.projection
+           t.processed, t.final, t.committed_at, t.pos, t.meter, t.notes, t.session_step, t.projection,
+           t.session_id, t.content_scope
       FROM turn_step t
       LEFT JOIN LATERAL (SELECT lb.body FROM ledger_blob lb WHERE lb.sha = t.entries_ref LIMIT 1) b ON true
       -- the row's own session (docs/bugs.md K-83), not its agent's row to find it
@@ -404,7 +434,7 @@ CREATE OR REPLACE VIEW turn_step_read AS
 CREATE OR REPLACE VIEW outbox_read AS
     SELECT o.pos, o.agent_id, o.epoch, o.idx, o.kind,
            (CASE WHEN o.pos <= s.fork_end THEN (CASE WHEN s.fork_rekey_one_pass THEN _fork_rekey(b.body, s.fork_ids) ELSE _fork_rekey_seq(b.body, s.fork_ids) END) ELSE b.body END)::jsonb AS payload,
-           o.trace_context, o.created_at, o.pumped_at, o.for_whom, o.speaker, o.uncarried, o.session_id
+           o.trace_context, o.created_at, o.pumped_at, o.for_whom, o.speaker, o.uncarried, o.session_id, o.content_scope
       FROM outbox_event o
       LEFT JOIN LATERAL (SELECT lb.body FROM ledger_blob lb WHERE lb.sha = o.payload_ref LIMIT 1) b ON true
       -- the row's own session (docs/bugs.md K-83), not its agent's row to find it
@@ -613,6 +643,66 @@ RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
       FROM unnest(string_to_array(trim(leading '/' from p_path), '/')) WITH ORDINALITY u(seg, ord)
      WHERE ord < cardinality(string_to_array(trim(leading '/' from p_path), '/')) AND seg <> '';
 $$;
+
+-- _content_scope is domain.ContentScope's key of a session row: an import's
+-- origin when it has one, else the session's partition, else its app.
+CREATE OR REPLACE FUNCTION _content_scope(p_s session)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE
+        WHEN coalesce(p_s.origin_app, '') <> '' THEN
+            CASE WHEN coalesce(p_s.origin_partition, '') <> ''
+                 THEN 'app/' || p_s.origin_app || '/partition/' || p_s.origin_partition
+                 ELSE 'app/' || p_s.origin_app END
+        WHEN coalesce(p_s.partition, '') <> '' THEN 'app/' || p_s.app || '/partition/' || p_s.partition
+        ELSE 'app/' || p_s.app END
+$$;
+
+-- _check_content_scope is domain.CheckContentScope (D4, docs/2026-12-26-design-
+-- content-encryption.md §3.3): a write that states its session or its content
+-- scope states the session row's, else conflict.content_scope; a write that
+-- states neither ('' or NULL) is not compared. Called under the row it
+-- compares with, before anything is written.
+CREATE OR REPLACE FUNCTION _check_content_scope(p_s session, p_session text, p_scope text)
+RETURNS void LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    IF coalesce(p_session, '') <> '' AND p_session <> p_s.id THEN
+        RAISE EXCEPTION 'conflict.content_scope: the write names session %, not the session % it lands in', p_session, p_s.id;
+    END IF;
+    IF coalesce(p_scope, '') <> '' AND p_scope <> _content_scope(p_s) THEN
+        RAISE EXCEPTION 'conflict.content_scope: the write names scope %, not session %''s content scope %', p_scope, p_s.id, _content_scope(p_s);
+    END IF;
+END;
+$$;
+
+-- _stamp_content_scope is the content_scope of every row that carries content
+-- (agent, turn_step, ledger_event, outbox_event, lifecycle_call: not message, which keeps none, its read states its session's): the
+-- session row's scope (_content_scope), written by the store as the row is
+-- written and never taken from the caller, whose stated scope
+-- _check_content_scope only compares. A row of a session that has no row
+-- (none is written so) keeps ''. One trigger, so the forty statements that
+-- write these rows, and any later one, cannot forget it.
+CREATE OR REPLACE FUNCTION _stamp_content_scope()
+RETURNS trigger LANGUAGE plpgsql
+SET enable_seqscan = off
+AS $$
+BEGIN
+    IF NEW.content_scope = '' THEN
+        NEW.content_scope := coalesce((SELECT _content_scope(s) FROM session s WHERE s.id = NEW.session_id), '');
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER agent_content_scope BEFORE INSERT ON agent
+    FOR EACH ROW EXECUTE FUNCTION _stamp_content_scope();
+CREATE OR REPLACE TRIGGER turn_step_content_scope BEFORE INSERT ON turn_step
+    FOR EACH ROW EXECUTE FUNCTION _stamp_content_scope();
+CREATE OR REPLACE TRIGGER ledger_event_content_scope BEFORE INSERT ON ledger_event
+    FOR EACH ROW EXECUTE FUNCTION _stamp_content_scope();
+CREATE OR REPLACE TRIGGER outbox_event_content_scope BEFORE INSERT ON outbox_event
+    FOR EACH ROW EXECUTE FUNCTION _stamp_content_scope();
+CREATE OR REPLACE TRIGGER lifecycle_call_content_scope BEFORE INSERT ON lifecycle_call
+    FOR EACH ROW EXECUTE FUNCTION _stamp_content_scope();
 
 -- set_caps is CoordinationStore.SetCaps: the caps of one agent of the
 -- session, or the session's own (p_agent ''); validated by the caller. The
@@ -2298,6 +2388,7 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'not_found.session: session "%" not found', v_a.session_id;
     END IF;
+    PERFORM _check_content_scope(v_s, NULL, p_agent ->> 'content_scope');
     IF v_s.status = 'archived' THEN
         RAISE EXCEPTION 'conflict.session_archived: session "%" is archived: it takes no more writes', v_s.id;
     END IF;
@@ -2379,6 +2470,7 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'not_found.session: session "%" not found', p_session;
     END IF;
+    PERFORM _check_content_scope(v_s, NULL, p_participant ->> 'content_scope');
     IF v_s.status = 'archived' THEN
         RAISE EXCEPTION 'conflict.session_archived: session "%" is archived: it takes no more writes', p_session;
     END IF;
@@ -2555,16 +2647,21 @@ SET enable_seqscan = off
 AS $$
 DECLARE
     v_e jsonb;
+    v_s session;
     v_after bigint := _ledger_pos();
 BEGIN
     -- the session row first, as a commit takes it: an entry written beside
     -- a commit that makes a binding waits for it, so one of the two binders
     -- sees both the entry and the binding
     PERFORM 1 FROM session x WHERE x.id = p_session FOR NO KEY UPDATE;
+    SELECT x.* INTO v_s FROM session x WHERE x.id = p_session;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'not_found.session: session "%" not found', p_session;
     END IF;
-    IF (SELECT x.status FROM session x WHERE x.id = p_session) = 'archived' THEN
+    FOR v_e IN SELECT value FROM jsonb_array_elements(_jsonb_array(p_events)) LOOP
+        PERFORM _check_content_scope(v_s, NULL, v_e ->> 'content_scope');
+    END LOOP;
+    IF v_s.status = 'archived' THEN
         RAISE EXCEPTION 'conflict.session_archived: session "%" is archived: it takes no more writes', p_session;
     END IF;
     v_after := _ledger_pos();
@@ -2598,6 +2695,7 @@ SET enable_seqscan = off
 AS $$
 DECLARE
     v_m message;
+    v_s session;
     v_seq bigint;
 BEGIN
     v_m := jsonb_populate_record(NULL::message, p_msg);
@@ -2609,7 +2707,8 @@ BEGIN
         RAISE EXCEPTION 'not_found.agent: agent "%" not found', v_m.to_agent;
     END IF;
     -- the session row first: its positions commit in order
-    PERFORM 1 FROM session s WHERE s.id = (SELECT x.session_id FROM agent x WHERE x.id = v_m.to_agent) FOR NO KEY UPDATE;
+    SELECT s.* INTO v_s FROM session s WHERE s.id = (SELECT x.session_id FROM agent x WHERE x.id = v_m.to_agent) FOR NO KEY UPDATE;
+    PERFORM _check_content_scope(v_s, NULL, p_msg ->> 'content_scope');
     -- idempotent on the message's id within its session: a post made again
     -- under the same id answers the stored one (read under the session's lock)
     SELECT x.seq INTO v_seq FROM message x WHERE x.session_id = v_m.session_id AND x.message_id = v_m.message_id LIMIT 1;
@@ -3062,7 +3161,8 @@ CREATE OR REPLACE FUNCTION commit_step(
     p_state text, p_status text, p_projection jsonb,
     p_sends jsonb, p_labels jsonb, p_meter jsonb,
     p_spawn_bindings jsonb, p_subscribe jsonb,
-    p_done boolean, p_max_depth integer, p_now timestamptz)
+    p_done boolean, p_max_depth integer, p_now timestamptz,
+    p_session text DEFAULT NULL, p_scope text DEFAULT NULL, p_entries_digest text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql
 SET enable_seqscan = off
 AS $$
@@ -3087,6 +3187,7 @@ DECLARE
     v_e          jsonb;
     v_step_pos   bigint;
     v_sstep      bigint;           -- the step's number among its session's: the session meter's steps after this commit's own
+    v_ref        text;
     v_after      bigint := _ledger_pos(); -- the binder's lower bound: read before anything is allocated
     v_head       bigint;           -- the agent's own ledger head, moved by every row it owns
     v_consumed   bigint[];         -- the messages it consumes, each once, in the order named
@@ -3104,6 +3205,7 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'not_found.agent: agent "%" not found', p_agent;
     END IF;
+    PERFORM _check_content_scope(v_ses, p_session, p_scope);
     IF ag.status = 'closed' THEN
         RAISE EXCEPTION 'conflict.agent_closed: agent "%" is closed', ag.id;
     END IF;
@@ -3418,7 +3520,7 @@ BEGIN
     -- the rows below name their blobs by sha (_blob_sha); the blobs are put
     -- at the commit's end, all of them, in sha order (K-88, see there)
     INSERT INTO turn_step (agent_id, session_id, epoch, step, entries_ref, processed, final, committed_at, meter, pos, notes, session_step, projection)
-    VALUES (p_agent, ag.session_id, p_epoch, p_step, _blob_sha(p_recorded), coalesce(p_consumed, '{}'::bigint[]),
+    VALUES (p_agent, ag.session_id, p_epoch, p_step, coalesce(nullif(p_entries_digest, ''), _blob_sha(p_recorded)), coalesce(p_consumed, '{}'::bigint[]),
             p_done, p_now, v_added, v_step_pos, coalesce(p_notes, '[]'::jsonb), v_sstep, p_projection);
     -- the step is the agent's newest (the epoch is the agent's, fenced
     -- above): its turn is open until a final step (agent_open_turn)
@@ -3510,7 +3612,9 @@ BEGIN
     INSERT INTO outbox_event (agent_id, session_id, epoch, idx, pos, kind, payload_ref, trace_context, created_at, pumped_at, for_whom, speaker, prev_pos)
     SELECT w.agent_id, ag.session_id,
            CASE WHEN w.agent_id = p_agent THEN p_epoch ELSE (SELECT r.epoch FROM agent r WHERE r.id = w.agent_id) END,
-           0, (x ->> 'pos')::bigint, x -> 'e' ->> 'type', _blob_sha((x -> 'e' -> 'body')::text),
+           0, (x ->> 'pos')::bigint, x -> 'e' ->> 'type',
+           CASE WHEN x -> 'e' -> 'body' IS NULL THEN NULL
+                ELSE coalesce(nullif(x -> 'e' ->> 'digest', ''), _blob_sha((x -> 'e' -> 'body')::text)) END,
            coalesce(x -> 'e' ->> 'trace', ''), p_now, NULL, coalesce(x -> 'e' ->> 'for', ''), x -> 'e' -> 'speaker',
            coalesce(max(CASE WHEN coalesce(x -> 'e' ->> 'for', '') <> '@none' THEN (x ->> 'pos')::bigint END)
                         OVER (PARTITION BY w.agent_id ORDER BY (x ->> 'pos')::bigint ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),
@@ -3640,20 +3744,22 @@ BEGIN
     -- rows were written waits on, and a blob it deleted is put again. The
     -- reads that need the bodies (the binder, the successor call, the
     -- session's outcome) run after it.
-    FOR v_body IN
-        SELECT d.body FROM (
-            SELECT p_recorded AS body
+    -- (each under the name its row names: the digest the caller computed, else
+    -- the bytes' SHA-256)
+    FOR v_ref, v_body IN
+        SELECT d.ref, d.body FROM (
+            SELECT coalesce(nullif(p_entries_digest, ''), _blob_sha(p_recorded)) AS ref, p_recorded AS body
             UNION
             -- the outbox rows' bodies, by the insert's own rule and expression
-            SELECT (x -> 'e' -> 'body')::text
+            SELECT coalesce(nullif(x -> 'e' ->> 'digest', ''), _blob_sha((x -> 'e' -> 'body')::text)), (x -> 'e' -> 'body')::text
               FROM jsonb_array_elements(v_rows) x
              WHERE x ->> 'what' = 'outbox'
             UNION
-            SELECT nullif(v_closed, '')) d
+            SELECT _blob_sha(nullif(v_closed, '')), nullif(v_closed, '')) d
          WHERE d.body IS NOT NULL
-         ORDER BY _blob_sha(d.body)
+         ORDER BY d.ref
     LOOP
-        PERFORM _blob_put(v_body);
+        PERFORM _blob_put(v_ref, v_body);
     END LOOP;
     IF v_closed IS NOT NULL THEN
         -- this commit closed the session: what reads its outcome's blob
@@ -4278,7 +4384,8 @@ BEGIN
              LIMIT CASE WHEN p_limit > 0 THEN p_limit END)
         SELECT t.agent_id, t.epoch, t.step,
                CASE WHEN t.pos <= s.fork_end THEN (CASE WHEN s.fork_rekey_one_pass THEN _fork_rekey(b.body, s.fork_ids) ELSE _fork_rekey_seq(b.body, s.fork_ids) END) ELSE b.body END,
-               t.processed, t.final, t.committed_at, t.pos, t.meter, t.notes, t.session_step, t.projection
+               t.processed, t.final, t.committed_at, t.pos, t.meter, t.notes, t.session_step, t.projection,
+               t.session_id, t.content_scope
           FROM k JOIN turn_step t ON t.agent_id = k.agent_id AND t.epoch = k.epoch AND t.step = k.step
           LEFT JOIN LATERAL (SELECT lb.body FROM ledger_blob lb WHERE lb.sha = t.entries_ref LIMIT 1) b ON true
           LEFT JOIN session s ON s.id = p_session
@@ -4293,7 +4400,8 @@ BEGIN
              LIMIT CASE WHEN p_limit > 0 THEN p_limit END)
         SELECT t.agent_id, t.epoch, t.step,
                CASE WHEN t.pos <= s.fork_end THEN (CASE WHEN s.fork_rekey_one_pass THEN _fork_rekey(b.body, s.fork_ids) ELSE _fork_rekey_seq(b.body, s.fork_ids) END) ELSE b.body END,
-               t.processed, t.final, t.committed_at, t.pos, t.meter, t.notes, t.session_step, t.projection
+               t.processed, t.final, t.committed_at, t.pos, t.meter, t.notes, t.session_step, t.projection,
+               t.session_id, t.content_scope
           FROM k JOIN turn_step t ON t.agent_id = k.agent_id AND t.epoch = k.epoch AND t.step = k.step
           LEFT JOIN LATERAL (SELECT lb.body FROM ledger_blob lb WHERE lb.sha = t.entries_ref LIMIT 1) b ON true
           LEFT JOIN session s ON s.id = p_session
@@ -4314,6 +4422,37 @@ CREATE OR REPLACE VIEW v_bindings AS
 -- fork and replay (model.md §20; development and evaluation only)
 -- ---------------------------------------------------------------------------
 
+-- _with_enc is a stored value with its sealed whole replaced by p_enc (domain.WithEnc):
+-- the "$enc" member of an object, whose clear head stays as it is, or the JSON string a
+-- value sealed whole is; NULL p_enc, or a value that is neither, leaves it as it is. A sealed
+-- fork's rewrites are such texts: a procedure renames the ids in a clear head and never
+-- inside a sealed value, which the codec over the store has renamed in Go.
+CREATE OR REPLACE FUNCTION _with_enc(p jsonb, p_enc text)
+RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN p_enc IS NULL THEN p
+                WHEN jsonb_typeof(p) = 'object' THEN jsonb_set(p, ARRAY['$enc'], to_jsonb(p_enc))
+                WHEN jsonb_typeof(p) = 'string' THEN to_jsonb(p_enc)
+                ELSE p END;
+$$;
+
+-- _with_enc of an opaque text (an actor's state, which is a sealed value whole, a JSON string):
+-- the sealed text itself.
+CREATE OR REPLACE FUNCTION _with_enc(p text, p_enc text)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN p_enc IS NULL THEN p ELSE to_jsonb(p_enc)::text END;
+$$;
+
+-- _merge_rewrite is a stored message or event payload with a sealed fork's rewrite of it
+-- applied (domain.MergeRewrite): a JSON object is the whole stored form, a JSON string a
+-- sealed text that goes where the sealed whole was; no rewrite leaves it as it is.
+CREATE OR REPLACE FUNCTION _merge_rewrite(p jsonb, p_rw jsonb)
+RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN p_rw IS NULL THEN p
+                WHEN jsonb_typeof(p_rw) = 'object' THEN p_rw
+                WHEN jsonb_typeof(p_rw) = 'string' THEN _with_enc(p, p_rw #>> '{}')
+                ELSE p END;
+$$;
+
 -- fork_session copies session p_from's ledger up to p_at (inclusive) into a
 -- new session p_new, as domain.PlanFork (read its comment for the rule).
 -- p_at must end a write of the origin (write_end), else req.invalid.params
@@ -4332,11 +4471,17 @@ CREATE OR REPLACE VIEW v_bindings AS
 -- p_state_hashes maps a state document's hash to the hash of the document
 -- re-keyed to the fork's ids (domain.ForkCmd.StateHashes): the arbor.state
 -- notes of the copied steps are renamed by it.
+-- p_rewrites (domain.ForkRewrites; NULL on a node that seals nothing) is a sealed fork's:
+-- the sealed values the codec wrote anew with the ids renamed inside them, by what names
+-- the origin's row (an actor by id, a message by seq, a step, an outbox row and an event
+-- by position). Each goes where the origin's value would, and a value with none is copied
+-- as it is, its clear head renamed as a clear row's is: the procedure renames nothing inside
+-- a sealed value, and a sealed fork keeps no rekey-on-read (fork_ids, fork_end).
 -- Nothing is delivered: a copied delivery names the fork's binding and entry.
 CREATE OR REPLACE FUNCTION fork_session(p_from text, p_at bigint, p_new text, p_agents jsonb, p_bindings jsonb,
                                         p_states jsonb, p_params jsonb, p_by text, p_now timestamptz,
                                         p_definition jsonb, p_kind text, p_as_of timestamptz, p_caps jsonb,
-                                        p_state_hashes jsonb)
+                                        p_state_hashes jsonb, p_scope text DEFAULT NULL, p_rewrites jsonb DEFAULT NULL)
 RETURNS SETOF session LANGUAGE plpgsql
 SET enable_seqscan = off
 AS $$
@@ -4371,6 +4516,7 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'not_found.session: session "%" not found', p_from;
     END IF;
+    PERFORM _check_content_scope(v_origin, NULL, p_scope);
     IF v_origin.status = 'archived' THEN
         RAISE EXCEPTION 'conflict.session_archived: session "%" is archived: it takes no more writes', p_from;
     END IF;
@@ -4460,8 +4606,9 @@ BEGIN
     -- shared, read re-keyed (domain.ForkRekey): with the fork's ids and, when
     -- the origin is a fork, its own map's keys mapped through them
     -- (domain.ComposeForkIDs), through the last fork position
-    v_rekey := v_ids || coalesce((SELECT jsonb_object_agg(x.k, coalesce(v_ids ->> x.v, x.v))
-                                    FROM jsonb_each_text(v_origin.fork_ids) x(k, v)), '{}'::jsonb);
+    v_rekey := CASE WHEN p_rewrites IS NOT NULL THEN '{}'::jsonb
+                    ELSE v_ids || coalesce((SELECT jsonb_object_agg(x.k, coalesce(v_ids ->> x.v, x.v))
+                                              FROM jsonb_each_text(v_origin.fork_ids) x(k, v)), '{}'::jsonb) END;
     v_through := coalesce((SELECT max(f.new_pos) FROM _fork_pos f), v_forked);
 
     -- the session: its sums are the copied steps' (the meter carries the
@@ -4548,7 +4695,8 @@ BEGIN
                 (SELECT string_agg(coalesce(v_ids ->> seg, seg), '/' ORDER BY ord)
                    FROM unnest(string_to_array(v_a.path, '/')) WITH ORDINALITY u(seg, ord)),
                 v_a.definition_urn, _fork_rekey_json(v_a.modules, v_ids), v_status,
-                _fork_rekey(CASE WHEN p_states ? v_a.id THEN p_states ->> v_a.id ELSE v_a.state END, v_ids), v_epoch,
+                _with_enc(_fork_rekey(CASE WHEN p_states ? v_a.id THEN p_states ->> v_a.id ELSE v_a.state END, v_ids),
+                          p_rewrites #>> ARRAY['agents', v_a.id, 'state']), v_epoch,
                 NULL, NULL, p_now, v_turns, 0,
                 p_now + (v_a.max_lifetime_at - v_a.created_at), v_a.created_at,
                 CASE WHEN v_status = 'closed' THEN v_a.closed_at ELSE NULL END, v_spent, v_subtree, v_a.idle_secs,
@@ -4558,9 +4706,10 @@ BEGIN
                 v_a.caps,
                 v_a.name, v_a.state_release, v_a.instance_key,
                 -- the projection as of p_at: its newest step's, else the one it was created with
-                _fork_rekey_json(coalesce((SELECT t.projection FROM turn_step t WHERE t.agent_id = v_a.id AND t.pos <= p_at
+                _with_enc(_fork_rekey_json(coalesce((SELECT t.projection FROM turn_step t WHERE t.agent_id = v_a.id AND t.pos <= p_at
                                               AND t.projection IS NOT NULL ORDER BY t.pos DESC LIMIT 1), v_a.initial_projection), v_ids),
-                _fork_rekey_json(v_a.initial_projection, v_ids),
+                          p_rewrites #>> ARRAY['agents', v_a.id, 'projection']),
+                _with_enc(_fork_rekey_json(v_a.initial_projection, v_ids), p_rewrites #>> ARRAY['agents', v_a.id, 'initial_projection']),
                 -- its close, at the fork's position for it
                 CASE WHEN v_status = 'closed' THEN (SELECT f.new_pos FROM _fork_pos f WHERE f.old_pos = v_a.closed_pos) ELSE 0 END,
                 v_fepoch, v_a.principal_kind, v_a.principal_participant,
@@ -4580,7 +4729,7 @@ BEGIN
                      || CASE WHEN v_bids ? (m.via ->> 'binding') THEN '' ELSE ':' || fp.new_pos END END,
            p_new, v_ids ->> m.to_agent,
            CASE WHEN m.from_agent IS NOT NULL AND v_ids ? m.from_agent THEN v_ids ->> m.from_agent ELSE m.from_agent END,
-           m.kind, _fork_rekey_json(m.payload, v_ids), m.deliver_at, m.trace_context, m.created_at,
+           m.kind, _merge_rewrite(_fork_rekey_json(m.payload, v_ids), p_rewrites -> 'messages' -> m.seq::text), m.deliver_at, m.trace_context, m.created_at,
            CASE WHEN c.consumed OR c.drained THEN m.processed_at END,
            CASE WHEN c.consumed OR c.drained THEN m.processed_epoch ELSE 0 END,
            CASE WHEN c.consumed THEN pp.new_pos ELSE 0 END,
@@ -4601,7 +4750,12 @@ BEGIN
     -- steps, outbox (history: marked pumped), events; a step's entries and
     -- an outbox row's payload are the origin's blob, by reference
     INSERT INTO turn_step (agent_id, session_id, epoch, step, entries_ref, processed, final, committed_at, meter, pos, notes, session_step, projection)
-    SELECT v_ids ->> t.agent_id, p_new, t.epoch, t.step, t.entries_ref,
+    SELECT v_ids ->> t.agent_id, p_new, t.epoch, t.step,
+           -- a sealed fork's entries the codec wrote anew are the fork's own blob
+           CASE WHEN p_rewrites #>> ARRAY['steps', t.pos::text, 'entries'] IS NOT NULL
+                THEN _blob_put(p_rewrites #>> ARRAY['steps', t.pos::text, 'entries_digest'],
+                               to_jsonb(p_rewrites #>> ARRAY['steps', t.pos::text, 'entries'])::text)
+                ELSE t.entries_ref END,
            coalesce((SELECT array_agg(f.new_pos ORDER BY u.ord)
                        FROM unnest(t.processed) WITH ORDINALITY u(seq, ord) JOIN _fork_pos f ON f.old_pos = u.seq), '{}'),
            t.final, t.committed_at, t.meter, sp.new_pos,
@@ -4609,9 +4763,10 @@ BEGIN
            -- their actor's; the bound note's bindings; the activity note's children
            -- that owe a report and held and pending calls) are re-keyed as the
            -- entries are (domain.RekeyNotes), the other notes as they are
-           coalesce((SELECT jsonb_agg(_fork_rekey_state_note(_fork_rekey_note(x.n, v_ids, v_idpat, v_bids, v_bpat), p_state_hashes) ORDER BY x.ord)
+           coalesce(p_rewrites #> ARRAY['steps', t.pos::text, 'notes'],
+                    (SELECT jsonb_agg(_fork_rekey_state_note(_fork_rekey_note(x.n, v_ids, v_idpat, v_bids, v_bpat), p_state_hashes) ORDER BY x.ord)
                        FROM jsonb_array_elements(t.notes) WITH ORDINALITY x(n, ord)), t.notes),
-           t.session_step, _fork_rekey_json(t.projection, v_ids)
+           t.session_step, _with_enc(_fork_rekey_json(t.projection, v_ids), p_rewrites #>> ARRAY['steps', t.pos::text, 'projection'])
       FROM turn_step t
       JOIN _fork_pos sp ON sp.old_pos = t.pos
      -- the origin's session named, so the copy seeks turn_step_session_pos_idx
@@ -4624,7 +4779,11 @@ BEGIN
     -- the order of the new positions; and the actors' last row with an
     -- audience (out_pos) by a seek of each new actor's last row
     INSERT INTO outbox_event (agent_id, session_id, epoch, idx, pos, kind, payload_ref, trace_context, created_at, pumped_at, for_whom, uncarried, speaker, prev_pos)
-    SELECT v_ids ->> o.agent_id, p_new, o.epoch, 0, fp.new_pos, o.kind, o.payload_ref, o.trace_context, o.created_at, p_now, o.for_whom, o.uncarried, o.speaker,
+    SELECT v_ids ->> o.agent_id, p_new, o.epoch, 0, fp.new_pos, o.kind,
+           CASE WHEN p_rewrites #> ARRAY['outbox', o.pos::text, 'payload'] IS NOT NULL
+                THEN _blob_put(p_rewrites #>> ARRAY['outbox', o.pos::text, 'digest'], (p_rewrites #> ARRAY['outbox', o.pos::text, 'payload'])::text)
+                ELSE o.payload_ref END,
+           o.trace_context, o.created_at, p_now, o.for_whom, o.uncarried, o.speaker,
            coalesce(max(CASE WHEN o.for_whom <> '@none' THEN fp.new_pos END)
                         OVER (PARTITION BY o.agent_id ORDER BY fp.new_pos ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)
       FROM outbox_event o JOIN _fork_pos fp ON fp.old_pos = o.pos
@@ -4650,7 +4809,7 @@ BEGIN
     VALUES (v_forked, p_new, '', 0, 'forked', jsonb_build_object('from', p_from, 'at', p_at), p_now);
     INSERT INTO ledger_event (pos, session_id, agent_id, epoch, kind, payload, created_at)
     SELECT fp.new_pos, p_new, CASE WHEN v_ids ? e.agent_id THEN v_ids ->> e.agent_id ELSE e.agent_id END,
-           e.epoch, e.kind, _fork_rekey_json(e.payload, v_ids), e.created_at
+           e.epoch, e.kind, _merge_rewrite(_fork_rekey_json(e.payload, v_ids), p_rewrites -> 'events' -> e.pos::text), e.created_at
       FROM ledger_event e JOIN _fork_pos fp ON fp.old_pos = e.pos
      WHERE e.session_id = p_from AND e.pos <= p_at;
 
@@ -4743,6 +4902,7 @@ DECLARE
     v_e     jsonb;
     v_first bigint;
     v_body  text;
+    v_ref   text;
 BEGIN
     IF EXISTS (SELECT 1 FROM session x WHERE x.id = v_id) THEN
         RAISE EXCEPTION 'conflict.duplicate: session "%" already exists', v_id;
@@ -4807,7 +4967,7 @@ BEGIN
     FOR v_e IN SELECT value FROM jsonb_array_elements(_jsonb_array(p_steps)) LOOP
         INSERT INTO turn_step (agent_id, session_id, epoch, step, entries_ref, processed, final, committed_at, meter, pos, notes, session_step, projection)
         VALUES (v_e ->> 'agent_id', v_id, (v_e ->> 'epoch')::bigint, (v_e ->> 'step')::int,
-                _blob_sha(v_e ->> 'entries'),
+                coalesce(nullif(v_e ->> 'digest', ''), _blob_sha(v_e ->> 'entries')),
                 coalesce((SELECT array_agg(x::bigint ORDER BY o) FROM jsonb_array_elements_text(v_e -> 'processed') WITH ORDINALITY u(x, o)), '{}'),
                 coalesce((v_e ->> 'final')::boolean, false), (v_e ->> 'committed_at')::timestamptz,
                 coalesce(v_e -> 'meter', '{}'::jsonb), (v_e ->> 'pos')::bigint, coalesce(v_e -> 'notes', '[]'::jsonb), (v_e ->> 'session_step')::bigint,
@@ -4821,12 +4981,12 @@ BEGIN
     -- each actor's last row with an audience (out_pos) from its last row, as
     -- the fork's
     INSERT INTO outbox_event (pos, agent_id, session_id, epoch, idx, kind, payload_ref, trace_context, created_at, pumped_at, for_whom, uncarried, speaker, prev_pos)
-    SELECT x.pos, x.agent_id, v_id, x.epoch, x.idx, x.kind, _blob_sha(x.payload::text), x.trace_context, x.created_at, x.pumped_at, x.for_whom, x.uncarried, x.speaker,
+    SELECT x.pos, x.agent_id, v_id, x.epoch, x.idx, x.kind, coalesce(nullif(x.digest, ''), _blob_sha(x.payload::text)), x.trace_context, x.created_at, x.pumped_at, x.for_whom, x.uncarried, x.speaker,
            coalesce(max(CASE WHEN x.for_whom <> '@none' THEN x.pos END)
                         OVER (PARTITION BY x.agent_id ORDER BY x.pos ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)
       FROM (SELECT (v ->> 'pos')::bigint AS pos, v ->> 'agent_id' AS agent_id, (v ->> 'epoch')::bigint AS epoch,
                    coalesce((v ->> 'idx')::int, 0) AS idx, v ->> 'kind' AS kind,
-                   v -> 'payload' AS payload,
+                   v -> 'payload' AS payload, v ->> 'digest' AS digest,
                    coalesce(v ->> 'trace_context', '') AS trace_context, (v ->> 'created_at')::timestamptz AS created_at,
                    (v ->> 'pumped_at')::timestamptz AS pumped_at, coalesce(v ->> 'for_whom', '') AS for_whom, coalesce((v ->> 'uncarried')::boolean, false) AS uncarried,
                    CASE WHEN jsonb_typeof(v -> 'speaker') = 'null' THEN NULL ELSE v -> 'speaker' END AS speaker
@@ -4868,16 +5028,17 @@ BEGIN
     -- the blobs the steps and the outbox rows name, put last, once each, in
     -- sha order (K-88: see _remove_rows, and commit_step's end); no row of the
     -- import is read back by its blob
-    FOR v_body IN
-        SELECT d.body FROM (
-            SELECT e ->> 'entries' AS body FROM jsonb_array_elements(_jsonb_array(p_steps)) e
+    FOR v_ref, v_body IN
+        SELECT d.ref, d.body FROM (
+            SELECT coalesce(nullif(e ->> 'digest', ''), _blob_sha(e ->> 'entries')) AS ref, e ->> 'entries' AS body
+              FROM jsonb_array_elements(_jsonb_array(p_steps)) e
             UNION
-            SELECT (v -> 'payload')::text
+            SELECT coalesce(nullif(v ->> 'digest', ''), _blob_sha((v -> 'payload')::text)), (v -> 'payload')::text
               FROM jsonb_array_elements(_jsonb_array(p_outbox)) v) d
          WHERE d.body IS NOT NULL
-         ORDER BY _blob_sha(d.body)
+         ORDER BY d.ref
     LOOP
-        PERFORM _blob_put(v_body);
+        PERFORM _blob_put(v_ref, v_body);
     END LOOP;
 
     v_first := (SELECT min(f.pos) FROM write_end f WHERE f.session_id = v_id);

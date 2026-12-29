@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/loaapp/arbor/domain"
 )
@@ -232,9 +233,9 @@ func ScanFork(ctx context.Context, l domain.Ledger, originID string, at int64) (
 				what := fmt.Sprintf("step %d of actor %s", e.Step.SessionStep, e.Step.AgentID)
 				if ch, ok := domain.StateChangeOf(e.Step.Notes); ok {
 					sc.addState(e.Step.AgentID, ch.Before)
-					sc.addState(e.Step.AgentID, ch.SHA256)
+					sc.addState(e.Step.AgentID, ch.Digest)
 					if ch.Changed {
-						sc.add(domain.StateRef(ch.SHA256), true, "the state document of "+what)
+						sc.add(domain.StateRef(ch.Digest), true, "the state document of "+what)
 					}
 					if ch.Before != "" {
 						sc.add(domain.StateRef(ch.Before), false, "")
@@ -280,6 +281,44 @@ func (sc *ForkScan) AddStates(states map[string]json.RawMessage) {
 // fork's documents differ from the origin's supplies rekeyed, and writes
 // nothing of its own. Returns how many refs it wrote.
 func WriteForkBlobs(ctx context.Context, arts domain.ArtifactStore, originID, forkID string, refs []ForkRef, rekeyed ForkRekeyed, clock domain.Clock) (int, error) {
+	return WriteForkBlobsIn(ctx, arts, blobScopeOf(arts, ""), originID, forkID, refs, rekeyed, clock)
+}
+
+// blobScopeOf is the scope a store that seals puts the blobs of a home whose
+// session row is not written yet under: the scope stated (the one the row
+// will carry). "" for a store that seals nothing, which has none, and for a
+// scope not stated.
+func blobScopeOf(arts domain.ArtifactStore, scope domain.ScopeKey) domain.ScopeKey {
+	if _, ok := arts.(domain.ArtifactSealer); !ok {
+		return ""
+	}
+	return scope
+}
+
+// putHome and copyHome are a put and a copy into a session home whose row is
+// not written yet: a sealing store cannot read the scope of such a home from
+// a row (it resolves it per call, and the fork's or the import's own blobs
+// are written before its row, so that a failure leaves no session), so the
+// caller states it (domain.ArtifactSealer.PutIn, CopyIn); a store that seals
+// nothing, or a scope not stated, takes the plain calls.
+func putHome(ctx context.Context, arts domain.ArtifactStore, scope domain.ScopeKey, home, mime string, data []byte, by string, now time.Time) (domain.Artifact, error) {
+	if sealer, ok := arts.(domain.ArtifactSealer); ok && scope != "" {
+		return sealer.PutIn(ctx, scope, home, mime, data, by, now)
+	}
+	return arts.Put(ctx, home, mime, data, by, now)
+}
+
+func copyHome(ctx context.Context, arts domain.ArtifactStore, scope domain.ScopeKey, from, to, ref string) error {
+	if sealer, ok := arts.(domain.ArtifactSealer); ok && scope != "" {
+		return sealer.CopyIn(ctx, scope, from, to, ref)
+	}
+	return arts.Copy(ctx, from, to, ref)
+}
+
+// WriteForkBlobsIn is WriteForkBlobs on a store that seals: scope is the one
+// the fork's session row will carry (the origin's), since the blobs are
+// written before the row. A store that seals nothing ignores it.
+func WriteForkBlobsIn(ctx context.Context, arts domain.ArtifactStore, scope domain.ScopeKey, originID, forkID string, refs []ForkRef, rekeyed ForkRekeyed, clock domain.Clock) (int, error) {
 	by := make(map[string]ForkRekey, len(rekeyed))
 	for old, rk := range rekeyed {
 		by[domain.StateRef(old)] = rk
@@ -302,7 +341,7 @@ func WriteForkBlobs(ctx context.Context, arts domain.ArtifactStore, originID, fo
 	}
 	one := func(r ForkRef) error {
 		if rk, ok := by[r.Ref]; ok {
-			art, err := arts.Put(ctx, forkID, domain.StateMIME, rk.Doc, domain.StateDocCreatedBy, clock.Now())
+			art, err := putHome(ctx, arts, scope, forkID, domain.StateMIME, rk.Doc, domain.StateDocCreatedBy, clock.Now())
 			if err != nil {
 				return err
 			}
@@ -311,7 +350,7 @@ func WriteForkBlobs(ctx context.Context, arts domain.ArtifactStore, originID, fo
 			}
 			return nil
 		}
-		err := arts.Copy(ctx, originID, forkID, r.Ref)
+		err := copyHome(ctx, arts, scope, originID, forkID, r.Ref)
 		switch {
 		case err == nil:
 			return nil

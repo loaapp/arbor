@@ -47,6 +47,9 @@ type Reply struct {
 	// text is a model the output limit cut while it thought.
 	Thinking string
 	Finish   model.Finish
+	// Bound marks the response's reasoning as bound to the request's
+	// content before it (model.Response.Bound).
+	Bound bool
 }
 
 // Text is a Reply with only text.
@@ -186,7 +189,7 @@ func (p *Provider) Generate(ctx context.Context, req model.Request) iter.Seq2[mo
 			finish = model.FinishStop
 		}
 		yield(model.Event{Type: model.EventDone, Response: &model.Response{
-			ID: fmt.Sprintf("scripted-%d", n), Model: req.Model, Output: out, Usage: usage, Finish: finish,
+			ID: fmt.Sprintf("scripted-%d", n), Model: req.Model, Output: out, Usage: usage, Finish: finish, Bound: reply.Bound && reply.Thinking != "",
 		}}, nil)
 	}
 }

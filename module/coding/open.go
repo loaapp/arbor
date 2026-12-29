@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/module"
@@ -59,7 +60,7 @@ const UnconfinedReason = "coding.sandbox is none and the repository carries a cr
 // git beside commands under no sandbox. A repository with no auth under
 // none works: there is no token to take.
 func unconfined(p Policy) error {
-	if p.Sandbox != SandboxNone || strings.TrimSpace(p.Repo.Auth) == "" {
+	if p.Sandbox != SandboxNone || !p.Repo.HasAuth() {
 		return nil
 	}
 	return domain.New(CodeUnconfined, UnconfinedReason).WithRetryable(false).
@@ -81,7 +82,7 @@ func unconfined(p Policy) error {
 // right) beside the settings' own pairing, which stays auth.forbidden.
 func nodeUnconfined(node *sandbox.Node, p Policy) error {
 	var held []domain.Detail
-	if strings.TrimSpace(p.Repo.Auth) != "" {
+	if p.Repo.HasAuth() {
 		held = append(held, domain.FieldDetail("coding.repo.auth", "conflict", "a credential, on a node whose --coding-sandbox allows none or is unknown"))
 	}
 	for _, name := range slices.Sorted(maps.Keys(p.Env)) {
@@ -203,34 +204,21 @@ func (m *Module) Open(ctx context.Context, s module.SessionRef, actor string, in
 			return Workspace{}, err
 		}
 	}
-	p := Policy{DenyRead: set.DenyRead(), Check: set.Check, Checkpoint: set.Checkpoint, Keep: engine.Duration(set.Keep), Sandbox: set.Sandbox, Env: set.Env, Shell: set.Shell.policy(), Approve: set.Approve, Browser: set.Browser}
-	if set.Network != nil {
-		p.Allow = append([]string(nil), set.Network.Allow...)
-	}
-	// the refusal of a node without git comes first, as it always did;
-	// then the fleet's, then the input's
-	g := m.d.Git
-	if g == nil {
-		return Workspace{}, gitMissing(m.d.GitMissing)
-	}
-	if m.d.Fleet != nil {
-		others, err := m.d.Fleet(ctx)
-		if err != nil {
-			return Workspace{}, err
-		}
-		if others > 0 {
-			return Workspace{}, domain.Conflict(CodeFleet, fmt.Sprintf(
-				"a workspace is bound to its node, and this node shares its fleet with %d other: run the coding agents on a node of its own", others)).WithRetryable(false)
-		}
+	p := policyOf(set)
+	// what this place cannot take on this node is refused first, as a node
+	// without git and a shared fleet always were; then the input's
+	pl := m.openPlace(backendOf(set))
+	if err := pl.Admit(ctx); err != nil {
+		return Workspace{}, err
 	}
 	w := Workspace{Actor: actor, Session: s.ID, App: s.App, Partition: s.Partition, Name: name, Node: m.d.Node, State: StateOpen}
-	req := gitws.PlaceRequest{Roots: m.d.Roots, Ref: in.Ref}
+	o := opening{Ref: in.Ref}
 	switch {
 	case in.Local && in.Repo != "":
 		return Workspace{}, domain.Invalid("a workspace opens a repository alias or the local clone, not both",
 			domain.FieldDetail("local", "conflict", "give repo or local, not both"))
 	case in.Local:
-		if req.Local = set.LocalPath(); req.Local == "" {
+		if o.Local = set.LocalPath(); o.Local == "" {
 			return Workspace{}, domain.New(CodeRepoRequired, "a local workspace needs coding.workspace.local in the environment's settings")
 		}
 		// a person's clone is theirs to push
@@ -249,27 +237,14 @@ func (m *Module) Open(ctx context.Context, s module.SessionRef, actor string, in
 			return Workspace{}, domain.New(CodeRepoUnknown, fmt.Sprintf("no repository alias %q in coding.repo (the environment has: %s)", in.Repo, strings.Join(names, ", ")))
 		}
 		w.Alias, p.Repo = in.Repo, repo
-		req.URL = repo.URL
-		if req.Ref == "" {
-			req.Ref = repo.Ref
+		o.URL = repo.URL
+		if o.Ref == "" {
+			o.Ref = repo.Ref
 		}
 	}
 	// the policy is refused before anything is placed
 	if err := p.Engine().Validate(); err != nil {
 		return Workspace{}, err
-	}
-	// and so is a credential beside commands under no sandbox, before it
-	// is resolved or used for the clone's fetch
-	if err := unconfined(p); err != nil {
-		return Workspace{}, err
-	}
-	if err := nodeUnconfined(m.d.Sandbox, p); err != nil {
-		return Workspace{}, err
-	}
-	if req.URL != "" {
-		if req.Cred, err = m.credential(ctx, w, p); err != nil {
-			return Workspace{}, err
-		}
 	}
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -280,21 +255,20 @@ func (m *Module) Open(ctx context.Context, s module.SessionRef, actor string, in
 	if w.Branch == "" {
 		w.Branch = BranchOf(s.ID, name)
 	}
-	w.Clone, w.StateDir = treePath(g.Home(), w), statePath(g.Home(), w)
-	req.Tree, req.Branch = w.Clone, w.Branch
-	// the actor file beside the tree first: a tree the sweep finds with no
-	// row named by it is an orphan (treesweep.go)
-	if err := writeTreeActor(w.Clone, w.Actor); err != nil {
-		return Workspace{}, err
+	o.W, o.Policy = w, p
+	return pl.Open(ctx, o)
+}
+
+// policyOf is the policy a workspace is opened with, from the environment's coding settings (its repository apart).
+func policyOf(set Config) Policy {
+	p := Policy{DenyRead: set.DenyRead(), Check: set.Check, Checkpoint: set.Checkpoint, Keep: engine.Duration(set.Keep), Sandbox: set.Sandbox, Env: set.Env, Shell: set.Shell.policy(), Approve: set.Approve, Browser: set.Browser}
+	if set.Network != nil {
+		p.Allow = append([]string(nil), set.Network.Allow...)
 	}
-	placed, err := m.place(ctx, g, req)
-	if err != nil {
-		return Workspace{}, err
+	if backendOf(set) != "" && set.Workspace != nil {
+		p.Host = set.Workspace.Host
 	}
-	w.Local, w.Mirror, w.Remote, w.Base, w.Head = placed.Local, placed.Mirror, placed.Remote, placed.Base, placed.Head
-	w.OpenedAt = m.d.Clock.Now()
-	stored, _, err := m.d.Store.Create(ctx, w)
-	return stored, err
+	return p
 }
 
 // place places the tree req names. A tree there with no row (the open's
@@ -364,21 +338,93 @@ func gitMissing(reason string) error {
 	return domain.New(engine.CodeGitUnavailable, reason).WithRetryable(false)
 }
 
-// credential resolves the repository's auth for its clone, in the
-// workspace's app and partition: a value, handed to the placing.
-func (m *Module) credential(ctx context.Context, w Workspace, p Policy) (gitws.Credential, error) {
+// repoCredential is a repository's credential as the node resolved it for one
+// operation: the token and, for a minted one, when it ends (zero for a stored
+// secret, whose end the module declares itself, credentialLife).
+type repoCredential struct {
+	Secret  string
+	Expires time.Time
+}
+
+// credential resolves the repository's credential for an operation, in the
+// workspace's app and partition: a stored secret's value, or a token minted
+// for this repository alone and for what access needs (a connection). A value
+// handed to the call that needs it and kept nowhere.
+func (m *Module) credential(ctx context.Context, w Workspace, p Policy, access domain.GitAccess) (repoCredential, error) {
+	if name := strings.TrimSpace(p.Repo.Connection); name != "" {
+		return m.mintCredential(ctx, w, p, name, access)
+	}
 	ref := strings.TrimSpace(p.Repo.Auth)
 	if ref == "" {
-		return gitws.Credential{}, nil
+		return repoCredential{}, nil
 	}
 	if m.d.Secrets == nil {
-		return gitws.Credential{}, domain.New(CodeCredential, "the repository's credential cannot be resolved on this node").WithRetryable(false)
+		return repoCredential{}, domain.New(CodeCredential, "the repository's credential cannot be resolved on this node").WithRetryable(false)
 	}
 	v, err := m.d.Secrets(ctx, domain.SecretContext{App: w.App, Partition: w.Partition}, ref)
 	if err != nil {
-		return gitws.Credential{}, domain.New(CodeCredential, "the repository's credential "+ref+" does not resolve: "+err.Error()).WithRetryable(false)
+		return repoCredential{}, domain.New(CodeCredential, "the repository's credential "+ref+" does not resolve: "+err.Error()).WithRetryable(false)
 	}
-	return gitws.Credential{Secret: v}, nil
+	return repoCredential{Secret: v}, nil
+}
+
+// mintCredential is an installation token of connection name for w's
+// repository, which the minter caches and refreshes: the same token serves
+// each operation until it nears its end, and its expiry is its own.
+func (m *Module) mintCredential(ctx context.Context, w Workspace, p Policy, name string, access domain.GitAccess) (repoCredential, error) {
+	if m.d.GitTokens == nil {
+		return repoCredential{}, domain.New(CodeCredential, "this node mints no GitHub App tokens: the repository's connection "+name+" cannot be used").WithRetryable(false)
+	}
+	remote := w.Remote
+	if remote == "" {
+		remote = p.Repo.URL
+	}
+	t, err := m.d.GitTokens.GitToken(ctx, domain.GitTokenRequest{Connection: name, Context: domain.SecretContext{App: w.App, Partition: w.Partition}, Remote: remote, Access: access})
+	if err != nil {
+		if domain.IsRetryable(err) {
+			return repoCredential{}, domain.New(CodeCredential, "the repository's connection "+name+" could not mint a token now: "+err.Error()).WithRetryable(true)
+		}
+		return repoCredential{}, domain.New(CodeCredential, "the repository's connection "+name+" could not mint a token: "+err.Error()).WithRetryable(false)
+	}
+	return repoCredential{Secret: t.Value, Expires: t.ExpiresAt}, nil
+}
+
+// credentialEnd is the expiry a credential is declared with to a host: the
+// minted token's own, never later; a stored secret's, credentialLife from now.
+func (m *Module) credentialEnd(expires time.Time) time.Time {
+	if expires.IsZero() {
+		return m.d.Clock.Now().Add(credentialLife)
+	}
+	return expires
+}
+
+// localCredential is the credential for the clone this node places: a read.
+func (m *Module) localCredential(ctx context.Context, w Workspace, p Policy) (gitws.Credential, error) {
+	c, err := m.credential(ctx, w, p, domain.GitRead)
+	return gitws.Credential{Secret: c.Secret}, err
+}
+
+// engineSecret is the engine's resolver of a reference the policy gives it:
+// the node's secret chain, and for "connection:<name>" a token minted for this
+// workspace's repository (write when its policy lets it push, else read; the
+// engine takes one credential for its fetches and its push).
+func (m *Module) engineSecret(w Workspace) func(ctx context.Context, ref string) (string, error) {
+	in := domain.SecretContext{App: w.App, Partition: w.Partition}
+	return func(ctx context.Context, ref string) (string, error) {
+		if name, ok := strings.CutPrefix(ref, ConnectionAuthPrefix); ok {
+			p := PolicyOf(w)
+			access := domain.GitRead
+			if p.Repo.PushOf() == PushBranch {
+				access = domain.GitWrite
+			}
+			c, err := m.mintCredential(ctx, w, p, name, access)
+			return c.Secret, err
+		}
+		if m.d.Secrets == nil {
+			return "", domain.New(CodeCredential, "this node resolves no secret references").WithRetryable(false)
+		}
+		return m.d.Secrets(ctx, in, ref)
+	}
 }
 
 // callOf is the call as the engine takes it.
@@ -399,6 +445,35 @@ func (m *Module) Ready(ctx context.Context, actor, at string) (Workspace, error)
 	return m.ready(ctx, w, at)
 }
 
+// finalCheckpoint commits w's dirty tree through its place and records the
+// head and what the checkpoint left out as the row's: the place keeps no
+// row. A place that did nothing (no git, no tree) changes nothing.
+func (m *Module) finalCheckpoint(ctx context.Context, w Workspace, reason string) (string, error) {
+	cp, err := m.finalCheckpointOf(ctx, w, reason)
+	if err != nil || cp == nil {
+		return "", err
+	}
+	return cp.Head, nil
+}
+
+// finalCheckpointOf is finalCheckpoint with what the place answered: of a
+// workspace on a host, what its save did.
+func (m *Module) finalCheckpointOf(ctx context.Context, w Workspace, reason string) (*checkpointed, error) {
+	cp, err := m.placeOf(w).FinalCheckpoint(ctx, w, reason)
+	if err != nil || cp == nil {
+		return nil, err
+	}
+	if cp.Head != "" {
+		if err := m.d.Store.SetHead(ctx, w.Actor, cp.Head); err != nil {
+			return nil, err
+		}
+	}
+	if err := m.recordLeftOut(ctx, w, cp.LeftOut); err != nil {
+		return nil, err
+	}
+	return cp, nil
+}
+
 // ready is w ready for an operation: an open row as it is, a forked row
 // made real at at (the head its actor's state records; "" the head the
 // fork copied), a closed one refused (its engine let go).
@@ -408,7 +483,9 @@ func (m *Module) ready(ctx context.Context, w Workspace, at string) (Workspace, 
 		return w, nil
 	case StateForked:
 	default:
-		m.closeEngine(ctx, w.Actor, "the workspace ended", true)
+		if err := m.placeOf(w).End(ctx, w, "the workspace ended"); err != nil {
+			m.d.Logger.WarnContext(ctx, "coding: a workspace's place could not be let go", slog.String("workspace", w.Actor), slog.Any("error", err))
+		}
 		return Workspace{}, closedRefusal(w.State)
 	}
 	g := m.d.Git
@@ -449,22 +526,45 @@ func neverOpened() error {
 // checkpoint (nothing is lost), its engine closed, the row closed. A closed
 // one is unchanged.
 func (m *Module) Close(ctx context.Context, actor, reason string) (string, error) {
+	c, err := m.closeAs(ctx, actor, reason)
+	return c.Head, err
+}
+
+// closed is what a close did: the head its checkpoint made or its save
+// pushed, and, of a workspace on a host, what its save did.
+type closed struct {
+	Head string
+	Save *hostSave
+}
+
+// closeAs is Close with what it did. A save of a host's workspace that fails
+// is the close's refusal when it may pass (nothing was changed: the caller
+// asks again) and else keeps the host stopped, with its disk, and the close
+// goes on saying so (remote_save.go).
+func (m *Module) closeAs(ctx context.Context, actor, reason string) (closed, error) {
+	var out closed
 	w, err := m.rowOf(ctx, actor)
 	if err != nil {
-		return "", err
+		return out, err
 	}
-	var checkpoint string
 	if w.State == StateOpen {
-		if checkpoint, err = m.finalCheckpoint(ctx, w, reason); err != nil {
-			return "", err
+		cp, err := m.finalCheckpointOf(ctx, w, reason)
+		switch {
+		case err == nil && cp != nil:
+			out.Head, out.Save = cp.Head, cp.Save
+		case err != nil && w.Host.Remote() && domain.HasCode(err, CodeRemoteSave) && !domain.IsRetryable(err):
+			out.Save = &hostSave{Asked: true, Why: domain.As(err).Reason, Err: err}
+		case err != nil:
+			return out, err
 		}
 	}
-	answers, err := m.closeWorkspace(ctx, w)
+	answers, err := m.closeWorkspace(ctx, w, out.Save.Kept())
 	if err != nil {
-		return "", err
+		return out, err
 	}
 	m.answerEnded(ctx, w, answers)
-	return checkpoint, nil
+	m.settleHeld(ctx, w, reason)
+	return out, nil
 }
 
 // answerEnded answers the agents' calls held on a closed workspace's

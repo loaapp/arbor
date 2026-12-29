@@ -22,8 +22,8 @@ import (
 // session's inputs (the partition input is the predecessor's partition,
 // whatever they say) and its labels.
 type SuccessorSpec struct {
-	Params json.RawMessage   `json:"params,omitempty"`
-	Labels map[string]string `json:"labels,omitempty"`
+	Params json.RawMessage   `json:"params,omitempty" content:"seal"`
+	Labels map[string]string `json:"labels,omitempty" content:"clear"`
 }
 
 // validate checks the request's shape: params, when given, an object.
@@ -97,7 +97,7 @@ func SuccessorCallOf(s Session, outcome json.RawMessage) (LifecycleCall, bool) {
 	if err != nil {
 		return LifecycleCall{}, false
 	}
-	return LifecycleCall{Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Call: KernelSessionSuccessor, Successor: raw}, true
+	return LifecycleCall{Content: ContentOwnerOf(s), Session: s.ID, App: s.App, Partition: s.Partition, Revision: s.Revision, Call: KernelSessionSuccessor, Successor: raw}, true
 }
 
 // SuccessorSpecOf reads an owed successor row's request.

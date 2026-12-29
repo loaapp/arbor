@@ -15,15 +15,21 @@ const KindOutcome = "outcome"
 
 // Outcome is the event's payload.
 type Outcome struct {
-	Status    string   `json:"status"`     // succeeded | failed | cancelled | closed
-	EndReason string   `json:"end_reason"` // resolved | transferred | closed_by_client | idle | max_lifetime | terminated | crashed
-	Summary   string   `json:"summary,omitempty"`
-	Artifacts []string `json:"artifacts,omitempty"`
+	Status    string   `json:"status" content:"clear"`     // succeeded | failed | cancelled | closed
+	EndReason string   `json:"end_reason" content:"clear"` // resolved | transferred | closed_by_client | idle | max_lifetime | terminated | crashed
+	Summary   string   `json:"summary,omitempty" content:"seal"`
+	Artifacts []string `json:"artifacts,omitempty" content:"seal"`
 	// Successor is the session that continues this one, named by the root
 	// that ends it (ctx.endSession({ successor }), docs/model.md §2.1 "The
 	// successor"): opened by the kernel once this one has closed, in the
 	// same partition. nil for none.
-	Successor *SuccessorSpec `json:"successor,omitempty"`
+	Successor *SuccessorSpec `json:"successor,omitempty" content:"head"`
+	// Enc is the sealed text of the whole outcome as a sealing decorator
+	// stored it (the head above stays clear beside it, docs/2026-12-26-design-
+	// content-encryption.md §3.2): a store keeps and returns it as it keeps
+	// the rest, and the decorator opens it. Empty on a node that seals
+	// nothing and on every outcome a decorator returns.
+	Enc string `json:"$enc,omitempty" content:"clear"`
 }
 
 // Clone is a copy that shares nothing with o: its artifacts and its

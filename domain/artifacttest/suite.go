@@ -23,32 +23,62 @@ var (
 // T0 is the suite's clock origin.
 func T0() time.Time { return t0 }
 
-// Run executes the suite against stores built by f.
+// RefFunc is the ref a store names data by in home: what the store's Put
+// returns. A plain store's is domain.ArtifactRef(data); a sealing store's
+// is "art_" plus the keyed digest of the data under the home's scope.
+type RefFunc func(home string, data []byte) string
+
+// PlainRef is the ref of a store that names a blob by the SHA-256 of its
+// bytes.
+func PlainRef(_ string, data []byte) string { return domain.ArtifactRef(data) }
+
+// Run executes the suite against stores built by f, which name blobs by
+// the SHA-256 of their bytes and store under any ref a caller names
+// (PutNamed).
 func Run(t *testing.T, f Factory) {
 	t.Helper()
-	for name, fn := range map[string]func(*testing.T, domain.ArtifactStore){
-		"PutStatGet":          testPutStatGet,
+	run(t, f, PlainRef, true)
+}
+
+// RunKeyed executes the suite against stores built by f that name blobs by
+// refOf (a sealing store's keyed digest) and verify the ref PutNamed is
+// given instead of trusting it: the caller-named PutNamed group is not run
+// (that store's own tests hold its refusal).
+func RunKeyed(t *testing.T, f Factory, refOf RefFunc) {
+	t.Helper()
+	run(t, f, refOf, false)
+}
+
+func run(t *testing.T, f Factory, refOf RefFunc, named bool) {
+	t.Helper()
+	groups := map[string]func(*testing.T, domain.ArtifactStore){
+		"PutStatGet":          func(t *testing.T, s domain.ArtifactStore) { testPutStatGet(t, s, refOf) },
 		"DedupeWithinSession": testDedupe,
 		"SessionsAreIsolated": testIsolation,
 		"Description":         testDescription,
-		"ListOrder":           testList,
+		"ListOrder":           func(t *testing.T, s domain.ArtifactStore) { testList(t, s, refOf) },
 		"DeleteSession":       testDelete,
 		"DeleteOne":           testDeleteOne,
 		"Validation":          testValidation,
-		"Homes":               testHomes,
+		"Homes":               func(t *testing.T, s domain.ArtifactStore) { testHomes(t, s, refOf) },
 		"Copy":                testCopy,
 		"CopyMissingSource":   testCopyMissing,
 		"CopyDoneContext":     testCopyDoneContext,
-	} {
+		"GetRange":            testGetRange,
+	}
+	if named {
+		groups["PutNamed"] = testPutNamed
+	}
+	for name, fn := range groups {
 		t.Run(name, func(t *testing.T) { fn(t, f(t)) })
 	}
 }
 
-func testPutStatGet(t *testing.T, s domain.ArtifactStore) {
+func testPutStatGet(t *testing.T, s domain.ArtifactStore, refOf RefFunc) {
 	data := []byte(`{"domains":["a.com","b.com"]}`)
 	a, err := s.Put(ctx, "s1", "application/json", data, "agent-1", t0)
 	require.NoError(t, err)
-	assert.Equal(t, domain.ArtifactRef(data), a.Ref)
+	assert.Equal(t, refOf("s1", data), a.Ref)
 	assert.True(t, len(a.Ref) > 10 && a.Ref[:4] == "art_")
 	assert.Equal(t, "s1", a.SessionID)
 	assert.Equal(t, "application/json", a.Mime)
@@ -132,7 +162,7 @@ func testDescription(t *testing.T, s domain.ArtifactStore) {
 	assert.True(t, domain.HasCode(err, "not_found.artifact"), "wrong session")
 }
 
-func testList(t *testing.T, s domain.ArtifactStore) {
+func testList(t *testing.T, s domain.ArtifactStore, refOf RefFunc) {
 	list, err := s.List(ctx, "s1")
 	require.NoError(t, err)
 	assert.Empty(t, list)
@@ -146,9 +176,9 @@ func testList(t *testing.T, s domain.ArtifactStore) {
 	list, err = s.List(ctx, "s1")
 	require.NoError(t, err)
 	require.Len(t, list, 3)
-	assert.Equal(t, domain.ArtifactRef([]byte("a")), list[0].Ref, "oldest first")
-	assert.Equal(t, domain.ArtifactRef([]byte("c")), list[1].Ref)
-	assert.Equal(t, domain.ArtifactRef([]byte("b")), list[2].Ref)
+	assert.Equal(t, refOf("s1", []byte("a")), list[0].Ref, "oldest first")
+	assert.Equal(t, refOf("s1", []byte("c")), list[1].Ref)
+	assert.Equal(t, refOf("s1", []byte("b")), list[2].Ref)
 }
 
 func testDelete(t *testing.T, s domain.ArtifactStore) {
@@ -198,13 +228,13 @@ func testValidation(t *testing.T, s domain.ArtifactStore) {
 // reads and listings work there as in a session, a home is isolated from
 // every session and every other home, deleting a session leaves homes
 // alone, and DeleteSession on a home is its delete path.
-func testHomes(t *testing.T, s domain.ArtifactStore) {
+func testHomes(t *testing.T, s domain.ArtifactStore, refOf RefFunc) {
 	vale := "artifacts~rpg~p~vale%2Fnorth"
 	app := "artifacts~rpg~app"
 	sheet := []byte(`{"name":"Ana","hp":12}`)
 	a, err := s.Put(ctx, vale, "application/json", sheet, "a1", t0)
 	require.NoError(t, err)
-	assert.Equal(t, domain.ArtifactRef(sheet), a.Ref)
+	assert.Equal(t, refOf(vale, sheet), a.Ref)
 	_, err = s.Put(ctx, app, "text/markdown", []byte("# Rules"), "operator:ops", t0)
 	require.NoError(t, err)
 	_, err = s.Put(ctx, "s1", "application/json", sheet, "a1", t0)
@@ -353,4 +383,101 @@ func testCopyDoneContext(t *testing.T, s domain.ArtifactStore) {
 	require.NoError(t, err)
 	assert.Empty(t, list)
 	assert.NoError(t, s.Copy(ctx, "o", "f", a.Ref), "and succeeds with a live one")
+}
+
+// PutNamed stores what it is given under the ref it is given, with the
+// record it is given; a ref the home holds is returned as it is. (A store
+// that holds the bytes as they are takes any stated length; one that seals
+// them takes the plaintext's, which is the data's: ExtraPutNamed.)
+func testPutNamed(t *testing.T, s domain.ArtifactStore) {
+	data := []byte("the bytes, named by a ref of the caller's")
+	want := domain.Artifact{Ref: domain.ArtifactRef([]byte("the plaintext")), SessionID: "s1", Mime: "text/plain", Bytes: int64(len(data)), CreatedBy: "u1", CreatedAt: t0}
+	got, err := s.PutNamed(ctx, want, data)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	st, err := s.Stat(ctx, "s1", want.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, want, st, "the record is the caller's")
+	_, b, err := s.Get(ctx, "s1", want.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, data, b)
+
+	again := want
+	again.CreatedBy = "u2"
+	got, err = s.PutNamed(ctx, again, []byte("THE BYTES, NAMED BY A REF OF THE CALLER'S"))
+	require.NoError(t, err)
+	assert.Equal(t, want, got, "a ref the home holds is returned unchanged")
+	_, b, err = s.Get(ctx, "s1", want.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, data, b)
+
+	zero := domain.Artifact{Ref: "art_zero", SessionID: "s1", Mime: "text/plain", CreatedAt: t0}
+	got, err = s.PutNamed(ctx, zero, []byte("12345"))
+	require.NoError(t, err)
+	assert.EqualValues(t, 5, got.Bytes, "no stated length is the data's")
+
+	for name, bad := range map[string]domain.Artifact{
+		"no ref":     {SessionID: "s1", Mime: "text/plain"},
+		"ref format": {Ref: "sha_x", SessionID: "s1", Mime: "text/plain"},
+		"no home":    {Ref: "art_x", Mime: "text/plain"},
+		"no mime":    {Ref: "art_x", SessionID: "s1"},
+		"bad length": {Ref: "art_x", SessionID: "s1", Mime: "text/plain", Bytes: -1},
+	} {
+		_, err = s.PutNamed(ctx, bad, []byte("x"))
+		assert.True(t, domain.HasCode(err, domain.CodeInvalidParams), "%s: %v", name, err)
+	}
+	_, err = s.PutNamed(ctx, want, nil)
+	assert.True(t, domain.HasCode(err, domain.CodeInvalidParams), "no data")
+}
+
+// GetRange reads the bytes of a range and says the whole length: a range
+// inside, across the end, at the end and past it, an empty one, and the
+// refusals.
+func testGetRange(t *testing.T, s domain.ArtifactStore) {
+	data := []byte("0123456789abcdef")
+	a, err := s.Put(ctx, "s1", "text/plain", data, "u", t0)
+	require.NoError(t, err)
+	for _, c := range []struct {
+		off, n int64
+		want   string
+	}{
+		{0, 4, "0123"},
+		{10, 3, "abc"},
+		{12, 100, "cdef"},
+		{0, 100, string(data)},
+		{16, 4, ""},
+		{99, 4, ""},
+		{3, 0, ""},
+	} {
+		r, err := s.GetRange(ctx, "s1", a.Ref, c.off, c.n)
+		require.NoError(t, err, "off %d n %d", c.off, c.n)
+		assert.Equal(t, c.want, string(r.Data), "off %d n %d", c.off, c.n)
+		assert.EqualValues(t, len(data), r.Total)
+		assert.Equal(t, a, r.Artifact)
+	}
+	_, err = s.GetRange(ctx, "s1", a.Ref, -1, 4)
+	assert.True(t, domain.HasCode(err, domain.CodeInvalidParams), "%v", err)
+	_, err = s.GetRange(ctx, "s1", a.Ref, 0, -4)
+	assert.True(t, domain.HasCode(err, domain.CodeInvalidParams), "%v", err)
+	_, err = s.GetRange(ctx, "s1", "art_nope", 0, 4)
+	assert.True(t, domain.HasCode(err, "not_found.artifact"), "%v", err)
+	_, err = s.GetRange(ctx, "s2", a.Ref, 0, 4)
+	assert.True(t, domain.HasCode(err, "not_found.artifact"), "another home: %v", err)
+}
+
+// ExtraPutNamed is what a store that holds its bytes as they are adds to
+// the contract: the length a caller states is recorded as stated (a
+// sealing decorator's blob is longer than the plaintext it stands for).
+func ExtraPutNamed(t *testing.T, s domain.ArtifactStore) {
+	data := []byte("sealed bytes, longer than the plaintext they stand for")
+	want := domain.Artifact{Ref: domain.ArtifactRef([]byte("the plaintext")), SessionID: "s1", Mime: "text/plain", Bytes: 13, CreatedBy: "u1", CreatedAt: t0}
+	got, err := s.PutNamed(ctx, want, data)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	st, err := s.Stat(ctx, "s1", want.Ref)
+	require.NoError(t, err)
+	assert.EqualValues(t, 13, st.Bytes, "the length stated, not the data's")
+	r, err := s.GetRange(ctx, "s1", want.Ref, 0, 1000)
+	require.NoError(t, err)
+	assert.EqualValues(t, len(data), r.Total, "the range's total is the store's own")
 }

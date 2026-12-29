@@ -373,6 +373,9 @@ func (s *CoordinationStore) CreateSession(ctx context.Context, ses domain.Sessio
 			return err
 		}
 	}
+	if err := domain.CheckBootsScope(ses, boots); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.unlock()
 	if _, ok := s.sessions[ses.ID]; ok {
@@ -442,6 +445,7 @@ func (s *CoordinationStore) CreateSession(ctx context.Context, ses domain.Sessio
 		s.putAgent(&ac)
 	}
 	for _, m := range boots {
+		m.Content = domain.ContentOwner{} // never stored
 		s.insertMessage(m, m.DeliverAt)
 		s.notifyWork(domain.WorkNotice{AgentID: m.ToAgent, SessionID: m.SessionID})
 	}
@@ -528,6 +532,9 @@ func (s *CoordinationStore) EnsureRootInstance(ctx context.Context, inst domain.
 	if !ok {
 		return domain.Agent{}, false, domain.NotFound("session", a.SessionID)
 	}
+	if err := domain.CheckContentScope(*ses, "", inst.Content); err != nil {
+		return domain.Agent{}, false, err
+	}
 	if ses.Status == domain.SessionArchived {
 		return domain.Agent{}, false, domain.ErrSessionArchived(ses.ID)
 	}
@@ -610,6 +617,10 @@ func (s *CoordinationStore) JoinParticipant(ctx context.Context, sessionID strin
 	if !ok {
 		return domain.Participant{}, domain.NotFound("session", sessionID)
 	}
+	if err := domain.CheckContentScope(*ses, "", p.Content); err != nil {
+		return domain.Participant{}, err
+	}
+	p.Content = domain.ContentOwner{} // never stored
 	if ses.Status == domain.SessionArchived {
 		return domain.Participant{}, domain.ErrSessionArchived(sessionID)
 	}
@@ -895,7 +906,7 @@ func (s *CoordinationStore) StreamBacklog(ctx context.Context, q domain.StreamQu
 			e.PumpedAt != nil && !q.Delivered, !q.OlderThan.IsZero() && !e.CreatedAt.Before(q.OlderThan):
 			continue
 		}
-		out = append(out, domain.StreamEntry{Binding: b.ID, SessionID: b.Session, Stream: b.Target.Stream, Pos: e.Pos, Kind: e.Kind,
+		out = append(out, domain.StreamEntry{Content: e.Content, Binding: b.ID, SessionID: b.Session, Stream: b.Target.Stream, Pos: e.Pos, Kind: e.Kind,
 			Payload: s.payloadOf(e), For: e.For, TraceContext: e.TraceContext, CreatedAt: e.CreatedAt, Prev: prev})
 		if q.Limit > 0 && len(out) == q.Limit {
 			break
@@ -957,21 +968,21 @@ func (s *CoordinationStore) outsideSince(sessionID string, afterPos int64, limit
 		if b == nil || b.Session != sessionID {
 			continue
 		}
-		out = append(out, domain.OutsideEntry{Pos: e.Pos, Entry: domain.OutsideEmitted, Agent: e.AgentID, Kind: e.Kind,
+		out = append(out, domain.OutsideEntry{Content: e.Content, Pos: e.Pos, Entry: domain.OutsideEmitted, Agent: e.AgentID, Kind: e.Kind,
 			Payload: s.payloadOf(e), For: e.For, At: e.CreatedAt})
 	}
 	for _, m := range s.messages {
 		if m.SessionID != sessionID || m.Seq <= afterPos || m.FromAgent != "" || m.Via != nil || !domain.OutsidePostKind(m.Kind) {
 			continue
 		}
-		out = append(out, domain.OutsideEntry{Pos: m.Seq, Entry: domain.OutsidePosted, Agent: m.ToAgent, Kind: string(m.Kind),
+		out = append(out, domain.OutsideEntry{Content: m.Content, Pos: m.Seq, Entry: domain.OutsidePosted, Agent: m.ToAgent, Kind: string(m.Kind),
 			Payload: append(json.RawMessage(nil), m.Payload...), At: m.CreatedAt, Speaker: domain.CloneSpeaker(m.Speaker), MessageID: m.ID})
 	}
 	for _, ev := range s.events {
 		if ev.SessionID != sessionID || ev.Pos <= afterPos || ev.AgentID != "" || !domain.IsSessionFact(ev.Kind) {
 			continue
 		}
-		out = append(out, domain.OutsideEntry{Pos: ev.Pos, Entry: domain.OutsideFact, Kind: ev.Kind,
+		out = append(out, domain.OutsideEntry{Content: ev.Content, Pos: ev.Pos, Entry: domain.OutsideFact, Kind: ev.Kind,
 			Payload: append(json.RawMessage(nil), ev.Payload...), At: ev.At})
 	}
 	// by position alone: every kind's position is the one nextPos's, so none ties
@@ -1132,6 +1143,9 @@ func (s *CoordinationStore) ForkSession(ctx context.Context, cmd domain.ForkCmd,
 	if !ok {
 		return domain.Session{}, domain.NotFound("session", cmd.From)
 	}
+	if err := domain.CheckContentScope(*origin, "", cmd.Content); err != nil {
+		return domain.Session{}, err
+	}
 	if origin.Status == domain.SessionArchived {
 		return domain.Session{}, domain.ErrSessionArchived(cmd.From)
 	}
@@ -1158,20 +1172,21 @@ func (s *CoordinationStore) ForkSession(ctx context.Context, cmd domain.ForkCmd,
 	// returns them; the fork's rows hold the origin's stored bytes, by
 	// origin position (stored), and read them with the plan's Rekey
 	stored := map[int64]json.RawMessage{}
+	storedRef := map[int64]string{} // the name each stored blob is kept under, shared with the origin's
 	for _, steps := range s.steps {
 		for _, st := range steps {
 			if inSession[st.AgentID] {
 				src.Steps = append(src.Steps, s.readSteps([]domain.TurnStep{st})[0])
-				stored[st.Pos] = st.Entries
+				stored[st.Pos], storedRef[st.Pos] = st.Entries, st.EntriesDigest
 			}
 		}
 	}
 	for _, e := range s.outbox {
 		if inSession[e.AgentID] {
 			ec := *e
-			ec.Payload = s.payloadOf(e)
+			ec.Payload, ec.PayloadDigest = s.payloadOf(e), ""
 			src.Outbox = append(src.Outbox, ec)
-			stored[e.Pos] = e.Payload
+			stored[e.Pos], storedRef[e.Pos] = e.Payload, e.PayloadDigest
 		}
 	}
 	src.Rekey = s.rekeys[cmd.From]
@@ -1228,13 +1243,22 @@ func (s *CoordinationStore) ForkSession(ctx context.Context, cmd domain.ForkCmd,
 	for _, st := range plan.Steps {
 		key := stepKey(st.AgentID, st.Epoch)
 		sc := cloneSteps([]domain.TurnStep{st})[0]
-		sc.Entries = stored[plan.OriginPos[st.Pos]] // shared, not copied
+		origin := plan.OriginPos[st.Pos]
+		sc.Entries, sc.EntriesDigest = stored[origin], storedRef[origin] // shared, not copied
+		if plan.OwnBlob[st.Pos] {
+			// a sealed fork's own bytes: the codec renamed the ids inside them
+			sc.Entries, sc.EntriesDigest = s.blobRef(st.EntriesDigest, st.Entries)
+		}
 		s.addStep(key, sc)
 	}
 	s.markOpenTurns(plan.Agents)
 	for _, e := range plan.Outbox {
 		ec := e
-		ec.Payload = stored[plan.OriginPos[e.Pos]]
+		origin := plan.OriginPos[e.Pos]
+		ec.Payload, ec.PayloadDigest = stored[origin], storedRef[origin]
+		if plan.OwnBlob[e.Pos] {
+			ec.Payload, ec.PayloadDigest = s.blobRef(e.PayloadDigest, e.Payload)
+		}
 		s.addOutbox(&ec)
 	}
 	if plan.Rekey.IDs != nil {
@@ -1299,6 +1323,9 @@ func (s *CoordinationStore) ImportSession(ctx context.Context, cmd domain.Import
 	if err != nil {
 		return domain.Session{}, err
 	}
+	if err := domain.CheckContentScope(plan.Session, "", cmd.Content); err != nil {
+		return domain.Session{}, err
+	}
 	for _, a := range plan.Agents {
 		if _, ok := s.agents[a.ID]; ok {
 			return domain.Session{}, domain.New(domain.CodeDuplicate, fmt.Sprintf("agent %q already exists", a.ID))
@@ -1330,13 +1357,13 @@ func (s *CoordinationStore) ImportSession(ctx context.Context, cmd domain.Import
 	for _, st := range plan.Steps {
 		key := stepKey(st.AgentID, st.Epoch)
 		sc := cloneSteps([]domain.TurnStep{st})[0]
-		sc.Entries = s.blob(st.Entries) // the session's own bytes
+		sc.Entries, sc.EntriesDigest = s.blobRef(st.EntriesDigest, st.Entries) // the session's own bytes
 		s.addStep(key, sc)
 	}
 	s.markOpenTurns(plan.Agents)
 	for _, e := range plan.Outbox {
 		ec := e
-		ec.Payload = s.blob(e.Payload)
+		ec.Payload, ec.PayloadDigest = s.blobRef(e.PayloadDigest, e.Payload)
 		s.addOutbox(&ec)
 	}
 	for _, ev := range plan.Events {
@@ -1441,6 +1468,8 @@ func (s *CoordinationStore) AppendEvents(ctx context.Context, sessionID string, 
 	defer s.unlock()
 	if ses, ok := s.sessions[sessionID]; !ok {
 		return domain.NotFound("session", sessionID)
+	} else if err := domain.CheckEventsScope(*ses, events); err != nil {
+		return err
 	} else if ses.Status == domain.SessionArchived {
 		return domain.ErrSessionArchived(sessionID)
 	}
@@ -1514,6 +1543,12 @@ func (s *CoordinationStore) InsertMessage(ctx context.Context, m domain.Message,
 	}
 	s.mu.Lock()
 	defer s.unlock()
+	if ses := s.sessions[m.SessionID]; ses != nil {
+		if err := domain.CheckContentScope(*ses, "", m.Content); err != nil {
+			return 0, false, err
+		}
+	}
+	m.Content = domain.ContentOwner{} // never stored
 	to, ok := s.agents[m.ToAgent]
 	if !ok {
 		if ses := s.sessions[m.SessionID]; ses != nil && ses.Status == domain.SessionArchived {
@@ -1885,6 +1920,11 @@ func (s *CoordinationStore) CommitStep(ctx context.Context, c domain.StepCommit,
 	if !ok {
 		return domain.NotFound("agent", c.AgentID)
 	}
+	if ses, ok := s.sessions[a.SessionID]; ok {
+		if err := domain.CheckContentScope(*ses, c.SessionID, c.Content); err != nil {
+			return err
+		}
+	}
 	if a.Status == domain.AgentClosed {
 		return domain.Conflict(domain.CodeAgentClosed, fmt.Sprintf("agent %q is closed", a.ID)).WithRetryable(false)
 	}
@@ -2082,9 +2122,10 @@ func (s *CoordinationStore) CommitStep(ctx context.Context, c domain.StepCommit,
 	sessionStep := ses.Meter.Get(domain.CounterSteps) + 1
 	ses.Meter = ses.Meter.Plus(added)
 	a.LastSessionStep = sessionStep
+	entries, entriesRef := s.blobRef(c.EntriesDigest, c.Out.Recorded)
 	s.addStep(key, domain.TurnStep{
 		AgentID: a.ID, Epoch: c.Epoch, Step: c.Step, Pos: stepPos, SessionStep: sessionStep,
-		Entries:   s.blob(c.Out.Recorded),
+		Entries: entries, EntriesDigest: entriesRef,
 		Processed: append([]int64(nil), c.Out.Consumed...), Meter: added, Final: c.Out.Done, CommittedAt: now,
 		Notes: notesOrNil(c.Out.Notes), Projection: append(json.RawMessage(nil), c.Out.Projection...),
 	})
@@ -2131,8 +2172,9 @@ func (s *CoordinationStore) CommitStep(ctx context.Context, c domain.StepCommit,
 				s.notifyWork(domain.WorkNotice{AgentID: m.ToAgent, SessionID: m.SessionID, NodeHint: c.Node})
 			}
 		case x.To.IsOutside():
+			payload, payloadRef := s.blobRef(x.Digest, x.Body)
 			ec := domain.OutboxEvent{AgentID: x.To.OutsideActor(a.ID), Epoch: c.Epoch, For: x.For, Kind: x.Type,
-				Payload: s.blob(x.Body), TraceContext: x.Trace, CreatedAt: now, Pos: s.nextPos(a.SessionID), Speaker: domain.CloneSpeaker(x.Speaker)}
+				Payload: payload, PayloadDigest: payloadRef, TraceContext: x.Trace, CreatedAt: now, Pos: s.nextPos(a.SessionID), Speaker: domain.CloneSpeaker(x.Speaker)}
 			if ec.AgentID != a.ID {
 				ec.Epoch = s.agents[ec.AgentID].Epoch // a root's stream, at its epoch (the supervisor's reply, §7.8)
 			}
@@ -2442,8 +2484,9 @@ func (s *CoordinationStore) recordOutcome(ses *domain.Session, now time.Time) {
 		}
 	}
 	payload, _ := json.Marshal(domain.Outcome{Status: domain.OutcomeStatusFor(reason), EndReason: reason})
+	stored, ref := s.blobRef("", payload)
 	s.addOutbox(&domain.OutboxEvent{AgentID: entry.ID, Epoch: entry.Epoch, Pos: s.nextPos(ses.ID),
-		Kind: domain.KindOutcome, Payload: s.blob(payload), CreatedAt: now})
+		Kind: domain.KindOutcome, Payload: stored, PayloadDigest: ref, CreatedAt: now})
 }
 
 func (s *CoordinationStore) LoadSteps(ctx context.Context, agentID string, epoch int64) ([]domain.TurnStep, error) {
@@ -2498,7 +2541,7 @@ func (s *CoordinationStore) ActorLedger(ctx context.Context, sessionID, agentID 
 
 // actorEntry joins an index row to its ledger row; caller holds the lock.
 func (s *CoordinationStore) actorEntry(r domain.ActorIndexRow) domain.ActorEntry {
-	e := domain.ActorEntry{Index: r.Index, Kind: domain.ActorEntryKindOf(r.Entry), Entry: r.Entry, Epoch: r.Epoch, Step: r.Step, Pos: r.Pos}
+	e := domain.ActorEntry{Content: s.ownerOf(s.agentSession(r.AgentID)), Index: r.Index, Kind: domain.ActorEntryKindOf(r.Entry), Entry: r.Entry, Epoch: r.Epoch, Step: r.Step, Pos: r.Pos}
 	switch r.Entry {
 	case "processed", domain.EntryWithdrawn, "message":
 		for _, m := range s.messages {
@@ -2694,7 +2737,7 @@ func (s *CoordinationStore) removeRows(sessionID string) {
 	for _, e := range s.outbox {
 		if agents[e.AgentID] {
 			positions[e.Pos] = true
-			refs[domain.BlobRef(e.Payload)] = true
+			refs[blobKey(e.PayloadDigest, e.Payload)] = true
 			continue
 		}
 		outbox = append(outbox, e)
@@ -2713,7 +2756,7 @@ func (s *CoordinationStore) removeRows(sessionID string) {
 		if len(steps) > 0 && agents[steps[0].AgentID] {
 			for _, st := range steps {
 				positions[st.Pos] = true
-				refs[domain.BlobRef(st.Entries)] = true
+				refs[blobKey(st.EntriesDigest, st.Entries)] = true
 			}
 			delete(s.steps, k)
 		}
@@ -2740,11 +2783,11 @@ func (s *CoordinationStore) removeRows(sessionID string) {
 	delete(refs, "")
 	if len(refs) > 0 {
 		for _, e := range s.outbox {
-			delete(refs, domain.BlobRef(e.Payload))
+			delete(refs, blobKey(e.PayloadDigest, e.Payload))
 		}
 		for _, steps := range s.steps {
 			for _, st := range steps {
-				delete(refs, domain.BlobRef(st.Entries))
+				delete(refs, blobKey(st.EntriesDigest, st.Entries))
 			}
 		}
 		for ref := range refs {
@@ -2753,19 +2796,33 @@ func (s *CoordinationStore) removeRows(sessionID string) {
 	}
 }
 
-// blob is raw stored once (domain.BlobRef): the bytes every row with this
-// content holds; nil for none. Caller holds the lock.
-func (s *CoordinationStore) blob(raw json.RawMessage) json.RawMessage {
-	ref := domain.BlobRef(raw)
+// blobKey is the name a row's blob is stored under: the digest the row was
+// written with (a sealing decorator's keyed digest of the plaintext, D2),
+// else the SHA-256 of its bytes.
+func blobKey(digest string, raw json.RawMessage) string {
+	if digest != "" {
+		return digest
+	}
+	return domain.BlobRef(raw)
+}
+
+// blobRef is raw stored once under the name digest gives it ("": the
+// bytes' SHA-256), the bytes every row with this name holds, and the name
+// it was stored under, which the row keeps for the garbage rule. Two rows
+// with one name share one stored slice, whatever the bytes of the second
+// were: equal plaintext in one scope is equal content. nil for none.
+// Caller holds the lock.
+func (s *CoordinationStore) blobRef(digest string, raw json.RawMessage) (json.RawMessage, string) {
+	ref := blobKey(digest, raw)
 	if ref == "" {
-		return nil
+		return nil, ""
 	}
 	if b, ok := s.blobs[ref]; ok {
-		return b
+		return b, ref
 	}
 	b := append(json.RawMessage(nil), raw...)
 	s.blobs[ref] = b
-	return b
+	return b, ref
 }
 
 // rekeyOf is the rekey-on-read of agentID's session (zero unless it is a
@@ -2783,6 +2840,7 @@ func (s *CoordinationStore) readSteps(in []domain.TurnStep) []domain.TurnStep {
 	out := cloneSteps(in)
 	for i := range out {
 		out[i].Entries = s.rekeyOf(out[i].AgentID).JSON(out[i].Pos, out[i].Entries)
+		out[i].EntriesDigest = "" // the name of the stored bytes, which a re-key may have changed
 	}
 	return out
 }
@@ -2914,9 +2972,29 @@ func outboxPos(e *domain.OutboxEvent) int64 { return e.Pos }
 func eventPos(e ledgerEvent) int64          { return e.Pos }
 func refPos(r stepRef) int64                { return r.pos }
 
+// agentSession is the session an agent belongs to ("" for none). Caller
+// holds the lock.
+func (s *CoordinationStore) agentSession(agentID string) string {
+	if a, ok := s.agents[agentID]; ok {
+		return a.SessionID
+	}
+	return ""
+}
+
+// ownerOf is the owner of a session's content, the scope every row of the
+// session carries (read with it, as the SQL stores read their content_scope
+// column). Zero for a session this store does not know. Caller holds the lock.
+func (s *CoordinationStore) ownerOf(sessionID string) domain.ContentOwner {
+	if ses, ok := s.sessions[sessionID]; ok {
+		return domain.ContentOwnerOf(*ses)
+	}
+	return domain.ContentOwner{}
+}
+
 // addMessage stores a message (one with a processed position joins the
 // consumed ones). Caller holds the lock.
 func (s *CoordinationStore) addMessage(m *domain.Message) {
+	m.Content = s.ownerOf(m.SessionID)
 	s.messages = append(s.messages, m)
 	r := s.sessionRowsOf(m.SessionID)
 	r.messages = insertBy(r.messages, m, msgSeq)
@@ -2933,6 +3011,9 @@ func (s *CoordinationStore) noteProcessed(m *domain.Message) {
 
 // addOutbox stores an outbox row, in its agent's session. Caller holds the lock.
 func (s *CoordinationStore) addOutbox(e *domain.OutboxEvent) {
+	if a, ok := s.agents[e.AgentID]; ok {
+		e.Content = s.ownerOf(a.SessionID)
+	}
 	s.outbox = append(s.outbox, e)
 	if a, ok := s.agents[e.AgentID]; ok {
 		r := s.sessionRowsOf(a.SessionID)
@@ -2942,6 +3023,7 @@ func (s *CoordinationStore) addOutbox(e *domain.OutboxEvent) {
 
 // addEvent stores a ledger event. Caller holds the lock.
 func (s *CoordinationStore) addEvent(ev ledgerEvent) {
+	ev.Content = s.ownerOf(ev.SessionID)
 	s.events = append(s.events, ev)
 	r := s.sessionRowsOf(ev.SessionID)
 	r.events = insertBy(r.events, ev, eventPos)
@@ -2949,6 +3031,9 @@ func (s *CoordinationStore) addEvent(ev ledgerEvent) {
 
 // addStep stores a step under key, in its agent's session. Caller holds the lock.
 func (s *CoordinationStore) addStep(key string, st domain.TurnStep) {
+	if a, ok := s.agents[st.AgentID]; ok {
+		st.SessionID, st.Content = a.SessionID, s.ownerOf(a.SessionID)
+	}
 	s.steps[key] = append(s.steps[key], st)
 	if a, ok := s.agents[st.AgentID]; ok {
 		r := s.sessionRowsOf(a.SessionID)
@@ -3012,8 +3097,10 @@ func (s *CoordinationStore) ledgerSince(sessionID string, afterPos_ int64, limit
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}
+	owner := s.ownerOf(sessionID)
 	for i := range out {
 		out[i].OriginPos, out[i].ForkPoint = s.originPos[out[i].Pos], s.forkPoint(sessionID, out[i].Pos)
+		out[i].Content = owner
 	}
 	return out
 }
@@ -3051,8 +3138,10 @@ func (s *CoordinationStore) ledgerEvents(sessionID string, kinds []string, after
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}
+	owner := s.ownerOf(sessionID)
 	for i := range out {
 		out[i].OriginPos, out[i].ForkPoint = s.originPos[out[i].Pos], s.forkPoint(sessionID, out[i].Pos)
+		out[i].Content = owner
 	}
 	return out
 }
@@ -3369,6 +3458,7 @@ func (s *CoordinationStore) insertMessage(m domain.Message, now time.Time) int64
 
 // ledgerEvent is a typed platform decision at its ledger position.
 type ledgerEvent struct {
+	Content   domain.ContentOwner
 	Pos       int64
 	SessionID string
 	AgentID   string
@@ -3516,6 +3606,7 @@ func orNoAddresses(as []domain.Address) []domain.Address {
 
 // putAgent stores a, and links it to its parent. Caller holds the lock.
 func (s *CoordinationStore) putAgent(a *domain.Agent) {
+	a.Content = s.ownerOf(a.SessionID)
 	s.agents[a.ID] = a
 	if a.ParentID != "" {
 		s.kids[a.ParentID] = append(s.kids[a.ParentID], a.ID)

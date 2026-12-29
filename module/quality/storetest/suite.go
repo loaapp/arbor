@@ -604,7 +604,7 @@ func SampleReplay(run, c, arm string, at time.Time) quality.Replay {
 		Meter:   domain.Meter{"cost_micros": 1200, "steps": 3}, Until: quality.UntilMet, EndReason: quality.EndUntil, At: at, Fed: 3, State: quality.ReplayDone,
 		Simulated: &quality.Simulated{Session: "u-" + c + "-" + arm, Turns: 2, Outcome: quality.OutcomeMet, Reason: "it ships Monday", CostMicros: 40},
 		Transcript: "The session's ledger up to the end of the part to judge (positions 14 to 20), one step a line.\n" +
-			match.WindowBegins + ": positions 14 to 20, the whole session ===\n  front step 2: called lookup {\"order\":\"A1\"} → shipped\n" + match.WindowEnds + " ===\n"}
+			match.WindowBegins + ": positions 14 to 20, the whole session ===\n  front step 2: called lookup {\"order\":\"A1\"} → shipped\n" + match.WindowEnds + " ===\n"}.PlacedIn("shop", "")
 }
 
 func testReplayUpsert(t *testing.T, s quality.Store) {

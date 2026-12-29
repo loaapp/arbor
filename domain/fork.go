@@ -73,7 +73,12 @@ type ForkedPayload struct {
 // new id per origin agent (forks never collide with their origin or each
 // other) and per origin subscription.
 type ForkCmd struct {
-	From string // the origin session
+	// Content is the scope the origin's content is sealed under, taken
+	// from the origin session the caller holds; the fork keeps it. The
+	// store refuses one that is not the origin row's
+	// (conflict.content_scope); zero states none.
+	Content ContentOwner `json:"-"`
+	From    string       // the origin session
 	// At is where the copy stops, inclusive: the end of a write of the
 	// origin (LedgerEntry.ForkPoint), else the fork is refused
 	// (ErrForkPosition).
@@ -127,6 +132,12 @@ type ForkCmd struct {
 	// fork calls (LifecycleCall.AsOf). Zero: the modules copy what they
 	// hold when told.
 	AsOf time.Time
+	// Rewrites are the sealed values a sealing codec wrote in place of the
+	// origin's, which renamed the ids inside them (wave C4, ForkRewrites);
+	// non-nil makes the fork a sealed one: the store renames only the
+	// clear head of a value, keeps no rekey-on-read and takes States from
+	// Rewrites. nil on a node that seals nothing.
+	Rewrites *ForkRewrites `json:"-"`
 }
 
 // Validate checks the command's shape; the store checks it against the
@@ -425,6 +436,13 @@ type ForkPlan struct {
 	// of the fork returns), but a store shares the origin's bytes by
 	// content address and re-keys them on read with Rekey.
 	Rekey ForkRekey
+	// OwnBlob is, for a sealed fork (ForkCmd.Rewrites), the fork positions
+	// of the steps and outbox rows whose entries or payload the codec wrote
+	// anew: the plan's bytes are the fork's own blob, not the origin's
+	// shared one.
+	OwnBlob map[int64]bool
+	// originAgent maps a fork agent's id to its origin's.
+	originAgent map[string]string
 }
 
 // ForkRekey is a fork's rekey-on-read (model.md §2.12 "Fork"): a fork copies
@@ -1002,6 +1020,13 @@ func PlanFork(src ForkSource, cmd ForkCmd, now time.Time, alloc func() int64) (F
 	fork, _ := json.Marshal(ForkPayload{Fork: cmd.NewID, At: at})
 	plan.OriginEvent = ForkEventRow{Pos: alloc(), Kind: LedgerEventFork, Payload: fork, At: now}
 
+	// a sealed fork's values are the codec's, renamed in plaintext
+	plan.originAgent = make(map[string]string, len(ids))
+	for o, n := range ids {
+		plan.originAgent[n] = o
+	}
+	plan.applyRewrites(cmd.Rewrites)
+
 	// born in the state its actors put it in: when every actor it copies
 	// is closed as of At, nothing would ever close it, so it is closed in
 	// the same write, as a session is with its last actor
@@ -1077,20 +1102,26 @@ func ForestPlaces(agents []Agent) map[string]string {
 		byID[a.ID] = a
 	}
 	out := make(map[string]string, len(agents))
-	var place func(a Agent, depth int) string
-	place = func(a Agent, depth int) string {
-		if p, ok := out[a.ID]; ok {
-			return p
-		}
-		p := "/" + a.Template() + ":" + a.Name + ":" + a.InstanceKey
-		if parent, ok := byID[a.ParentID]; ok && depth < 64 {
-			p = place(parent, depth+1) + p
-		}
-		out[a.ID] = p
-		return p
-	}
+	// A place is the actor's own segment under at most sixty-four of its
+	// parents, climbed afresh for each actor and never taken from another's
+	// climb, so it depends on the forest alone, never on the order the actors
+	// are listed in (a memo seeded from a cut climb made it so). The cut also
+	// ends a cycle.
 	for _, a := range agents {
-		place(a, 0)
+		segs := make([]string, 0, 8)
+		for cur, depth := a, 0; ; depth++ {
+			segs = append(segs, "/"+cur.Template()+":"+cur.Name+":"+cur.InstanceKey)
+			parent, ok := byID[cur.ParentID]
+			if !ok || depth >= 64 {
+				break
+			}
+			cur = parent
+		}
+		var sb strings.Builder
+		for i := len(segs) - 1; i >= 0; i-- {
+			sb.WriteString(segs[i])
+		}
+		out[a.ID] = sb.String()
 	}
 	return out
 }
