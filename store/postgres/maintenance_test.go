@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"fmt"
+	"sort"
 	"testing"
 	"time"
 
@@ -37,6 +38,85 @@ func readMaintenance(t *testing.T, s *postgres.CoordinationStore) postgres.Maint
 	return m
 }
 
+// execFlushed runs stmt on one connection and has that connection report
+// its table statistics at once (pg_stat_force_next_flush: a backend's
+// counts reach pg_stat_user_tables only when it flushes them, at most once
+// a second otherwise), so n_mod_since_analyze is what the statement made
+// without a wait.
+func execFlushed(t *testing.T, pool *pgxpool.Pool, stmt string) {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := pool.Acquire(ctx)
+	require.NoError(t, err)
+	defer conn.Release()
+	_, err = conn.Exec(ctx, stmt)
+	require.NoError(t, err)
+	for i := 0; i < 2; i++ {
+		_, err = conn.Exec(ctx, `SELECT pg_stat_force_next_flush()`)
+		require.NoError(t, err)
+	}
+}
+
+// modSinceAnalyze is what the server counts as changed since the table's
+// last analyze, read after a flush on a connection of its own.
+func modSinceAnalyze(t *testing.T, pool *pgxpool.Pool, table string) int64 {
+	t.Helper()
+	var n int64
+	require.NoError(t, pool.QueryRow(context.Background(),
+		`SELECT n_mod_since_analyze FROM pg_stat_user_tables WHERE relname = $1`, table).Scan(&n))
+	return n
+}
+
+// Autovacuum analyzes a table once n_mod_since_analyze passes the table's
+// autovacuum_analyze_threshold (its storage parameter, else the server's
+// setting, 50) plus autovacuum_analyze_scale_factor (likewise, 0.1) times
+// its rows. A table grown past a page that is not yet past that is not
+// overdue and raises nothing (a ledger_blob of 30 wide rows is five pages
+// and waits for the 51st change); the same table past it, with autovacuum
+// kept from it, is. The table's own storage parameters decide, not the
+// server's: a threshold of 10 makes the 30-row table overdue, and one of
+// 1000 makes the 200-row table not.
+func TestMaintenance_NeverAnalyzedOnlyWhenOverdue(t *testing.T) {
+	ctx := context.Background()
+	pool := newPool(t)
+	s := maintenanceStore(t, pool)
+	wide := func(table string, rows int) {
+		execFlushed(t, pool, fmt.Sprintf(
+			`INSERT INTO %s SELECT g, repeat('x', 1500) FROM generate_series(1, %d) g`, table, rows))
+	}
+	blocks := func(table string) int64 {
+		var n int64
+		require.NoError(t, pool.QueryRow(ctx, `SELECT pg_relation_size($1::regclass) / current_setting('block_size')::int`, table).Scan(&n))
+		return n
+	}
+
+	_, err := pool.Exec(ctx, `
+		CREATE TABLE maint_few (id int, pad text) WITH (autovacuum_enabled = off);
+		CREATE TABLE maint_many (id int, pad text) WITH (autovacuum_enabled = off);
+		CREATE TABLE maint_low (id int, pad text) WITH (autovacuum_enabled = off, autovacuum_analyze_threshold = 10, autovacuum_analyze_scale_factor = 0);
+		CREATE TABLE maint_high (id int, pad text) WITH (autovacuum_enabled = off, autovacuum_analyze_threshold = 1000);`)
+	require.NoError(t, err)
+	wide("maint_few", 30)
+	wide("maint_many", 200)
+	wide("maint_low", 30)
+	wide("maint_high", 200)
+	for _, tbl := range []string{"maint_few", "maint_many", "maint_low", "maint_high"} {
+		require.Greater(t, blocks(tbl), int64(1), tbl+" is past a page")
+	}
+	require.EqualValues(t, 30, modSinceAnalyze(t, pool, "maint_few"))
+	require.EqualValues(t, 200, modSinceAnalyze(t, pool, "maint_many"))
+
+	m := readMaintenance(t, s)
+	assert.Equal(t, []string{"maint_low", "maint_many"}, sortedCopy(m.NeverAnalyzed),
+		"past a page and past its own threshold: 200 > 50 + 0.1 * 0, 30 > 10 + 0; 30 <= 50 and 200 <= 1000 are not overdue")
+}
+
+func sortedCopy(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return out
+}
+
 // A freshly migrated database has nothing to say: autovacuum on, its
 // statistics collected, no table disabled or grown. A table grown past a
 // page with autovacuum disabled on it and never analyzed is in both lists
@@ -56,13 +136,12 @@ func TestMaintenance_TheSchemasTables(t *testing.T) {
 	m := readMaintenance(t, s)
 	assert.Equal(t, postgres.Maintenance{Autovacuum: true, TrackCounts: true, Schema: "public"}, m, "a fresh database")
 
-	_, err := pool.Exec(ctx, `
+	execFlushed(t, pool, `
 		CREATE TABLE maint_grown (id int, pad text) WITH (autovacuum_enabled = off);
 		INSERT INTO maint_grown SELECT g, repeat('x', 200) FROM generate_series(1, 2000) g;
 		CREATE TABLE maint_also (id int) WITH (autovacuum_enabled = false);
 		CREATE TABLE maint_tiny (id int);
 		INSERT INTO maint_tiny VALUES (1);`)
-	require.NoError(t, err)
 	type size struct{ relpages, blocks int64 }
 	sizes := map[string]size{}
 	rows, err := pool.Query(ctx, `SELECT relname::text, relpages, pg_relation_size(oid) / current_setting('block_size')::int
@@ -140,13 +219,12 @@ func TestMaintenance_TheServersAutovacuum(t *testing.T) {
 func TestMaintenance_NoStatisticsCollected(t *testing.T) {
 	ctx := context.Background()
 	pool := newPool(t)
-	_, err := pool.Exec(ctx, `
+	execFlushed(t, pool, `
 		CREATE TABLE maint_grown (id int, pad text) WITH (autovacuum_enabled = off);
 		INSERT INTO maint_grown SELECT g, repeat('x', 200) FROM generate_series(1, 2000) g;`)
-	require.NoError(t, err)
 	var db string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT current_database()`).Scan(&db))
-	_, err = pool.Exec(ctx, fmt.Sprintf(`ALTER DATABASE %s SET track_counts = off`, pgx.Identifier{db}.Sanitize()))
+	_, err := pool.Exec(ctx, fmt.Sprintf(`ALTER DATABASE %s SET track_counts = off`, pgx.Identifier{db}.Sanitize()))
 	require.NoError(t, err)
 
 	off, err := pgxpool.NewWithConfig(ctx, pool.Config().Copy())
@@ -172,10 +250,9 @@ func TestMaintenance_NoStatisticsCollected(t *testing.T) {
 func TestMaintenance_ARoleWithNoRights(t *testing.T) {
 	ctx := context.Background()
 	pool := newPool(t)
-	_, err := pool.Exec(ctx, `
+	execFlushed(t, pool, `
 		CREATE TABLE maint_grown (id int, pad text) WITH (autovacuum_enabled = off);
 		INSERT INTO maint_grown SELECT g, repeat('x', 200) FROM generate_series(1, 2000) g;`)
-	require.NoError(t, err)
 	owner := readMaintenance(t, maintenanceStore(t, pool))
 	require.Equal(t, []string{"maint_grown"}, owner.Disabled)
 	require.Equal(t, []string{"maint_grown"}, owner.NeverAnalyzed)
@@ -183,7 +260,7 @@ func TestMaintenance_ARoleWithNoRights(t *testing.T) {
 	var db string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT current_database()`).Scan(&db))
 	role := "nobody_" + db
-	_, err = pool.Exec(ctx, fmt.Sprintf(`CREATE ROLE %s LOGIN PASSWORD 'nobody'`, pgx.Identifier{role}.Sanitize()))
+	_, err := pool.Exec(ctx, fmt.Sprintf(`CREATE ROLE %s LOGIN PASSWORD 'nobody'`, pgx.Identifier{role}.Sanitize()))
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		if _, err := pool.Exec(context.Background(), `DROP ROLE `+pgx.Identifier{role}.Sanitize()); err != nil {
@@ -240,10 +317,9 @@ func TestMaintenance_AClosedPoolIsUnavailable(t *testing.T) {
 func TestMaintenance_TheSizeReadBesideLocks(t *testing.T) {
 	ctx := context.Background()
 	pool := newPool(t)
-	_, err := pool.Exec(ctx, `
+	execFlushed(t, pool, `
 		CREATE TABLE maint_grown (id int, pad text) WITH (autovacuum_enabled = off);
 		INSERT INTO maint_grown SELECT g, repeat('x', 200) FROM generate_series(1, 2000) g;`)
-	require.NoError(t, err)
 	s := maintenanceStore(t, pool)
 
 	// a hang guard: a read that waited where it must not would fail here
