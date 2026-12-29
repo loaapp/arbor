@@ -210,6 +210,11 @@ func (c *SourceCipher) Decrypt(ctx context.Context, scope domain.ScopeKey, id st
 	return out, nil
 }
 
+// KeySource is the source the cipher was made over: what content is sealed
+// with by default on a node whose secret plane has this cipher, so one
+// source backs both and an erase's key destruction reaches content.
+func (c *SourceCipher) KeySource() domain.KeySource { return c.src }
+
 // Destroy implements domain.Destroyer through the key source.
 func (c *SourceCipher) Destroy(ctx context.Context, scope domain.ScopeKey) error {
 	c.drop(scope)

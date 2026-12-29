@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 
-	contentcipher "github.com/loaapp/arbor/content/cipher"
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/secrets"
 )
@@ -51,16 +50,6 @@ func checkContentMode(ctx context.Context, plane *secrets.Plane, sealed bool, da
 	}
 	logger.InfoContext(ctx, "the environment's content mode is recorded", slog.String("content_mode", mode))
 	return nil
-}
-
-// sealingCipher is the cipher the node seals content with: the one given
-// (WithContentCipher), else the built-in cipher over the key source given
-// (WithContentKeySource).
-func (d *Deps) sealingCipher(clock domain.Clock) domain.ContentCipher {
-	if d.ContentCipher != nil {
-		return d.ContentCipher
-	}
-	return contentcipher.New(d.ContentKeySource, clock)
 }
 
 // storeBase is the store a content codec sits over, however many deep: the

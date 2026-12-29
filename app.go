@@ -24,6 +24,7 @@ import (
 	contentkernel "github.com/loaapp/arbor/content/kernel"
 	"github.com/loaapp/arbor/credentials/awsfed"
 	"github.com/loaapp/arbor/directory"
+	directorysealed "github.com/loaapp/arbor/directory/sealed"
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/httpapi"
 	"github.com/loaapp/arbor/loop"
@@ -125,11 +126,18 @@ type App struct {
 	// (WithCipher; domain.IdentityCipher when nothing is wired).
 	Cipher domain.Cipher
 	// ContentKeySource and ContentCipher are the choices of
-	// WithContentKeySource and WithContentCipher, nil when not given. Wave
-	// C1 of content encryption only keeps them: nothing seals through them
-	// yet (docs/2026-12-26-design-content-encryption.md §15).
+	// WithContentKeySource and WithContentCipher, nil when not given.
 	ContentKeySource domain.KeySource
 	ContentCipher    domain.ContentCipher
+	// Content is the cipher this node seals content with (the one given,
+	// else the built-in over the given key source, else over the secret
+	// plane's own: one source backs both), nil when it stores content in
+	// clear (docs/2026-12-26-design-content-encryption.md §14).
+	Content domain.ContentCipher
+	// Warnings are what is wrong with how the node runs, decided at boot
+	// (a clear node's content_in_clear, the dev token secret): what the
+	// node's reflection and the console's Overview show.
+	Warnings []domain.NodeWarning
 	// SecretPlane is the secret plane's records over Stores.Secrets, and
 	// Secrets the node's resolver: the chain over the plane, then the
 	// node's environment or what WithSecretResolver wired
@@ -399,8 +407,8 @@ type Deps struct {
 	DevEnvRefs       []string
 	ModuleAfter      func(time.Duration) <-chan time.Time // the waits of the schedules, quality, connections and outbound modules' loops (WithModuleAfter, the tests' seam); nil = the wall's
 	Cipher           domain.Cipher                        // seals values at rest by scope (WithCipher); nil = domain.IdentityCipher
-	ContentKeySource domain.KeySource                     // the keys content is to be sealed with (WithContentKeySource); kept only, nothing seals yet (C1)
-	ContentCipher    domain.ContentCipher                 // replaces the built-in content cipher (WithContentCipher); kept only, nothing seals yet (C1)
+	ContentKeySource domain.KeySource                     // the keys content is sealed with (WithContentKeySource); nil: the secret plane's own cipher's
+	ContentCipher    domain.ContentCipher                 // replaces the built-in content cipher (WithContentCipher)
 	Pricer           price.Pricer                         // asked before the live sheet and the built-in rates
 	ToolPricer       price.ToolPricer                     // asked before the live sheet and the built-in rates
 	ToolSources      []loop.ToolSource                    // offered beside the tools file's registry
@@ -651,6 +659,25 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		_ = stores.Close(ctx)
 		return nil, err
 	}
+	// How the node holds content (docs/2026-12-26-design-content-encryption.md
+	// §14): sealed by one key source that also backs the secret plane's
+	// cipher unless an embedder gave another (an erase destroys both), or in
+	// clear with a warning. The environment keeps the mode it was made in
+	// (checkContentMode), and a node of the other refuses it. The directory
+	// is sealed here, since the authenticator below reads it.
+	content, err := planContent(ctx, cfg, deps, cipher, clock, logger)
+	if err != nil {
+		_ = stores.Close(ctx)
+		return nil, err
+	}
+	database := cfg.storeAddresses()[domain.StoreCoordination]
+	if err := checkContentMode(ctx, secretPlane, content.sealed, database, logger); err != nil {
+		_ = stores.Close(ctx)
+		return nil, err
+	}
+	if content.sealed && stores.Directory != nil {
+		stores.Directory = directorysealed.Wrap(stores.Directory, content.cipher)
+	}
 	// The outside identity issuer (--identity-issuer): its file checked
 	// against the node's operator audiences and audience-scope rows, its
 	// key set fetched at boot (a failure a warning, below).
@@ -684,7 +711,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	usersOn := slices.Contains(chain, "users")
 	// what is wrong with how the node runs: logged at boot, on the node's
 	// reflection (GET /v1/admin/nodes) and /healthz's operator view
-	var warnings []domain.NodeWarning
+	warnings := slices.Clone(content.warnings)
 	if usersOn && cfg.Secret == devSecret {
 		w := domain.NodeWarning{Code: domain.WarningDevSecret,
 			Reason: "managed identities are on with the development token secret: anyone can forge a token; set --secret (ARBOR_SECRET)"}
@@ -728,32 +755,23 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 
 	// the content codec over the kernel's store (docs/2026-12-26-design-
 	// content-encryption.md §9): it seals every content field on the way in
-	// and opens it on the way out where a content cipher or key source is
-	// given (a test configuration until C9), and a node with neither runs on
-	// the store as opened
-	// sealed is the node's content mode: a content cipher or key source is
-	// given (a test configuration until C9). The environment keeps the mode
-	// it was made in (checkContentMode), and a node of the other refuses it.
-	contentSealed := deps.ContentCipher != nil || deps.ContentKeySource != nil
+	// and opens it on the way out where the node seals (planContent).
+	contentSealed := content.sealed
 	// the digester names every ref and state hash: keyed under the
 	// partition's digest key on a sealing node (the cipher itself), the
 	// plain SHA-256 on a node that seals nothing
 	var digester domain.Digester = domain.PlainDigester{}
-	database := cfg.storeAddresses()[domain.StoreCoordination]
-	if err := checkContentMode(ctx, secretPlane, contentSealed, database, logger); err != nil {
-		_ = stores.Close(ctx)
-		return nil, err
-	}
 	// the cipher the node seals with, made once: the kernel's store, the
 	// blobs and every module's store seal with the same one
 	var sealing domain.ContentCipher
 	if contentSealed {
-		sealing = deps.sealingCipher(clock)
+		sealing = content.cipher
 		digester = sealing
 		// the modules' stores read the session rows of the kernel's own
 		// store (the row's scope fields are clear), before it is wrapped
 		deps.moduleSealer = &domain.ModuleSealer{Cipher: sealing, Sessions: stores.Coord}
 	}
+	rawCoord := stores.Coord // the kernel's rows as stored, for the consistency check's listing
 	if contentSealed {
 		// from here every module and use case reads the kernel through the codec
 		stores.Coord = contentkernel.Seal(stores.Coord, sealing)
@@ -779,7 +797,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	mods, arts, err := withArtifactsModule(ctx, mods, stores, clock, deps.moduleSealer)
+	mods, arts, err := withArtifactsModule(ctx, mods, stores, clock, deps.moduleSealer, content.searchIndexTTL)
 	if err != nil {
 		return nil, err
 	}
@@ -860,7 +878,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	modules := newModuleHost(registry, stores.Coord, clock, logger, tel.Tracer("arbor.module"))
 	deps.resources = modules
 	lifecycle := newSpendRecorder(modules, stores.Coord, usecase.Archives{Artifacts: stores.Artifacts, Codec: archive.Codec{}}, stores.Catalog, logger)
-	a := &App{Cfg: cfg, Telemetry: tel, Traces: traces, Cipher: cipher, ContentKeySource: deps.ContentKeySource, ContentCipher: deps.ContentCipher, SecretPlane: secretPlane, Secrets: secretChain, Clock: clock, IDs: ids, Stores: stores, Opened: opened, Issuer: issuer, OutsideIssuer: outsideIssuer, Modules: registry, Settings: settingsWalk, Memory: mem, Outbound: outbound,
+	a := &App{Cfg: cfg, Telemetry: tel, Traces: traces, Cipher: cipher, ContentKeySource: deps.ContentKeySource, ContentCipher: deps.ContentCipher, Content: content.cipher, Warnings: warnings, SecretPlane: secretPlane, Secrets: secretChain, Clock: clock, IDs: ids, Stores: stores, Opened: opened, Issuer: issuer, OutsideIssuer: outsideIssuer, Modules: registry, Settings: settingsWalk, Memory: mem, Outbound: outbound,
 		Schedules: scheds, ScheduleSource: scheduleSource, Quality: qualityMod, Coding: codingMod, Connections: connMod, Credentials: deps.credentials, Chaos: chaos, random: deps.Random, timers: timers}
 	// The token source (docs/2026-11-11-design-identity.md §9): with an outside issuer
 	// and the principal the fleet signs as; it fetches nothing until a
@@ -938,6 +956,21 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	// another node's write to the plane drops this node's cache at once
 	// (Postgres's notify); a lost watch starts again after a pause
 	services = append(services, func(ctx context.Context) { secretChain.Watch(ctx, pause(timers, 5*time.Second)) })
+	if arts != nil && arts.IndexTTL() > 0 {
+		// a search index built from plaintext leaves this process's memory
+		// when its time is up, not at the next search that would rebuild it
+		every := max(arts.IndexTTL()/2, time.Second)
+		services = append(services, func(ctx context.Context) {
+			wait := pause(timers, every)
+			for wait(ctx) {
+				arts.ExpireIndexes()
+			}
+		})
+	}
+	if content.clearHourly {
+		// a node run in clear by an operator's word says so every hour
+		services = append(services, runClearContentLog(logger, pause(timers, clearContentEvery)))
+	}
 	if fleetKeyState != nil {
 		// the fleet's key ensured at boot, off the boot's path (ID7)
 		services = append(services, fleetKeyState.run)
@@ -959,10 +992,10 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	a.ListPartitions = usecase.ListPartitions{Coord: stores.Coord, Catalog: stores.Catalog}
 	// a partition erased whole: its sessions through the purge path, then
 	// what each module keeps across it
-	a.ErasePartition = usecase.ErasePartition{Coord: stores.Coord, Clock: clock, Purge: a.PurgeSession, Modules: partitionModules{r: registry}, Quiesce: partitionModules{r: registry}, Secrets: secretPlane}
+	a.ErasePartition = usecase.ErasePartition{Coord: stores.Coord, Clock: clock, Purge: a.PurgeSession, Modules: partitionModules{r: registry}, Quiesce: partitionModules{r: registry}, Secrets: scopeEraser{plane: secretPlane, destroyers: content.erasers}}
 	// a person's data erased: their scope of the secret plane and its key
-	a.EraseParticipant = usecase.EraseParticipant{Secrets: secretPlane, Modules: participantModules{r: registry}}
-	a.CheckConsistency = &usecase.ConsistencyCheck{Coord: stores.Coord, Blobs: stores.Artifacts, Archives: usecase.Archives{Artifacts: stores.Artifacts, Codec: archive.Codec{}},
+	a.EraseParticipant = usecase.EraseParticipant{Secrets: scopeEraser{plane: secretPlane, destroyers: content.erasers}, Modules: participantModules{r: registry}}
+	a.CheckConsistency = &usecase.ConsistencyCheck{Coord: stores.Coord, Rows: rawCoord, Blobs: stores.Artifacts, Archives: usecase.Archives{Artifacts: stores.Artifacts, Codec: archive.Codec{}},
 		Ephemeral: stores.Ephemeral, Modules: checkModules{r: registry}, Clock: clock}
 	a.GetPartition = usecase.GetPartition{Coord: stores.Coord, Catalog: stores.Catalog}
 	if mem != nil {

@@ -198,17 +198,16 @@ func WithSecretResolver(r domain.SecretResolver) Option { return func(d *Deps) {
 // at boot).
 func WithCipher(c domain.Cipher) Option { return func(d *Deps) { d.Cipher = c } }
 
-// WithContentKeySource chooses the key source content is to be sealed
-// with (a KMS, Vault, an HSM wrapping data keys; Arbor does the AES
-// locally): domain.KeySource, docs/2026-12-26-design-content-encryption.md
-// §13. An embedder with one KMS passes it here and, through
-// secrets.CipherOver, to WithCipher.
+// WithContentKeySource chooses the key source content is sealed with (a
+// KMS, Vault, an HSM wrapping data keys; Arbor does the AES locally):
+// domain.KeySource, docs/2026-12-26-design-content-encryption.md §13.
 //
-// Wave C1 only stores the choice (App.ContentKeySource): the node seals
-// no content through it yet, and a node given one still runs plain. The
-// stores' decorators that use it are later waves (C2 onward), which will
-// default to the envelope cipher's keys (secrets.EnvelopeCipher.KeySource)
-// when the node has a root key.
+// Without it a node that seals uses the key source of its secret plane's
+// cipher (the root key's envelope cipher; secrets.CipherOver's source), so
+// one source backs both and a partition's erase destroys the same keys.
+// An embedder with one KMS passes it here and, through secrets.CipherOver,
+// to WithCipher. A different source for each is allowed and safe: an erase
+// destroys the scope in both, so no erase leaves content readable.
 func WithContentKeySource(s domain.KeySource) Option {
 	return func(d *Deps) { d.ContentKeySource = s }
 }
@@ -217,9 +216,7 @@ func WithContentKeySource(s domain.KeySource) Option {
 // algorithm, a library that never exposes keys, a remote service):
 // domain.ContentCipher, §13 of the same brief. When given it replaces the
 // built-in cipher (content/cipher) and a WithContentKeySource is ignored.
-//
-// Wave C1 only stores the choice (App.ContentCipher): nothing seals
-// through it yet, and a node given one still runs plain.
+// An erase calls its Destroy for the scope, as it calls the secret plane's.
 func WithContentCipher(c domain.ContentCipher) Option {
 	return func(d *Deps) { d.ContentCipher = c }
 }

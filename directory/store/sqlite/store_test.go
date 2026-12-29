@@ -12,8 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 	_ "modernc.org/sqlite"
 
+	"github.com/loaapp/arbor/content/sealtest"
 	"github.com/loaapp/arbor/directory"
 	"github.com/loaapp/arbor/directory/directorytest"
+	"github.com/loaapp/arbor/directory/sealed"
 	"github.com/loaapp/arbor/directory/store/sqlite"
 	"github.com/loaapp/arbor/domain"
 	kernel "github.com/loaapp/arbor/store/sqlite"
@@ -34,6 +36,15 @@ func TestContract(t *testing.T) {
 		s, err := sqlite.New(openKernel(t).DB())
 		require.NoError(t, err)
 		return s
+	})
+}
+
+// the same contract, through the content codec
+func TestContractSealed(t *testing.T) {
+	directorytest.Run(t, func(t *testing.T) directory.Store {
+		s, err := sqlite.New(openKernel(t).DB())
+		require.NoError(t, err)
+		return sealed.Wrap(s, sealtest.New().Cipher)
 	})
 }
 

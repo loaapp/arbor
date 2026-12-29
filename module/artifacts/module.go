@@ -32,6 +32,11 @@ type Deps struct {
 	Blobs  domain.ArtifactStore
 	Kernel Kernel
 	Clock  domain.Clock
+	// IndexTTL is how long a search index built from the documents' text is
+	// kept in this process (0: until a version in its scope moves). A node
+	// that seals content sets it: the index is the one place the text sits
+	// in memory in a form a search reads (content.search_index_ttl).
+	IndexTTL time.Duration
 }
 
 // Module is the artifacts module. Safe for concurrent use.
@@ -40,6 +45,7 @@ type Module struct {
 	blobs  domain.ArtifactStore
 	kernel Kernel
 	clock  domain.Clock
+	ttl    time.Duration
 
 	mu        sync.Mutex
 	bundles   map[string]bundleDocs                       // "app/release": the reference files' index
@@ -57,7 +63,7 @@ var _ module.Module = (*Module)(nil)
 
 // New builds the module.
 func New(d Deps) *Module {
-	return &Module{store: d.Store, blobs: d.Blobs, kernel: d.Kernel, clock: d.Clock,
+	return &Module{store: d.Store, blobs: d.Blobs, kernel: d.Kernel, clock: d.Clock, ttl: d.IndexTTL,
 		bundles: map[string]bundleDocs{}, limits: map[string]map[string]domain.ArtifactLimits{},
 		indexes: map[searchKey]*searchEntry{}, docsIndex: map[string]*textindex.Index{}}
 }

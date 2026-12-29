@@ -6082,7 +6082,26 @@ root key; everything else is a record, its value sealed by the node's cipher.
 - **Erase is key destruction.** Erase by partition ends with the plane: the partition's
   secrets and keys go, and the answer says so (`secrets: {scope, secrets,
   key_destroyed}`); `DELETE /v1/admin/apps/{app}/participants/{subject}/data`
-  (`usecase.EraseParticipant`) does the same for a person.
+  (`usecase.EraseParticipant`) does the same for a person. The erase destroys the scope
+  in what seals content too, whatever it is (`scopeEraser`, `content_plan.go`): the
+  content cipher's key source and the plane's cipher, one source by default and both
+  when an embedder gave a second, so a copy of the volume, a backup or an archive taken
+  before the erase never opens afterwards (`TestAPartitionEraseDestroysItsContentKeyWhateverSourceSealsIt`).
+
+**Content at rest** (`docs/2026-12-26-design-content-encryption.md`, built C1 to C9).
+A node seals what users, models and tools say (messages, the ledger, state, notes,
+documents, the ephemeral streams, an identity's name and attributes) under the key of the
+scope it belongs to: a session's content under its partition's, an app's under the app's,
+the directory's under the environment's. `--content-encryption auto` (the default) seals
+whenever the secret plane's cipher has a key source (the root key, `--master-key-ref`),
+with the same source for both, and stores in clear with a `content_in_clear` warning on the
+node's reflection when it has none; `on` refuses to start without one; `off` stores in
+clear and is refused unless `--dev` or `--allow-clear-content` (an error line every hour).
+A database keeps the mode it was made in (`conflict.content_mode`). Telemetry carries no
+sealed content: `--exchanges-otel content` and `--trace-store-content` are refused on a
+node that seals unless `--exchanges-otel-content-unprotected` is given. The consistency
+checker opens what it reads: a value that does not open is `content.unreadable`, never
+missing. A search index built from documents' text is kept `--content-search-index-ttl`.
 
 **Not yet built**
 
@@ -6149,6 +6168,9 @@ a `.env` file is read first):
 | `--auth` | `jwt`; serve and run `local,jwt` | the authenticator chain |
 | `--secret` | a development secret | the HS256 key; under `users` the node warns (the log at boot, `dev_secret` on its reflection in `GET /v1/admin/nodes` and on `/healthz` read with an `admin:read` credential). A node's warnings are fixed ones the root decides at boot (since the run's start) and live ones read at each reflection and `/healthz` read (`runtime.Deps.LiveWarnings`, `httpapi.Deps.LiveWarnings`; cheap, never a store or network call), merged by `domain.MergeWarnings`: fixed first, a live one replacing a fixed one of its code in place, at most `MaxLiveWarnings` (8) live ones, each with its own `since`; the outside issuer's and the fleet key's (`fleet_key_unavailable`) are live (4.4), and so are the two of a node on Postgres that say its database is not maintained (`store_autovacuum_off`: the server's autovacuum or its statistics off, or tables of the node's schema with autovacuum disabled by storage parameter, named; `store_never_analyzed`: tables grown past a page and never analyzed on two reads in a row), from the store's account a node service reads once the node runs (never in the boot, which starts with nothing raised) and every five minutes by the node's clock and keeps, so the reflection and `/healthz` read memory (`store_maintenance.go`, `docs/read-write.md` §4.6) |
 | `--master-key-ref`, `--secret-grace` | `secret:env/root` by convention, else in clear with a warning at boot; 5 min | the secret plane's root key (a reference, 32 bytes of base64) and a rotation's grace (5.6) |
+| `--content-encryption`, `--allow-clear-content` | `auto`; off | whether the node seals content at rest (5.6, "Content at rest"): `auto` seals whenever a key is there and warns when not, `on` refuses to start without one, `off` is refused unless `--dev` or `--allow-clear-content` |
+| `--content-key-ttl`, `--content-key-stale-ok`, `--content-segment-kib`, `--content-search-index-ttl` | 1 min; off; 1024; 5 min | how long a key is held in memory, whether a held key may serve past it while the key service is unreachable, a sealed blob's segment size, how long the artifacts search index (plaintext in memory) is kept |
+| `--exchanges-otel-content-unprotected` | off | admits `--exchanges-otel content` and `--trace-store-content` on a node that seals; the node warns at every start |
 | `--operator-audiences`, `--audience-scopes`, `--identity-token-ttl` | `employee,service`; none; 365 days | the authorizer and managed tokens |
 | `--identity-issuer <file>` | none | the outside OIDC issuer (4.4): its file checked at boot against the two above, its key set fetched through the address guard (`--http-allow` for a private or loopback issuer) |
 | `--identity-client <subject>` | none | the principal the fleet signs as at the outside issuer (`service:<uuid>`, 4.4): with `--identity-issuer` the node has a token source over the fleet's key (made by the first node at boot, sealed in the secret plane, so it needs `--master-key-ref`); refused without `--identity-issuer` |

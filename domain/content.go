@@ -48,6 +48,26 @@ const (
 	CodeContentRef = "conflict.content_ref"
 )
 
+// ContentUnreadable says err is a sealed value that does not open: its scope's
+// key is destroyed (not_found.cipher_key, which a "not found" test must never
+// mistake for a row that is gone), or it is malformed, tampered, another
+// class's or another scope's, or plain where a sealed one belongs. A key
+// service that cannot be reached is not (unavailable.cipher_key: retry).
+func ContentUnreadable(err error) bool {
+	for _, c := range []string{CodeCipherKey, CodeContentOpen, CodeContentScope, CodeContentFormat, CodeContentUnsealed} {
+		if HasCode(err, c) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsGone says err is a row or blob that is not there: a not_found that is
+// not a destroyed key (ContentUnreadable), which is there and cannot be read.
+func IsGone(err error) bool {
+	return HasCode(err, "not_found") && !HasCode(err, CodeCipherKey)
+}
+
 // The two modes of a node's content, as the content-mode record keeps them.
 const (
 	ContentModePlain  = "plain"

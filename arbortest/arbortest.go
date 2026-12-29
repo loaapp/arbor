@@ -201,6 +201,7 @@ func New(t testing.TB, opts ...Option) *Node {
 	cfg := arbor.Config{
 		Secret: "arbortest-secret", NodeID: "node-arbortest", LeaseTTL: 30 * time.Second, Behavior: "script", Auth: "jwt",
 		Model: ModelName, ModelAPI: ModelAPI, ModelBaseURL: "http://scripted.invalid",
+		InMemory: true, // its stores are the memory set below: nothing at rest, so no content_in_clear warning
 	}
 	for _, f := range o.config {
 		f(&cfg)

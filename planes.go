@@ -200,7 +200,14 @@ func nodeCipher(ctx context.Context, cfg Config, deps Deps, store secrets.Store,
 		e.Reason = "the root key " + ref + " names is not 32 bytes of base64"
 		return nil, e
 	}
-	return secrets.NewEnvelopeCipher(store, root, clock)
+	c, err := secrets.NewEnvelopeCipher(store, root, clock)
+	if err != nil {
+		return nil, err
+	}
+	// --content-key-ttl bounds how long this node keeps an unwrapped key
+	// of the hierarchy, for the secret plane and content alike
+	c.TTL = cfg.ContentKeyTTL
+	return c, nil
 }
 
 // nodeEnvRefs is the list of process variables an app's reference may read:

@@ -379,7 +379,10 @@ func TestTheFleetKeysBootServiceTriesAgainAfterTheRetryInterval(t *testing.T) {
 	assert.Empty(t, n.App.Node.Reflection().Warnings, "gone at the retry")
 	assert.Empty(t, healthWarnings(t, n), "gone from /healthz too")
 	assert.Empty(t, iss.Fake.TokenRequests(), "no token was asked for")
-	assert.Zero(t, n.Timers.Pending(), "nothing more to wait for")
+	// the one timer left is not the fleet key's: this node has a root key, so
+	// it seals content and the artifacts search index's expiry waits on the
+	// node's timers (--content-search-index-ttl)
+	assert.Equal(t, 1, n.Timers.Pending(), "nothing more to wait for but the search index's expiry")
 }
 
 // A node with a token source on a store in clear: the live warning names

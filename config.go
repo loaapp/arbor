@@ -199,6 +199,41 @@ type Config struct {
 	// not resolve the node stores secrets in clear (domain.IdentityCipher)
 	// and warns at boot. A WithCipher replaces it all.
 	MasterKeyRef string
+	// ContentEncryption is whether the node seals content at rest
+	// (--content-encryption; docs/2026-12-26-design-content-encryption.md
+	// §14): "auto" (the default when empty) seals whenever a key is there
+	// (the root key, or the secret plane's cipher or a key source an
+	// embedder gave) and stores in clear with a warning otherwise; "on"
+	// refuses to boot without one; "off" stores in clear and, on a node that
+	// is not --dev, is refused unless AllowClearContent is also given.
+	ContentEncryption string
+	// AllowClearContent lets a node that is not --dev run with
+	// ContentEncryption "off" (--allow-clear-content): it logs an error
+	// line every hour and shows on the node's warnings.
+	AllowClearContent bool
+	// ContentKeyTTL is how long a node keeps an unwrapped key in memory
+	// before it reads the key again (--content-key-ttl; 0 = a minute). It
+	// bounds how long a destroy on another node takes to reach this one.
+	ContentKeyTTL time.Duration
+	// ContentSegmentKiB is the plaintext size of a sealed blob's segment
+	// (--content-segment-kib; 0 = 1024, at most 16384): a range read opens
+	// the segments it touches.
+	ContentSegmentKiB int
+	// ContentSearchIndexTTL is how long a built search index (the artifacts
+	// module's BM25 index, plaintext in this node's memory) is kept on a
+	// node that seals content (--content-search-index-ttl; 0 = five
+	// minutes). A node that seals nothing keeps it until a version moves.
+	ContentSearchIndexTTL time.Duration
+	// ContentKeyStaleOK lets a key held in this process past its time seal
+	// and open while the key service is unreachable (--content-key-stale-ok),
+	// instead of failing unavailable.cipher_key. A key the service says is
+	// destroyed is never served.
+	ContentKeyStaleOK bool
+	// ExchangesOTelContentUnprotected admits what a sealing node refuses:
+	// --exchanges-otel content, and --trace-store-content, which put the
+	// prompt and the reply in telemetry in clear
+	// (--exchanges-otel-content-unprotected). The node warns at every boot.
+	ExchangesOTelContentUnprotected bool
 	// EnvRefs lists the process variables an app's reference may read
 	// ("${NAME}" in a configuration value, or a "secret:NAME" no secret
 	// record answers): exact names and PREFIX_* patterns, comma-separated
