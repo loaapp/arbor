@@ -40,6 +40,7 @@ var plainEnvFlags = map[string]string{
 	"operator-audiences": "audiences", "identity-issuer": "a file path", "sign-in-url": "a page address",
 	"identity-client": "a principal", "audience-scopes": "scope rows", "tls-cert": "a file path",
 	"tls-key": "a file path", "tls": "a mode", "tls-san": "names",
+	"auth-cookie": "cookie name=scheme pairs, no value",
 }
 
 // credentialEnvFlags are the flags that may carry a credential and take the
