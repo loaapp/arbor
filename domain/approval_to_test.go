@@ -19,10 +19,10 @@ func TestAnApprovalIsAnsweredByItsAddressee(t *testing.T) {
 		{ID: "p1", Role: "player", Subject: "ana", Audience: "player"},
 		{ID: "p2", Role: "gm", Subject: "gus", Audience: "player"},
 	}}
-	ana := domain.Identity{Subject: "ana", Audience: "player"}
-	gus := domain.Identity{Subject: "gus", Audience: "player"}
-	op := domain.Identity{Subject: "op-1", Audience: domain.AudienceEmployee, Scopes: []string{domain.ScopeSessionsReadAll}} // an operator: it reads any session
-	svc := domain.Identity{Subject: "house", Audience: domain.AudienceService}
+	ana := domain.Identity{Subject: "ana", Audience: "player", Scopes: []string{domain.ScopeSessionsApprove}}
+	gus := domain.Identity{Subject: "gus", Audience: "player", Scopes: []string{domain.ScopeSessionsApprove}}
+	op := domain.Identity{Subject: "op-1", Audience: domain.AudienceEmployee, Scopes: []string{domain.ScopeSessionsReadAll, domain.ScopeSessionsApprove}} // an operator: it reads any session
+	svc := domain.Identity{Subject: "house", Audience: domain.AudienceService, Scopes: []string{domain.ScopeSessionsApprove}}
 	yes := true
 	answer := func(c domain.HeldCall, who domain.Caller) (domain.CallAnswer, error) {
 		return domain.CheckCallAnswer(heldAgent(c), who, domain.AnswerInput{CallID: c.CallID, Approved: &yes})
@@ -87,8 +87,8 @@ func TestAParticipantReadsAnApprovalWithoutItsArguments(t *testing.T) {
 		{ID: "p1", Role: "player", Subject: "ana", Audience: "player"},
 		{ID: "p2", Role: "gm", Subject: "gus", Audience: "player"},
 	}}
-	ana := domain.Identity{Subject: "ana", Audience: "player"}
-	gus := domain.Identity{Subject: "gus", Audience: "player"}
+	ana := domain.Identity{Subject: "ana", Audience: "player", Scopes: []string{domain.ScopeSessionsApprove}}
+	gus := domain.Identity{Subject: "gus", Audience: "player", Scopes: []string{domain.ScopeSessionsApprove}}
 	w := json.RawMessage(`{"call_id":"c","tool":"reveal","reason":"approval","to":{"role":"gm"},"arguments":{"secret":"the duke"},"prompt":"show it?"}`)
 	got := as(s, ana).OutboxPayload(domain.OutboxCallWaiting, w)
 	assert.NotContains(t, string(got), "the duke")

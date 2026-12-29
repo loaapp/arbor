@@ -15,6 +15,15 @@ const (
 	ScopeSessionsCreate = "sessions:create"
 	ScopeSessionsRead   = "sessions:read"
 	ScopeSessionsWrite  = "sessions:write"
+	// ScopeSessionsApprove lets a caller answer an approval (a held call
+	// whose reason is HoldApproval): a person decides, so a deployment can
+	// take it from an audience (an agent that signs in as itself, a weaker
+	// sign-in) with an --audience-scopes row that leaves it out. It is asked
+	// of the identity on the request, beside the addressee rule and never in
+	// place of it, of operators too, and judged where an answer is judged
+	// (CheckCallAnswer, Caller.MayAnswer). Arbor's own machinery holds it
+	// (ServiceIdentity), and a client or an external call is not asked it.
+	ScopeSessionsApprove = "sessions:approve"
 	// ScopeSessionsReadAll reads any session without a read grant on it:
 	// the operator's view (domain.CallerOperator). The authorizer grants
 	// it to a deployment's operator audiences (--operator-audiences,
@@ -60,6 +69,6 @@ func OutboxFields(e OutboxEvent) map[string]string {
 
 // CoarseScopes is every coarse scope the edge checks.
 func CoarseScopes() []string {
-	return []string{ScopeSessionsCreate, ScopeSessionsRead, ScopeSessionsWrite, ScopeSessionsReadAll, ScopeAdminRead, ScopeAdminWrite, ScopeBundlesPublish, ScopeSettingsWrite,
+	return []string{ScopeSessionsCreate, ScopeSessionsRead, ScopeSessionsWrite, ScopeSessionsApprove, ScopeSessionsReadAll, ScopeAdminRead, ScopeAdminWrite, ScopeBundlesPublish, ScopeSettingsWrite,
 		ScopePackagesRead, ScopeIdentitiesWrite}
 }

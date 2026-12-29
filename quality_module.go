@@ -546,7 +546,7 @@ func (h *qualityHost) Post(ctx context.Context, session string, item qualitymod.
 		if who == nil {
 			return domain.Invalid("the given item names no participant of the replay", domain.FieldDetail("participant", "unknown", item.Participant))
 		}
-		ctx = domain.WithIdentity(ctx, domain.Delegated(domain.Identity{Subject: who.Subject, Audience: who.Audience}, QualityIdentity()))
+		ctx = domain.WithIdentity(ctx, domain.Delegated(domain.Identity{Subject: who.Subject, Audience: who.Audience, Scopes: []string{domain.ScopeSessionsApprove}}, QualityIdentity()))
 		if c, err = a.Callers.Session(ctx, session); err != nil {
 			return err
 		}

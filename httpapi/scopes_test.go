@@ -297,9 +297,9 @@ func TestGetMeShowsTheConfiguredOperatorScopes(t *testing.T) {
 		assert.Equal(t, string(aud), body["audience"])
 		return body["scopes"].([]any)
 	}
-	assert.ElementsMatch(t, []any{"sessions:create", "sessions:read", "sessions:write", "packages:read", "sessions:read_all", "admin:read"}, scopesOf("dana", "dm"))
+	assert.ElementsMatch(t, []any{"sessions:create", "sessions:read", "sessions:write", "sessions:approve", "packages:read", "sessions:read_all", "admin:read"}, scopesOf("dana", "dm"))
 	assert.ElementsMatch(t, []any{"sessions:read"}, scopesOf("sam", "player"))
-	assert.ElementsMatch(t, []any{"sessions:create", "sessions:read", "sessions:write", "packages:read", "admin:read"}, scopesOf("eve", domain.AudienceEmployee),
+	assert.ElementsMatch(t, []any{"sessions:create", "sessions:read", "sessions:write", "sessions:approve", "packages:read", "admin:read"}, scopesOf("eve", domain.AudienceEmployee),
 		"employee keeps its default row; not an operator audience here, so no sessions:read_all")
 }
 

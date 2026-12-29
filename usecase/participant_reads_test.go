@@ -24,9 +24,9 @@ const taleManifest = `{"app": "tale", "roots": ["table"], "session": {"roles": {
   "agents": {"table": {"participants": ["gm", "player"], "modules": {"artifacts": {"kinds": ["lore", "handout"], "write": ["lore", "handout"]}}}}}`
 
 var (
-	taleAna = domain.Identity{Subject: "ana", Audience: "player", Scopes: []string{domain.ScopeSessionsRead, domain.ScopeSessionsWrite}}
-	taleBo  = domain.Identity{Subject: "bo", Audience: "player", Scopes: []string{domain.ScopeSessionsRead, domain.ScopeSessionsWrite}}
-	taleSam = domain.Identity{Subject: "sam", Audience: "player", Scopes: []string{domain.ScopeSessionsRead, domain.ScopeSessionsWrite}}
+	taleAna = domain.Identity{Subject: "ana", Audience: "player", Scopes: []string{domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsApprove}}
+	taleBo  = domain.Identity{Subject: "bo", Audience: "player", Scopes: []string{domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsApprove}}
+	taleSam = domain.Identity{Subject: "sam", Audience: "player", Scopes: []string{domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsApprove}}
 )
 
 type taleEnv struct {

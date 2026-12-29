@@ -694,6 +694,12 @@ func CallDecidedRefusal(in AnswerInput) *Error {
 func mayAnswer(a Agent, c HeldCall, who Caller, in AnswerInput, out *CallAnswer) error {
 	switch c.Reason {
 	case HoldApproval, HoldClient:
+		if c.Reason == HoldApproval && !who.MayApprove() {
+			// asked of the identity on this request, before the addressee
+			// rule and beside it: an operator's, and the holder of the
+			// addressee's seat, answer only with it
+			return ApproveRefusal(c.CallID)
+		}
 		if c.To == nil || who.addressed(*c.To) {
 			return nil
 		}

@@ -103,13 +103,13 @@ func careSettings() domain.AppSettings {
 // gives those audiences at the edge; a use case reads operator status from
 // them, never from the audience string (model.md §4).
 var (
-	employeeScopes = []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsReadAll, domain.ScopeAdminRead}
+	employeeScopes = []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsApprove, domain.ScopeSessionsReadAll, domain.ScopeAdminRead}
 	serviceScopes  = append(append([]string(nil), employeeScopes...), domain.ScopeAdminWrite)
 )
 
 var (
-	customer = domain.Identity{Subject: "cust-1", Audience: domain.AudienceCustomer}
-	stranger = domain.Identity{Subject: "cust-2", Audience: domain.AudienceCustomer}
+	customer = domain.Identity{Subject: "cust-1", Audience: domain.AudienceCustomer, Scopes: []string{domain.ScopeSessionsApprove}}
+	stranger = domain.Identity{Subject: "cust-2", Audience: domain.AudienceCustomer, Scopes: []string{domain.ScopeSessionsApprove}}
 	employee = domain.Identity{Subject: "emp-1", Audience: domain.AudienceEmployee, Scopes: employeeScopes}
 	service  = domain.Identity{Subject: "svc-1", Audience: domain.AudienceService, Scopes: serviceScopes}
 )

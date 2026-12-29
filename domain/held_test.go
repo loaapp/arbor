@@ -74,7 +74,7 @@ func TestAnApprovalCompletesOnItsAnswerOrItsTimeout(t *testing.T) {
 func TestCheckApprovalAnswer(t *testing.T) {
 	pending := domain.Agent{State: domain.WithApproval(nil, &domain.ApprovalState{CallID: "c2", Tool: "wipe"})}
 	no, yes := false, true
-	ans, err := domain.CheckCallAnswer(pending, as(domain.Session{}, domain.Identity{Subject: "op-1"}), domain.AnswerInput{CallID: "c2", Approved: &no, Note: "no"})
+	ans, err := domain.CheckCallAnswer(pending, as(domain.Session{}, domain.Identity{Subject: "op-1", Scopes: []string{domain.ScopeSessionsApprove}}), domain.AnswerInput{CallID: "c2", Approved: &no, Note: "no"})
 	require.NoError(t, err)
 	assert.Equal(t, "c2", ans.CallID)
 	assert.False(t, ans.Approved())
@@ -203,8 +203,8 @@ func TestCheckCallAnswerForAnInterruptedCall(t *testing.T) {
 	s := domain.Session{Participants: []domain.Participant{{ID: "p1", Role: "customer", Subject: "ada", Audience: domain.AudienceCustomer}}}
 	ops := &domain.CallAddressee{Operators: true}
 	a := heldAgent(domain.HeldCall{CallID: "c2", Tool: "charge", Reason: domain.HoldApproval, Interrupted: true, To: ops})
-	op := domain.Identity{Subject: "op-1", Audience: domain.AudienceEmployee, Scopes: []string{domain.ScopeSessionsReadAll}}
-	ada := domain.Identity{Subject: "ada", Audience: domain.AudienceCustomer}
+	op := domain.Identity{Subject: "op-1", Audience: domain.AudienceEmployee, Scopes: []string{domain.ScopeSessionsReadAll, domain.ScopeSessionsApprove}}
+	ada := domain.Identity{Subject: "ada", Audience: domain.AudienceCustomer, Scopes: []string{domain.ScopeSessionsApprove}}
 	yes := true
 
 	ans, err := domain.CheckCallAnswer(a, as(s, op), domain.AnswerInput{CallID: "c2", Approved: &yes})

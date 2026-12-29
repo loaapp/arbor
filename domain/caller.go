@@ -313,12 +313,35 @@ func AgentByID(id string) Agent { return Agent{ID: id} }
 func (c Caller) MayAnswer(hc HeldCall) bool {
 	switch hc.Reason {
 	case HoldApproval, HoldClient:
+		if hc.Reason == HoldApproval && !c.MayApprove() {
+			return false
+		}
 		return hc.To == nil || c.addressed(*hc.To) || c.Privileged()
 	case HoldExternal:
 		return c.Privileged()
 	}
 	return hc.To == nil
 }
+
+// MayApprove reports whether the caller's identity on this request holds
+// sessions:approve (ScopeSessionsApprove): the one coarse scope an answer
+// to an approval asks, whoever the caller is (an operator too), beside the
+// addressee rule. It reads the scopes the edge resolved for this request
+// (Identity.Scopes), never the session's stored participant row, so one
+// person with two sign-ins is judged by each. A delegated identity is the
+// person's own scopes, as the delegation authenticator resolved them.
+func (c Caller) MayApprove() bool { return c.Identity.Holds(ScopeSessionsApprove) }
+
+// ApproveRefusal is the refusal of an answer to an approval by a caller
+// whose identity lacks sessions:approve: auth.forbidden, its detail saying
+// that this caller may not answer approvals.
+func ApproveRefusal(callID string) error {
+	return Forbidden(fmt.Sprintf("this caller may not answer approvals (tool call %q waits on one): its sign-in lacks %s", callID, ScopeSessionsApprove)).
+		WithDetails(Detail{Field: "scope", Code: CodeApproveScope, Message: "the scope an answer to an approval asks", Value: ScopeSessionsApprove})
+}
+
+// CodeApproveScope is the detail code of ApproveRefusal.
+const CodeApproveScope = "approve_scope"
 
 // addressed reports whether the caller is the addressee to: the
 // participant, or a present participant holding the role.
