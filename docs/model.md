@@ -4881,13 +4881,13 @@ sent, the request's method and its URL as RFC 9449 §4.3 compares a proof's `htu
 host, port unless default, and path; no query, no fragment) built from the node's
 `--public-url` and never from the `Host` header or a forwarding header, empty on a node
 with no public URL so that an authenticator binding a proof to the URL refuses
-(`domain.SameHTU` compares), and whether the request came from loopback with no
-forwarding header) and refuses a
+(`domain.SameHTU` compares), and `Local`: whether the request may be trusted as the
+machine's own, see below) and refuses a
 header that is not `<scheme> <token>` before any authenticator runs. A chain runs per node
 (`--auth`, first handled wins; `custom` names the authenticators added in code alone, and a list naming none is `req.invalid`, never the default): `users` (managed identities, always first), `jwt` (the
 node's self-signed HS256 tokens, `--secret`), `local` (the data dir's `arbor.token` and
 trusted loopback, the local profile's default with `jwt`), `none`; each handles the
-`bearer` scheme alone (`local` also a credential-less loopback request). No credential is
+`bearer` scheme alone (`local` also a credential-less request with `Local` set). No credential is
 anonymous; a credential presented that no authenticator handles is
 `auth.unauthenticated` ("credential scheme not accepted"), never anonymous. An
 authenticator given in code is added to the chain after `users`
@@ -4900,6 +4900,23 @@ authenticate leniently. The **issuer** mints session tokens (subject `session:<i
 audience anonymous, 24 h), user tokens (`arbor admin token`) and identity tokens
 (`iid`, `gen`, 365 days by default), and refuses an identity token outside the `users`
 authenticator.
+
+**Loopback trust** (`auth.Local` with `TrustLoopback`, on only where the node listens on loopback alone):
+a request that presents no credential is the machine's operator, holding every coarse scope, which is
+what lets the CLI, `npm` against the local registry and the embedded console work with nothing to
+configure. A browser on the same machine is such a caller too, so `domain.Credential.Local` (the edge's
+`local`, `httpapi/credential.go`) is true only for a request that (1) came from the loopback interface
+with no `Forwarded` or `X-Forwarded-For` header, (2) was not made by a browser for another site, judged
+by the standard library's `http.CrossOriginProtection` as if the request were a write whatever its
+method (`Sec-Fetch-Site` must be `same-origin` or `none`; without it an `Origin` must be the `Host`;
+`same-site` is refused, so a page on another port of `localhost` has no trust), and (3) was sent to a
+loopback `Host` (`localhost`, `127.0.0.0/8`, `[::1]`, any port) or to the host and port of the node's
+`--public-url`, which closes DNS rebinding (a hostile name that resolves to `127.0.0.1` makes its page
+same-origin with the node, and with it able to read replies). A request that fails any of them is not
+refused: it is not trusted, so it is anonymous like any caller with no credential (a write to an
+operator route is `401 auth.unauthenticated`). A request with neither `Origin` nor `Sec-Fetch-*` (the
+CLI, curl, Node) and the console the node serves (same-origin) are unaffected, and so is the static
+token, which no header or Host judges. A bearer token never relied on trust and is unchanged.
 
 **Delegation** wraps every chain: a caller authenticates as itself; with
 `X-Arbor-On-Behalf-Of: <subject>` (which the edge reads into its own argument) it must be a service, or an operator on a `--dev`

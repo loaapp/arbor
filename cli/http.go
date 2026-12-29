@@ -105,7 +105,7 @@ func (c *client) probeProject(ctx context.Context) (answered bool, err error) {
 	}
 	return true, domain.New("conflict.other_project", fmt.Sprintf(
 		"the node at %s serves the project %s, not %s: set ARBOR_DEV_PORT or dev.port in arbor.yaml to the port of %s's node, or run arbor dev watch in %s's directory",
-		c.server, other, c.check.project, c.check.project, c.check.project))
+		c.shown(), other, c.check.project, c.check.project, c.check.project))
 }
 
 // forSession is a copy of c whose not_found.session answers say what the
@@ -135,14 +135,23 @@ func (c *client) requestError(err error) error {
 	if errors.As(err, &op) && op.Op == "dial" {
 		switch {
 		case c.local:
-			e := domain.New("unavailable.local_node", "nothing answers "+c.server+": start the project's node with arbor dev watch (dev.port in arbor.yaml or --port changes the port)").WithRetryable(true)
+			e := domain.New("unavailable.local_node", "nothing answers "+c.shown()+": start the project's node with arbor dev watch (dev.port in arbor.yaml or --port changes the port)").WithRetryable(true)
 			e.Cause = err
 			return e
 		case c.fallback:
-			return domain.Unavailable("nothing answers "+c.server+", the operator's default outside a project: run the command inside a project (it talks to --env, default local), or name the node with --server (ARBOR_SERVER)", err)
+			return domain.Unavailable("nothing answers "+c.shown()+", the operator's default outside a project: run the command inside a project (it talks to --env, default local), or name the node with --server (ARBOR_SERVER)", err)
 		}
 	}
-	return domain.Unavailable("request "+c.server, err)
+	return domain.Unavailable("request "+c.shown(), err)
+}
+
+// shown is the node's address as a message may print it: a password in
+// --server's (or ARBOR_SERVER's) userinfo never reaches an error.
+func (c *client) shown() string {
+	if u, err := url.Parse(c.server); err == nil {
+		return u.Redacted()
+	}
+	return c.server
 }
 
 // newClient is a client of --server (cfg.Server) with --token, as given.
@@ -313,7 +322,7 @@ func (c *client) envelopeError(raw []byte, status int) error {
 		TraceID   string          `json:"trace_id"`
 	}
 	if json.Unmarshal(raw, &env) != nil || env.Code == "" {
-		e := domain.New(codeNotArbor, fmt.Sprintf("%s answered HTTP %d with no Arbor envelope: is an Arbor node listening there? (arbor env list; arbor.yaml dev.port)", c.server, status))
+		e := domain.New(codeNotArbor, fmt.Sprintf("%s answered HTTP %d with no Arbor envelope: is an Arbor node listening there? (arbor env list; arbor.yaml dev.port)", c.shown(), status))
 		if body := strings.TrimSpace(string(raw)); body != "" {
 			if r := []rune(body); len(r) > 200 {
 				body = string(r[:200]) + "…"

@@ -2603,6 +2603,31 @@ type deltaSink struct {
 	act   *activity
 	key   domain.Key
 	epoch string // the turn's epoch, on every fragment
+
+	// a sealing ephemeral store seals a fragment under the session's content
+	// scope: read from the session row once for the sink's life (a turn's), not
+	// once per token (docs/2026-12-26-design-content-encryption.md §10)
+	scopeMu sync.Mutex
+	scope   domain.ScopeKey
+}
+
+// sealedScope is the scope the session's content is sealed under, read once
+// and kept for the turn; false when the store seals nothing here.
+func (s *deltaSink) sealedScope(ctx context.Context) (sealer domain.EphemeralSealer, scope domain.ScopeKey, err error) {
+	sealer, ok := s.n.d.Streams.(domain.EphemeralSealer)
+	if !ok {
+		return nil, "", nil
+	}
+	s.scopeMu.Lock()
+	defer s.scopeMu.Unlock()
+	if s.scope == "" {
+		sc, err := sealer.SessionScope(ctx, s.key.Session)
+		if err != nil {
+			return sealer, "", err
+		}
+		s.scope = sc
+	}
+	return sealer, s.scope, nil
 }
 
 func (s *deltaSink) Delta(ctx context.Context, text string) {
@@ -2624,7 +2649,13 @@ func (s *deltaSink) ToolProgress(ctx context.Context, p domain.ToolProgress) {
 func (s *deltaSink) append(ctx context.Context, fields map[string]string) {
 	s.act.stamp()
 	opts := domain.AppendOpts{MaxLen: s.n.cfg.DeltaMaxLen, TTL: s.n.cfg.StreamTTL}
-	if _, err := s.n.d.Streams.AppendStream(ctx, s.key, nil, fields, opts, s.n.d.Clock.Now()); err != nil {
+	sealer, scope, err := s.sealedScope(ctx)
+	if err == nil && sealer != nil {
+		_, err = sealer.AppendStreamIn(ctx, scope, s.key, nil, fields, opts, s.n.d.Clock.Now())
+	} else if err == nil {
+		_, err = s.n.d.Streams.AppendStream(ctx, s.key, nil, fields, opts, s.n.d.Clock.Now())
+	}
+	if err != nil {
 		s.n.d.Logger.DebugContext(ctx, "delta dropped", slog.Any("error", err))
 	}
 }

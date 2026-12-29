@@ -27,7 +27,8 @@ func TestModelHeaderFlagOnEveryAgentHost(t *testing.T) {
 			cfg = &cliConfig{}
 			c = mk(cfg)
 			require.NoError(t, c.Flags().Parse(nil))
-			assert.Equal(t, []string{"cf-aig-gateway-id=my-gw", "X-Extra=a=b"}, cfg.modelHeaderPairs, "the environment is the flag's default, comma-separated")
+			require.NoError(t, applyCredentialEnv(c, nil))
+			assert.Equal(t, []string{"cf-aig-gateway-id=my-gw", "X-Extra=a=b"}, cfg.modelHeaderPairs, "the environment is read when the command runs, comma-separated")
 		})
 	}
 }
