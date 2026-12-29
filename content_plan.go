@@ -110,13 +110,16 @@ func planContent(ctx context.Context, cfg Config, deps Deps, secretCipher domain
 	default:
 		source = keySourceOf(secretCipher)
 	}
+	// a node on --dev or --in-memory keeps nothing at rest: clear content there
+	// is neither refused nor warned about
+	resident := !cfg.Dev && !cfg.InMemory
 	have := deps.ContentCipher != nil || source != nil
 	given := deps.ContentCipher != nil || deps.ContentKeySource != nil
 	switch {
 	case mode == ContentEncryptionOff && given:
 		return p, domain.Invalid("--content-encryption off, and a content cipher or key source is given",
 			domain.FieldDetail("content_encryption", "conflict", "an embedder that gives a key source or cipher (WithContentKeySource, WithContentCipher) seals; remove one or the other"))
-	case mode == ContentEncryptionOff && !cfg.Dev && !cfg.AllowClearContent:
+	case mode == ContentEncryptionOff && resident && !cfg.AllowClearContent:
 		return p, domain.Invalid("--content-encryption off stores what users, models and tools say in clear: add --allow-clear-content to run so, or --dev",
 			domain.FieldDetail("content_encryption", "refused", "off needs --allow-clear-content on a node that is not --dev"))
 	case mode == ContentEncryptionOn && !have:
@@ -127,9 +130,9 @@ func planContent(ctx context.Context, cfg Config, deps Deps, secretCipher domain
 		reason := "this node stores content (what users, models and tools say, state, notes, documents) in clear: it has no key to seal it with; give it a root key (--master-key-ref)"
 		if mode == ContentEncryptionOff {
 			reason = "this node stores content (what users, models and tools say, state, notes, documents) in clear: --content-encryption is off"
-			p.clearHourly = !cfg.Dev
+			p.clearHourly = resident
 		}
-		if !cfg.Dev {
+		if resident {
 			p.warnings = append(p.warnings, domain.NodeWarning{Code: domain.WarningContentInClear, Reason: reason})
 			logger.WarnContext(ctx, reason, slog.String("warning", domain.WarningContentInClear))
 		}

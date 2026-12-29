@@ -21,7 +21,8 @@ import (
 
 func bootContent(t *testing.T, c arbor.Config, opts ...arbor.Option) (*arbor.App, error) {
 	t.Helper()
-	c.InMemory, c.Behavior, c.Secret, c.NodeID = true, "echo", "test", "content"
+	c.Store, c.Ephemeral, c.DataDir = "sqlite", "memory", t.TempDir() // a node with something at rest
+	c.Behavior, c.Secret, c.NodeID = "echo", "test", "content"
 	a, err := arbor.New(context.Background(), c, opts...)
 	if err == nil {
 		t.Cleanup(func() { _ = a.Stores.Close(context.Background()) })
