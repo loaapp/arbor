@@ -40,7 +40,10 @@ func TestEnvFileLoadsBeforeRootFlagDefaults(t *testing.T) {
 	require.NoError(t, err)
 	flag := cmd.Flags().Lookup("model-base-url")
 	require.NotNil(t, flag)
-	assert.Equal(t, "https://gateway.example/v1", flag.Value.String(), "the flag's default, computed by envOr at newRoot() time, sees the dotenv value")
+	assert.NotContains(t, flag.DefValue, "gateway.example", "help prints the default: never an environment value (a base URL may carry a key)")
+	require.NoError(t, cmd.ParseFlags(nil))
+	require.NoError(t, applyCredentialEnv(cmd, nil))
+	assert.Equal(t, "https://gateway.example/v1", flag.Value.String(), "the dotenv value, loaded before the tree is built, is read when the command runs")
 }
 
 type fakeEndpointProvider struct{ ep model.Endpoint }

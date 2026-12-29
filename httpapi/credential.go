@@ -50,7 +50,7 @@ func credentialOf(r *http.Request, publicURL string) (domain.Credential, error) 
 		Method: r.Method,
 		URL:    requestURL(r, publicURL),
 		Proof:  r.Header.Get(headerDPoP),
-		Local:  r.Header.Get("Forwarded") == "" && r.Header.Get("X-Forwarded-For") == "" && loopback(r.RemoteAddr),
+		Local:  local(r, publicURL),
 	}
 	h := strings.TrimSpace(r.Header.Get("Authorization"))
 	if h == "" {
@@ -63,6 +63,67 @@ func credentialOf(r *http.Request, publicURL string) (domain.Credential, error) 
 	}
 	c.Scheme, c.Token = strings.ToLower(scheme), tok
 	return c, nil
+}
+
+// crossSite judges a request the way a state-changing one is judged, however
+// its method reads (a cross-site GET is as hostile to a loopback node as a
+// POST: the page may read what it is answered, and a GET may be a route that
+// writes): Sec-Fetch-Site must be same-origin or none, and where it is absent
+// an Origin must be the Host's. A request with neither header (the CLI, curl,
+// Node) is not cross-site.
+var crossOrigin = http.NewCrossOriginProtection()
+
+func crossSite(r *http.Request) bool {
+	w := r.Clone(r.Context())
+	w.Method = http.MethodPost
+	return crossOrigin.Check(w) != nil
+}
+
+// local says whether the request may be trusted as the machine's operator
+// (Credential.Local): it came from the loopback interface, carries no
+// forwarding header, was not made by a browser for another site (crossSite),
+// and was sent to a loopback name or address or to the host of the node's
+// public URL. The Host check closes DNS rebinding, where a hostile name that
+// resolves to 127.0.0.1 makes its page same-origin with the node; the other
+// checks close cross-site requests. A request that fails either is not
+// refused here, only not trusted: the chain reads it as it reads any
+// credential-less caller.
+func local(r *http.Request, publicURL string) bool {
+	return r.Header.Get("Forwarded") == "" && r.Header.Get("X-Forwarded-For") == "" &&
+		loopback(r.RemoteAddr) && hostIsOurs(r.Host, publicURL) && !crossSite(r)
+}
+
+// hostIsOurs says whether a Host header names this node: localhost, a
+// loopback address (any port, an IPv6 literal bracketed), or the host of the
+// public URL (its port, the scheme's default where it names none).
+func hostIsOurs(host, publicURL string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		if domain.IsLoopbackHost(strings.Trim(h, "[]")) {
+			return true
+		}
+	} else if domain.IsLoopbackHost(strings.Trim(host, "[]")) {
+		return true
+	}
+	o, err := url.Parse(strings.TrimSpace(publicURL))
+	if err != nil || o.Host == "" || host == "" {
+		return false
+	}
+	return hostPort(host, o.Scheme) == hostPort(o.Host, o.Scheme)
+}
+
+// hostPort is host:port lower-cased, the scheme's default port filled in.
+func hostPort(hp, scheme string) string {
+	h, p, err := net.SplitHostPort(hp)
+	if err != nil {
+		h, p = strings.Trim(hp, "[]"), ""
+	}
+	if p == "" {
+		p = "80"
+		if scheme == "https" {
+			p = "443"
+		}
+	}
+	return net.JoinHostPort(strings.ToLower(h), p)
 }
 
 // loopback says whether a remote address (host:port) is the loopback
