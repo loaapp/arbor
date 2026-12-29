@@ -28,8 +28,8 @@ import (
 
 // The classes the columns are sealed under.
 const (
-	ClassTarget = "outbound.target"
-	ClassError  = "outbound.error"
+	ClassTarget = outbound.ClassTarget
+	ClassError  = outbound.ClassError
 )
 
 // Store is an outbound.Store whose text passes through a codec.

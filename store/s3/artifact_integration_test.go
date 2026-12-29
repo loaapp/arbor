@@ -52,6 +52,10 @@ func TestArtifactStore_Contract(t *testing.T) {
 	artifacttest.Run(t, func(t *testing.T) domain.ArtifactStore { return newStore(t, "") })
 }
 
+func TestArtifactStore_Rewrite(t *testing.T) {
+	artifacttest.RunRewriter(t, func(t *testing.T) domain.ArtifactStore { return newStore(t, "") })
+}
+
 func TestArtifactStore_ContractUnderPrefix(t *testing.T) {
 	artifacttest.Run(t, func(t *testing.T) domain.ArtifactStore { return newStore(t, "arbor/artifacts") })
 }

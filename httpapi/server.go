@@ -396,6 +396,7 @@ type Deps struct {
 	ErasePartition      ErasePartition   // nil = the erase answers 503
 	EraseParticipant    EraseParticipant // nil = a participant's erase answers 503
 	ConsistencyCheck    ConsistencyCheck // nil = the check routes answer 503
+	Recrypt             domain.Recrypter // nil = the recrypt routes answer unavailable.recrypt_store
 	HostBootstrap       HostBootstrap    // nil = the host bootstrap route answers 503
 	PostToPartition     PostToPartition  // nil = the partition post answers 503
 	GetPartition        GetPartition     // nil = the partition read answers 503
@@ -918,6 +919,12 @@ var routeTable = []struct {
 	// The residue check is a POST only because an erase's ids do not fit a query string; it changes nothing.
 	{Route{http.MethodGet, "/v1/admin/check", "check.run", operators(domain.ScopeAdminRead)}, (*Server).checkRun},
 	{Route{http.MethodPost, "/v1/admin/check/residue", "check.residue", operators(domain.ScopeAdminRead)}, (*Server).checkResidue},
+	// the recrypt (docs/2026-12-26-design-content-encryption.md wave C10): a call works a scope's job
+	// by a bounded batch (it writes), the status reads (it counts what the scope holds at rest), a
+	// retirement destroys a key nothing names (it writes)
+	{Route{http.MethodPost, "/v1/admin/recrypt", "recrypt.run", operators(domain.ScopeAdminWrite)}, (*Server).recryptRun},
+	{Route{http.MethodGet, "/v1/admin/recrypt", "recrypt.status", operators(domain.ScopeAdminRead)}, (*Server).recryptStatus},
+	{Route{http.MethodPost, "/v1/admin/recrypt/retire", "recrypt.retire", operators(domain.ScopeAdminWrite)}, (*Server).recryptRetire},
 	// a workspace host's bootstrap: the hash of the secret an AgentCore runtime's sessions start from, which the operator puts
 	// in the runtime's environment (docs/agentcore-workspaces.md). It prints the hash, never the secret, so admin:read.
 	{Route{http.MethodGet, "/v1/admin/hosts/bootstrap", "hosts.bootstrap", operators(domain.ScopeAdminRead)}, (*Server).hostBootstrap},

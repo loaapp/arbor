@@ -191,3 +191,16 @@ func ValidateArtifactPut(sessionID, mime string, data []byte) error {
 	}
 	return nil
 }
+
+// ArtifactRewriter is an ArtifactStore that can replace the bytes of an
+// artifact it holds, keeping its ref and its record: what a sealing store's
+// recrypt needs to seal a blob again under a new key version without moving
+// its name (docs/2026-12-26-design-content-encryption.md wave C10). The three
+// stores the node runs on are; a store that is not cannot be recrypted.
+type ArtifactRewriter interface {
+	// Rewrite replaces the bytes stored under (home, ref); the record's
+	// Bytes, mime, description, creator and time are kept. An artifact the
+	// home does not hold is not_found.artifact. Atomic: a reader sees the old
+	// bytes or the new, never a mix.
+	Rewrite(ctx context.Context, home, ref string, data []byte) error
+}

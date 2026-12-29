@@ -801,7 +801,7 @@ call (stderr says so). The route's body is YAML, not JSON: --json prints
 	priceCmd.AddCommand(pricePut, priceGet)
 
 	c.AddCommand(migrate, sessionCmd, partitionCmd, token, bootstrap, priceCmd, newProviderCmd(cfg), newSecretCmd(cfg), newRecipeCmd(cfg))
-	c.AddCommand(newAdminCloneCmd(cfg), newTunableCmd(cfg), newIdentityCmd(cfg), newFleetKeyCmd(cfg), newAdminCheckCmd(cfg), newAdminHostCmd(cfg), newAdminRuntimeCmd(cfg))
+	c.AddCommand(newAdminCloneCmd(cfg), newTunableCmd(cfg), newIdentityCmd(cfg), newFleetKeyCmd(cfg), newAdminCheckCmd(cfg), newAdminRecryptCmd(cfg), newAdminHostCmd(cfg), newAdminRuntimeCmd(cfg))
 	return c
 }
 

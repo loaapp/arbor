@@ -406,3 +406,45 @@ func (c *EnvelopeCipher) forgetDigests(scope domain.ScopeKey) {
 		}
 	}
 }
+
+var _ domain.KeyRetirer = envelopeSource{}
+
+// RetireVersion implements domain.KeyRetirer: the data key record of one
+// version is deleted, the others stay. The current version is refused (a
+// scope with no current key would make a new one under the retired number).
+func (s envelopeSource) RetireVersion(ctx context.Context, scope domain.ScopeKey, version int) error {
+	if err := scope.Check("scope"); err != nil {
+		return err
+	}
+	_, cur, _, err := s.EnvelopeCipher.newest(ctx, scope)
+	if err != nil {
+		return err
+	}
+	if version == cur {
+		return domain.Conflict(CodeVersion, "the current key version is not retired")
+	}
+	if _, err := s.EnvelopeCipher.store.Delete(ctx, scope, KindKey, keyName(version)); err != nil {
+		return err
+	}
+	s.EnvelopeCipher.Drop(Change{Scope: scope})
+	return nil
+}
+
+// RetireDigest implements domain.KeyRetirer.
+func (s envelopeSource) RetireDigest(ctx context.Context, scope domain.ScopeKey, generation int) error {
+	if err := scope.Check("scope"); err != nil {
+		return err
+	}
+	_, cur, _, err := s.EnvelopeCipher.newestDigest(ctx, scope)
+	if err != nil {
+		return err
+	}
+	if generation == cur {
+		return domain.Conflict(CodeVersion, "the current digest generation is not retired")
+	}
+	if _, err := s.EnvelopeCipher.store.Delete(ctx, scope, KindKey, digestName(generation)); err != nil {
+		return err
+	}
+	s.EnvelopeCipher.Drop(Change{Scope: scope})
+	return nil
+}
