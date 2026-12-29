@@ -28,6 +28,7 @@ const (
 	ScenarioExpiry       = "Expiry"          // 5: the injected clock moved past the credential's life
 	ScenarioDoneContext  = "DoneContext"     // 6: a done context is unavailable and reads nothing
 	ScenarioNoCredential = "NoCredentialOut" // 7: nothing of the credential in an answer
+	ScenarioCandidates   = "Candidates"      // 8: header first, then the declared cookies in order; a cookie is never a replacement; the answer says which was used
 )
 
 // Harness is one implementation under test, fresh for each scenario.
@@ -83,6 +84,7 @@ func Run(t *testing.T, open func(t *testing.T) Harness) {
 		{ScenarioExpiry, expiry},
 		{ScenarioDoneContext, doneContext},
 		{ScenarioNoCredential, noCredentialOut},
+		{ScenarioCandidates, candidates},
 	} {
 		t.Run(sc.name, func(t *testing.T) {
 			h := open(t)
@@ -100,13 +102,13 @@ func Run(t *testing.T, open func(t *testing.T) Harness) {
 // returns are only those the credential itself carries.
 func oneJob(t *testing.T, h Harness) {
 	ctx := context.Background()
-	id, ok, err := h.Authenticator.Authenticate(ctx, h.Good)
+	id, _, ok, err := h.Authenticator.Authenticate(ctx, h.Good)
 	require.NoError(t, err)
 	require.True(t, ok, "the good credential is handled")
 	assert.Equal(t, h.Subject, id.Subject)
 	assert.Equal(t, h.Audience, id.Audience)
 	assert.ElementsMatch(t, h.Scopes, id.Scopes, "the scopes the credential carries, and no others")
-	again, ok, err := h.Authenticator.Authenticate(ctx, h.Good)
+	again, _, ok, err := h.Authenticator.Authenticate(ctx, h.Good)
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, id.Subject, again.Subject, "the same credential answers the same caller")
@@ -128,18 +130,18 @@ func stepsAside(t *testing.T, h Harness) {
 		other["empty, from loopback"] = domain.Credential{Local: true}
 	}
 	for name, c := range other {
-		id, ok, err := h.Authenticator.Authenticate(ctx, c)
+		id, _, ok, err := h.Authenticator.Authenticate(ctx, c)
 		assert.NoError(t, err, name)
 		assert.False(t, ok, name)
 		assert.Equal(t, domain.Identity{}, id, "%s: nothing answered", name)
 	}
 	if h.LocalTrust {
-		_, ok, err := h.Authenticator.Authenticate(ctx, domain.Credential{Local: true})
+		_, _, ok, err := h.Authenticator.Authenticate(ctx, domain.Credential{Local: true})
 		require.NoError(t, err)
 		assert.True(t, ok, "the loopback trust handles an empty credential from loopback")
 	}
 	// stepping aside had no effect: the good credential still answers
-	_, ok, err := h.Authenticator.Authenticate(ctx, h.Good)
+	_, _, ok, err := h.Authenticator.Authenticate(ctx, h.Good)
 	require.NoError(t, err)
 	assert.True(t, ok)
 }
@@ -148,7 +150,7 @@ func stepsAside(t *testing.T, h Harness) {
 // never anonymous or authenticated, Internal false, Ext empty unless the
 // implementation documents its type.
 func wellFormed(t *testing.T, h Harness) {
-	id, ok, err := h.Authenticator.Authenticate(context.Background(), h.Good)
+	id, _, ok, err := h.Authenticator.Authenticate(context.Background(), h.Good)
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.NotEmpty(t, id.Subject)
@@ -168,7 +170,7 @@ func wellFormed(t *testing.T, h Harness) {
 // fails is auth.unauthenticated with a reason that never echoes it.
 func refusal(t *testing.T, h Harness) {
 	require.True(t, h.Malformed.Presented(), "the harness gives a malformed credential, or declares the scenario not applicable")
-	_, ok, err := h.Authenticator.Authenticate(context.Background(), h.Malformed)
+	_, _, ok, err := h.Authenticator.Authenticate(context.Background(), h.Malformed)
 	require.Error(t, err)
 	assert.True(t, ok, "a recognized credential that fails is handled")
 	assertRefusal(t, err, domain.CodeUnauthenticated, h.Malformed)
@@ -179,7 +181,7 @@ func refusal(t *testing.T, h Harness) {
 func unreachable(t *testing.T, h Harness) {
 	require.NotNil(t, h.Unreachable, "the harness makes the provider unreachable, or declares the scenario not applicable")
 	h.Unreachable(t)
-	_, _, err := h.Authenticator.Authenticate(context.Background(), h.Good)
+	_, _, _, err := h.Authenticator.Authenticate(context.Background(), h.Good)
 	require.Error(t, err)
 	assertRefusal(t, err, domain.CodeUnavailable, h.Good)
 	assert.True(t, domain.As(err).Retryable, "unavailable is retryable")
@@ -189,11 +191,11 @@ func unreachable(t *testing.T, h Harness) {
 // good credential is auth.unauthenticated.
 func expiry(t *testing.T, h Harness) {
 	require.NotNil(t, h.Expire, "the harness expires the good credential, or declares the scenario not applicable")
-	_, ok, err := h.Authenticator.Authenticate(context.Background(), h.Good)
+	_, _, ok, err := h.Authenticator.Authenticate(context.Background(), h.Good)
 	require.NoError(t, err)
 	require.True(t, ok, "good before")
 	h.Expire(t)
-	_, ok, err = h.Authenticator.Authenticate(context.Background(), h.Good)
+	_, _, ok, err = h.Authenticator.Authenticate(context.Background(), h.Good)
 	require.Error(t, err)
 	assert.True(t, ok)
 	assertRefusal(t, err, domain.CodeUnauthenticated, h.Good)
@@ -210,7 +212,7 @@ func doneContext(t *testing.T, h Harness) {
 		before = h.Reads()
 	}
 	for name, c := range map[string]domain.Credential{"good": h.Good, "other": h.Other, "empty": {}, "empty, loopback": {Local: true}} {
-		_, _, err := h.Authenticator.Authenticate(ctx, c)
+		_, _, _, err := h.Authenticator.Authenticate(ctx, c)
 		require.Error(t, err, name)
 		assert.True(t, domain.HasCode(err, domain.CodeUnavailable), "%s: %v", name, err)
 	}
@@ -223,13 +225,13 @@ func doneContext(t *testing.T, h Harness) {
 // answers, an identity or a refusal.
 func noCredentialOut(t *testing.T, h Harness) {
 	ctx := context.Background()
-	id, _, err := h.Authenticator.Authenticate(ctx, h.Good)
+	id, _, _, err := h.Authenticator.Authenticate(ctx, h.Good)
 	require.NoError(t, err)
 	for _, s := range []string{fmt.Sprintf("%v", id), fmt.Sprintf("%+v", id), fmt.Sprintf("%#v", id)} {
 		assert.NotContains(t, s, h.Good.Token, "the identity carries nothing of the token")
 	}
 	if h.Malformed.Presented() {
-		_, _, err := h.Authenticator.Authenticate(ctx, h.Malformed)
+		_, _, _, err := h.Authenticator.Authenticate(ctx, h.Malformed)
 		require.Error(t, err)
 		assertRefusal(t, err, domain.CodeUnauthenticated, h.Malformed)
 	}
@@ -250,4 +252,97 @@ func assertRefusal(t *testing.T, err error, code string, c domain.Credential) {
 	for _, d := range de.Details {
 		assert.False(t, strings.Contains(d.Message, c.Token) || strings.Contains(d.Value, c.Token), "a detail never echoes the credential")
 	}
+}
+
+// asCookie is c's credential presented as the declared cookie name instead
+// of in the Authorization header.
+func asCookie(name string, c domain.Credential) domain.CookieCredential {
+	return domain.CookieCredential{Name: name, Scheme: c.Scheme, Token: c.Token}
+}
+
+// foreignCookie is a declared cookie under a scheme no authenticator of the
+// node takes.
+func foreignCookie(name string) domain.CookieCredential {
+	return domain.CookieCredential{Name: name, Scheme: "x-foreign-sso", Token: "foreign-value"}
+}
+
+// 8. The candidates (the edge hands over the Authorization header and the
+// declared cookies, in order; the authenticator chooses and says which it
+// used). The node's own keep "header first, then the cookies in declared
+// order": the header is the only candidate judged when there is one, so a
+// header it refuses is refused and never replaced by a cookie; with no
+// header, the first cookie under a scheme it takes. A request that carries
+// only a cookie has presented a credential: no loopback trust.
+func candidates(t *testing.T, h Harness) {
+	ctx := context.Background()
+	auth := func(c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
+		return h.Authenticator.Authenticate(ctx, c)
+	}
+
+	// the header is the header: it says so
+	id, from, ok, err := auth(h.Good)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.False(t, from.FromCookie(), "a header credential is from the header")
+	assert.Equal(t, h.Subject, id.Subject)
+
+	// the same credential in a declared cookie is the same caller, from that cookie
+	only := domain.Credential{Cookies: []domain.CookieCredential{asCookie("sso", h.Good)}}
+	got, from, ok, err := auth(only)
+	require.NoError(t, err)
+	require.True(t, ok, "a cookie under a scheme it takes is a credential")
+	assert.Equal(t, h.Subject, got.Subject)
+	assert.Equal(t, domain.CredentialOrigin{Cookie: "sso"}, from, "it says which cookie it used")
+
+	// the header wins when both are sent: the header's caller, from the header
+	both := domain.Credential{Scheme: h.Good.Scheme, Token: h.Good.Token, Cookies: []domain.CookieCredential{asCookie("sso", h.Other)}}
+	got, from, ok, err = auth(both)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.False(t, from.FromCookie())
+	assert.Equal(t, h.Subject, got.Subject)
+
+	// a header this authenticator does not take is not replaced by a cookie it would
+	foreignHeader := domain.Credential{Scheme: "x-foreign-sso", Token: "foreign-value", Cookies: []domain.CookieCredential{asCookie("sso", h.Good)}}
+	got, from, ok, err = auth(foreignHeader)
+	require.NoError(t, err)
+	assert.False(t, ok, "the header is the only candidate it judges, and it is not its own")
+	assert.Equal(t, domain.Identity{}, got)
+	assert.False(t, from.FromCookie())
+
+	// the cookies are tried in declared order: one under a scheme it does
+	// not take is passed over, the next is used
+	got, from, ok, err = auth(domain.Credential{Cookies: []domain.CookieCredential{foreignCookie("first"), asCookie("second", h.Good)}})
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, h.Subject, got.Subject)
+	assert.Equal(t, "second", from.Cookie)
+
+	// a header it refuses is refused, never replaced by the good cookie
+	if h.Malformed.Presented() {
+		bad := domain.Credential{Scheme: h.Malformed.Scheme, Token: h.Malformed.Token, Cookies: []domain.CookieCredential{asCookie("sso", h.Good)}}
+		got, _, ok, err = auth(bad)
+		require.Error(t, err, "the refused header is refused")
+		assert.True(t, ok)
+		assert.True(t, domain.HasCode(err, domain.CodeUnauthenticated))
+		assert.Equal(t, domain.Identity{}, got, "and the cookie's caller is nowhere in the answer")
+
+		// and the first cookie it takes is the one it judges: a bad one
+		// first is refused, the good one after it is not a second chance
+		bad = domain.Credential{Cookies: []domain.CookieCredential{asCookie("bad", h.Malformed), asCookie("good", h.Good)}}
+		got, _, ok, err = auth(bad)
+		require.Error(t, err)
+		assert.True(t, ok)
+		assert.True(t, domain.HasCode(err, domain.CodeUnauthenticated))
+		assert.Equal(t, domain.Identity{}, got)
+	}
+
+	// a cookie is a presented credential: a request from loopback with only
+	// a cookie it does not take is not the credential-less caller the local
+	// profile's loopback trust is for
+	got, _, ok, err = auth(domain.Credential{Local: true, Cookies: []domain.CookieCredential{foreignCookie("sso")}})
+	require.NoError(t, err)
+	assert.False(t, ok, "a cookie-only request is handled by its cookie or not at all")
+	assert.Equal(t, domain.Identity{}, got)
+	assert.True(t, (domain.Credential{Cookies: []domain.CookieCredential{foreignCookie("sso")}}).Presented())
 }

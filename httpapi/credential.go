@@ -45,12 +45,12 @@ func requestURL(r *http.Request, publicURL string) string {
 // request came from the loopback interface with no forwarding header. A
 // header that is not "<scheme> <token>" is auth.unauthenticated, before
 // any authenticator runs.
-func credentialOf(r *http.Request, publicURL string) (domain.Credential, error) {
+func credentialOf(r *http.Request, publicURL string, p *http.CrossOriginProtection) (domain.Credential, error) {
 	c := domain.Credential{
 		Method: r.Method,
 		URL:    requestURL(r, publicURL),
 		Proof:  r.Header.Get(headerDPoP),
-		Local:  local(r, publicURL),
+		Local:  local(r, publicURL, p),
 	}
 	h := strings.TrimSpace(r.Header.Get("Authorization"))
 	if h == "" {
@@ -71,12 +71,14 @@ func credentialOf(r *http.Request, publicURL string) (domain.Credential, error) 
 // writes): Sec-Fetch-Site must be same-origin or none, and where it is absent
 // an Origin must be the Host's. A request with neither header (the CLI, curl,
 // Node) is not cross-site.
-var crossOrigin = http.NewCrossOriginProtection()
-
-func crossSite(r *http.Request) bool {
+//
+// One judgement serves the loopback trust and the auth cookies (sameOrigin):
+// p is the node's CrossOriginProtection (newCrossOriginProtection), which
+// trusts the node's own public origin.
+func crossSite(p *http.CrossOriginProtection, r *http.Request) bool {
 	w := r.Clone(r.Context())
 	w.Method = http.MethodPost
-	return crossOrigin.Check(w) != nil
+	return p.Check(w) != nil
 }
 
 // local says whether the request may be trusted as the machine's operator
@@ -88,9 +90,9 @@ func crossSite(r *http.Request) bool {
 // checks close cross-site requests. A request that fails either is not
 // refused here, only not trusted: the chain reads it as it reads any
 // credential-less caller.
-func local(r *http.Request, publicURL string) bool {
+func local(r *http.Request, publicURL string, p *http.CrossOriginProtection) bool {
 	return r.Header.Get("Forwarded") == "" && r.Header.Get("X-Forwarded-For") == "" &&
-		loopback(r.RemoteAddr) && hostIsOurs(r.Host, publicURL) && !crossSite(r)
+		loopback(r.RemoteAddr) && hostIsOurs(r.Host, publicURL) && !crossSite(p, r)
 }
 
 // hostIsOurs says whether a Host header names this node: localhost, a
@@ -136,12 +138,19 @@ func loopback(remoteAddr string) bool {
 	return domain.IsLoopbackHost(strings.Trim(host, "[]"))
 }
 
-// authenticate is who the request's caller is: its credential, read once,
-// through the node's chain behind delegation.
+// authenticate is who the request's caller is: its candidate credentials,
+// read once, through the node's chain behind delegation, which chooses among
+// them. The edge decides which candidates an authenticator may see before it
+// asks (dropCrossOriginCookies); what the authenticator reports having used is
+// never what the safety rules rest on.
 func (s *Server) authenticate(r *http.Request) (domain.Identity, bool, error) {
-	c, err := credentialOf(r, s.deps.PublicURL)
+	c, err := s.credential(r)
 	if err != nil {
 		return domain.Identity{}, true, err
 	}
-	return s.deps.Authentication.Authenticate(r.Context(), c, strings.TrimSpace(r.Header.Get(HeaderOnBehalfOf)))
+	if c, err = s.dropCrossOriginCookies(r, c); err != nil {
+		return domain.Identity{}, true, err
+	}
+	id, _, handled, err := s.deps.Authentication.Authenticate(r.Context(), c, strings.TrimSpace(r.Header.Get(HeaderOnBehalfOf)))
+	return id, handled, err
 }

@@ -109,6 +109,18 @@ type Config struct {
 	// the same page (two different ones are refused), and it is refused
 	// beside an issuer file that names a sign_in. "" none.
 	SignInURL string
+	// AuthCookies are "<name>=<scheme>" (--auth-cookie, repeatable), for a
+	// deployment whose sign-in leaves the caller's token in a cookie: the
+	// value of each declared cookie is a candidate credential beside the
+	// Authorization header's, in the order declared, and the authenticator
+	// chooses (the node's own: the header first, then the cookies in order).
+	// A candidate chosen from a cookie counts on a request from the node's
+	// own origin only (never cross-origin, listed CORS origins included).
+	// Checked at boot (httpapi.ParseAuthCookies: a name RFC 6265 allows, a
+	// lower-case token scheme, no name twice under two schemes; req.invalid,
+	// field auth_cookie). Joined with arbor.WithAuthCookie's, the same
+	// declaration twice being one. Nil: the Authorization header alone.
+	AuthCookies []string
 	// IdentityClient is the principal the fleet signs as at the outside
 	// issuer (service:<uuid>, docs/2026-11-11-design-identity.md §9.3): with
 	// IdentityIssuer set, the node builds its token source (App.TokenSource)

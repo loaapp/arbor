@@ -131,24 +131,25 @@ func (c *claimSet) UnmarshalJSON(b []byte) error {
 
 // Authenticate implements domain.Authenticator: docs/2026-11-11-design-identity.md
 // §4.4's nine steps in order.
-func (p *Provider) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, bool, error) {
+func (p *Provider) Authenticate(ctx context.Context, c domain.Credential) (domain.Identity, domain.CredentialOrigin, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return domain.Identity{}, true, domain.Unavailable("authentication: the caller's context is done", err)
+		return domain.Identity{}, domain.CredentialOrigin{}, true, domain.Unavailable("authentication: the caller's context is done", err)
 	}
-	if c.Scheme != domain.CredentialBearer || c.Token == "" {
-		return domain.Identity{}, false, nil
+	raw, from, ok := c.Pick(func(scheme string) bool { return scheme == domain.CredentialBearer })
+	if !ok {
+		return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 	}
 	// 1. Whose it is: iss read before verifying, through the library.
-	tok, err := jwt.ParseSigned(c.Token, p.algs)
+	tok, err := jwt.ParseSigned(raw, p.algs)
 	if err != nil {
-		if !p.names(c.Token) {
-			return domain.Identity{}, false, nil
+		if !p.names(raw) {
+			return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 		}
 		return p.refuse(ctx, "", "token algorithm not accepted")
 	}
 	var unverified claimSet
 	if err := tok.UnsafeClaimsWithoutVerification(&unverified); err != nil || !p.isIssuer(unverified) {
-		return domain.Identity{}, false, nil
+		return domain.Identity{}, domain.CredentialOrigin{}, false, nil
 	}
 	id, sub, err := p.verify(ctx, tok)
 	if err != nil {
@@ -156,9 +157,9 @@ func (p *Provider) Authenticate(ctx context.Context, c domain.Credential) (domai
 			return p.refuse(ctx, sub, domain.As(err).Reason)
 		}
 		p.log.WarnContext(ctx, "outside token not judged", slog.String("class", domain.As(err).Reason))
-		return domain.Identity{}, true, err
+		return domain.Identity{}, domain.CredentialOrigin{}, true, err
 	}
-	return id, true, nil
+	return id, from, true, nil
 }
 
 // names says whether a token that does not parse under the configured
@@ -181,13 +182,13 @@ func (p *Provider) isIssuer(cs claimSet) bool {
 
 // refuse logs a refusal's class (and the subject when one was read) and
 // answers it.
-func (p *Provider) refuse(ctx context.Context, subject, reason string) (domain.Identity, bool, error) {
+func (p *Provider) refuse(ctx context.Context, subject, reason string) (domain.Identity, domain.CredentialOrigin, bool, error) {
 	attrs := []any{slog.String("class", reason)}
 	if subject != "" {
 		attrs = append(attrs, slog.String("subject", subject))
 	}
 	p.log.InfoContext(ctx, "outside token refused", attrs...)
-	return domain.Identity{}, true, domain.Unauthenticated(reason)
+	return domain.Identity{}, domain.CredentialOrigin{}, true, domain.Unauthenticated(reason)
 }
 
 func unauth(reason string) error { return domain.Unauthenticated(reason) }

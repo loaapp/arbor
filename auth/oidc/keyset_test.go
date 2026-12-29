@@ -223,7 +223,7 @@ func TestASlowIssuerAndADoneContext(t *testing.T) {
 	tok := e.mint(nil)
 	got := make(chan error, 1)
 	go func() {
-		_, _, err := e.p.Authenticate(ctx, bearer(tok))
+		_, _, _, err := e.p.Authenticate(ctx, bearer(tok))
 		got <- err
 	}()
 	select {

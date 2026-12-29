@@ -35,7 +35,7 @@ var (
 func TestLocalTrustsLoopbackWithoutCredentialsOnlyWhenAsked(t *testing.T) {
 	ctx := context.Background()
 	l := auth.Local{TrustLoopback: true}
-	id, handled, err := l.Authenticate(ctx, loopback)
+	id, _, handled, err := l.Authenticate(ctx, loopback)
 	require.NoError(t, err)
 	assert.True(t, handled)
 	assert.Equal(t, "local", id.Subject)
@@ -43,9 +43,9 @@ func TestLocalTrustsLoopbackWithoutCredentialsOnlyWhenAsked(t *testing.T) {
 	assert.ElementsMatch(t, auth.AllScopes(), id.Scopes, "the operator holds every coarse scope")
 	assert.ElementsMatch(t, domain.CoarseScopes(), auth.AllScopes(), "every one: packages:read too, so npm on this machine pulls from the local node with no token")
 
-	_, handled, _ = l.Authenticate(ctx, remote)
+	_, _, handled, _ = l.Authenticate(ctx, remote)
 	assert.False(t, handled, "another machine, or a proxied request, is nobody (the edge decides Local: TestTheEdgeBuildsTheCredential)")
-	_, handled, _ = auth.Local{}.Authenticate(ctx, loopback)
+	_, _, handled, _ = auth.Local{}.Authenticate(ctx, loopback)
 	assert.False(t, handled, "not without TrustLoopback")
 	for addr, want := range map[string]bool{"127.0.0.1:5000": true, "[::1]:5000": true, "localhost:1": true, "10.0.0.7:5000": false, "[2001:db8::1]:1": false} {
 		assert.Equal(t, want, auth.IsLoopback(addr), addr)
@@ -55,14 +55,14 @@ func TestLocalTrustsLoopbackWithoutCredentialsOnlyWhenAsked(t *testing.T) {
 func TestLocalTokenIsTheOperatorAndOtherTokensAreNotItsToJudge(t *testing.T) {
 	ctx := context.Background()
 	l := auth.Local{Token: "s3cret", Subject: "ops", Audience: domain.AudienceService, Scopes: []string{domain.ScopeAdminRead}}
-	id, handled, err := l.Authenticate(ctx, cred(false, "Bearer s3cret"))
+	id, _, handled, err := l.Authenticate(ctx, cred(false, "Bearer s3cret"))
 	require.NoError(t, err)
 	assert.True(t, handled)
 	assert.Equal(t, domain.Identity{Subject: "ops", Audience: domain.AudienceService, Scopes: []string{domain.ScopeAdminRead}}, id)
-	_, handled, err = l.Authenticate(ctx, cred(false, "Bearer eyJ.some.jwt"))
+	_, _, handled, err = l.Authenticate(ctx, cred(false, "Bearer eyJ.some.jwt"))
 	require.NoError(t, err)
 	assert.False(t, handled, "another credential: the next authenticator's")
-	_, handled, _ = auth.Local{}.Authenticate(ctx, cred(true, "Bearer anything"))
+	_, _, handled, _ = auth.Local{}.Authenticate(ctx, cred(true, "Bearer anything"))
 	assert.False(t, handled, "no static token configured")
 }
 
@@ -73,37 +73,37 @@ func TestChainFirstHandledWinsAndNoneIsAnonymous(t *testing.T) {
 	require.NoError(t, err)
 	chain := auth.Chain{Links: []domain.Authenticator{auth.Builtin(auth.Local{Token: "s3cret", TrustLoopback: true}), auth.Builtin(auth.JWT{Verifier: iss})}}
 
-	id, handled, err := chain.Authenticate(ctx, cred(false, "Bearer "+tok))
+	id, _, handled, err := chain.Authenticate(ctx, cred(false, "Bearer "+tok))
 	require.NoError(t, err)
 	assert.True(t, handled)
 	assert.Equal(t, "alice", id.Subject, "a JWT falls through Local to JWT")
 	assert.Contains(t, id.Scopes, domain.ScopeSessionsRead, "the issuer's audience scopes ride on the identity")
 
-	id, handled, err = chain.Authenticate(ctx, cred(false, "Bearer s3cret"))
+	id, _, handled, err = chain.Authenticate(ctx, cred(false, "Bearer s3cret"))
 	require.NoError(t, err)
 	assert.True(t, handled)
 	assert.Equal(t, "local", id.Subject)
 
-	_, handled, err = chain.Authenticate(ctx, cred(false, "Bearer garbage"))
+	_, _, handled, err = chain.Authenticate(ctx, cred(false, "Bearer garbage"))
 	require.Error(t, err, "a recognized scheme with a bad token is handled, with an error")
 	assert.True(t, handled)
 	assert.True(t, domain.HasCode(err, "auth.unauthenticated"))
 
-	_, handled, err = chain.Authenticate(ctx, cred(false, "Basic abc"))
+	_, _, handled, err = chain.Authenticate(ctx, cred(false, "Basic abc"))
 	require.Error(t, err)
 	assert.True(t, domain.HasCode(err, "auth.unauthenticated"), "a scheme no authenticator handles")
 
-	id, handled, err = chain.Authenticate(ctx, remote)
+	id, _, handled, err = chain.Authenticate(ctx, remote)
 	require.NoError(t, err)
 	assert.False(t, handled)
 	assert.Equal(t, domain.Anonymous(), id)
 
 	none := auth.Chain{Links: []domain.Authenticator{auth.Builtin(auth.None{})}}
-	id, handled, err = none.Authenticate(ctx, loopback)
+	id, _, handled, err = none.Authenticate(ctx, loopback)
 	require.NoError(t, err)
 	assert.False(t, handled, "none: a caller with no credentials is anonymous")
 	assert.Equal(t, domain.Anonymous(), id)
-	_, handled, err = none.Authenticate(ctx, cred(true, "Bearer "+tok))
+	_, _, handled, err = none.Authenticate(ctx, cred(true, "Bearer "+tok))
 	assert.True(t, handled)
 	assert.True(t, domain.HasCode(err, domain.CodeUnauthenticated), "none: a credential presented and handled by nobody is refused, never anonymous: %v", err)
 	assert.Equal(t, "credential scheme not accepted", domain.As(err).Reason)
@@ -134,17 +134,17 @@ func TestTheChainRefusesAReservedIdentityFromAnAuthenticatorItDidNotMark(t *test
 		"internal":           {Subject: "x", Audience: "player", Internal: true},
 	} {
 		outside := auth.NewStatic(map[string]domain.Identity{"outside": id})
-		_, handled, err := auth.Chain{Links: []domain.Authenticator{outside}}.Authenticate(ctx, tok)
+		_, _, handled, err := auth.Chain{Links: []domain.Authenticator{outside}}.Authenticate(ctx, tok)
 		assert.True(t, handled, name)
 		require.Error(t, err, name)
 		assert.True(t, domain.HasCode(err, auth.CodeAuthenticator), "%s: %v", name, err)
 
-		got, _, err := auth.Chain{Links: []domain.Authenticator{auth.Builtin(outside)}}.Authenticate(ctx, tok)
+		got, _, _, err := auth.Chain{Links: []domain.Authenticator{auth.Builtin(outside)}}.Authenticate(ctx, tok)
 		require.NoError(t, err, "%s: the node's own may", name)
 		assert.Equal(t, id.Subject, got.Subject, name)
 	}
 	ok := auth.NewStatic(map[string]domain.Identity{"outside": {Subject: "ana", Audience: "player"}})
-	got, handled, err := auth.Chain{Links: []domain.Authenticator{ok}}.Authenticate(ctx, tok)
+	got, _, handled, err := auth.Chain{Links: []domain.Authenticator{ok}}.Authenticate(ctx, tok)
 	require.NoError(t, err, "an ordinary identity from an outside authenticator passes")
 	assert.True(t, handled)
 	assert.Equal(t, "ana", got.Subject)
