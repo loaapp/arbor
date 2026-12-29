@@ -148,7 +148,9 @@ func (j JWT) Authenticate(ctx context.Context, c domain.Credential) (domain.Iden
 // the data dir) is the operator; with TrustLoopback, so is a request from
 // this machine that carries no credentials at all (Credential.Local),
 // which is what lets the CLI and the embedded UI work with nothing to
-// configure. It answers only for its own token and steps aside otherwise.
+// configure. The edge sets Credential.Local only for a request that is not
+// cross-site and was sent to a loopback or the public host
+// (httpapi/credential.go), so a web page cannot ride this trust. It answers only for its own token and steps aside otherwise.
 type Local struct {
 	Token         string // "" = no static token
 	TrustLoopback bool   // trust credential-less callers on the loopback interface
