@@ -921,6 +921,7 @@
                     "sessions:create",
                     "sessions:read",
                     "sessions:write",
+                    "sessions:approve",
                     "sessions:read_all",
                     "admin:read",
                     "admin:write",

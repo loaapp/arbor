@@ -121,7 +121,7 @@ func TestCreateSession_FromSettings(t *testing.T) {
 		{Principal: domain.Principal{Kind: domain.PrincipalRole, Value: "user"},
 			Actions: []domain.Action{domain.ActionPost, domain.ActionTail}, AgentID: oneID},
 	}, ses.Grants)
-	assert.Equal(t, []domain.Participant{{ID: "p1", Role: "user", Subject: "cust-1", Audience: domain.AudienceCustomer, JoinedAt: T0}}, ses.Participants)
+	assert.Equal(t, []domain.Participant{{ID: "p1", Role: "user", Subject: "cust-1", Audience: domain.AudienceCustomer, Scopes: customer.Scopes, JoinedAt: T0}}, ses.Participants)
 	assert.True(t, holds(ses, customer).Reaches(domain.ActionPost, domain.AgentByID(oneID)))
 	assert.False(t, holds(ses, customer).Reaches(domain.ActionPost, domain.AgentByID(twoID)), "two is internal: no grant reaches it")
 	assert.True(t, holds(ses, customer).Reaches(domain.ActionRead, domain.AgentByID("")))

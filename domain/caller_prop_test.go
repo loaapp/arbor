@@ -48,7 +48,8 @@ import (
 //     participant's own instance.
 //   - MayAnswer: an approval or a client call by its addressee (or by anyone
 //     when it names none), and an operator or a service; an external call
-//     only by an operator or a service.
+//     only by an operator or a service. An approval too only by an identity
+//     that holds sessions:approve, whoever it is.
 
 var (
 	propRoles    = []string{"player", "gm", "scribe"}
@@ -76,7 +77,7 @@ func genIdentity(r *rand.Rand) domain.Identity {
 		Subject:  pick(r, append([]string{"zed", "creator", ""}, propSubjects...)),
 		Audience: pick(r, []domain.Audience{"player", "customer", "staff", "employee", domain.AudienceService, domain.AudienceAnonymous, ""}),
 	}
-	for _, s := range []string{domain.ScopeSessionsReadAll, domain.ScopeSessionsRead, domain.ScopeAdminWrite, domain.ScopeAdminRead} {
+	for _, s := range []string{domain.ScopeSessionsReadAll, domain.ScopeSessionsRead, domain.ScopeAdminWrite, domain.ScopeAdminRead, domain.ScopeSessionsApprove} {
 		if r.IntN(4) == 0 {
 			id.Scopes = append(id.Scopes, s)
 		}
@@ -492,6 +493,9 @@ func TestPropTheCallersRules(t *testing.T) {
 				want := privileged
 				if reason != domain.HoldExternal {
 					want = want || to == nil || addressed
+				}
+				if reason == domain.HoldApproval && !c.Identity.HasScope(domain.ScopeSessionsApprove) {
+					want = false
 				}
 				if got := c.MayAnswer(hc); got != want {
 					fail("MayAnswer(%s to %+v) = %v, want %v", reason, to, got, want)

@@ -180,7 +180,7 @@ func TestOpenAudienceVerifiesMalformedRejected(t *testing.T) {
 	id, err := iss.Verify(ctx, tok)
 	require.NoError(t, err)
 	assert.Equal(t, domain.Audience("martian"), id.Audience)
-	assert.Equal(t, auth.UserScopes(), id.Scopes, "an unmapped audience holds the user scopes")
+	assert.ElementsMatch(t, auth.UserScopes(), id.Scopes, "an unmapped audience holds the user scopes")
 
 	_, err = iss.MintUserToken(ctx, "x", domain.Audience("Mar tian"), nil, time.Hour)
 	assert.True(t, domain.HasCode(err, "req.invalid"), "got %v", err)
@@ -217,7 +217,7 @@ func TestCustomScopeResolver(t *testing.T) {
 
 func TestDefaultScopesTable(t *testing.T) {
 	s := auth.DefaultScopes()
-	sessions := []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite}
+	sessions := []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsApprove}
 	// every audience but anonymous may pull the node's packages (docs/2026-10-10-design-application.md §8)
 	user := append(slices.Clone(sessions), domain.ScopePackagesRead)
 	assert.ElementsMatch(t, sessions, s.Scopes(domain.Identity{Audience: domain.AudienceAnonymous}), "anonymous holds no packages:read")
@@ -250,7 +250,7 @@ func TestScopeTableFromConfig(t *testing.T) {
 	assert.ElementsMatch(t, []string{domain.ScopeSessionsRead, domain.ScopeSessionsWrite}, tbl.Scopes(domain.Identity{Subject: "p", Audience: "player"}))
 	assert.Empty(t, tbl.Scopes(domain.Identity{Subject: "g", Audience: "ghost"}))
 	emp := auth.Authorize(domain.Identity{Subject: "e", Audience: domain.AudienceEmployee}, tbl)
-	assert.ElementsMatch(t, []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopePackagesRead, domain.ScopeAdminRead}, emp.Scopes,
+	assert.ElementsMatch(t, []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsApprove, domain.ScopePackagesRead, domain.ScopeAdminRead}, emp.Scopes,
 		"employee keeps its default row but is no operator here")
 	assert.Equal(t, domain.CallerOutsider, domain.KindOf(emp, false))
 	assert.Equal(t, []domain.Audience{"customer", "dm", "employee", "ghost", "player", "service"}, tbl.Audiences())

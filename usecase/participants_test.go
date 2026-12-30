@@ -252,7 +252,7 @@ func TestIdentifyParticipant(t *testing.T) {
 	e.clock.Advance(time.Minute)
 	p, err := call(as(customer), e.identify.Coord, sid, "", e.identify.Do, usecase.IdentifyParticipantCmd{ParticipantID: "p1", Proof: &token})
 	require.NoError(t, err)
-	assert.Equal(t, domain.Participant{ID: "p1", Role: "customer", Subject: "cust-1", Audience: domain.AudienceCustomer, JoinedAt: T0}, p)
+	assert.Equal(t, domain.Participant{ID: "p1", Role: "customer", Subject: "cust-1", Audience: domain.AudienceCustomer, Scopes: customer.Scopes, JoinedAt: T0}, p)
 	ses, err := e.coord.GetSession(context.Background(), sid)
 	require.NoError(t, err)
 	assert.True(t, holds(ses, customer).Reaches(domain.ActionPost, domain.AgentByID(front)), "the signed-in identity holds the role's grants")

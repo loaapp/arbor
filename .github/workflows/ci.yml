@@ -78,6 +78,15 @@ env:
   # walk is named TestWalk…, and every TestWalk… is a walk. The check and this
   # value change together.
   USECASE_WALKS: "^TestWalk"
+  # store/sqlite's two legs are cut by name, not dealt by index: the heavy
+  # tests (measured under -race on a laptop, 2026-12-29: the contract suite
+  # 232 s, the ledger read past a head 132 s, the open-turn table 87 s) are
+  # sqlite-1, everything else sqlite-2 (about 451 s against 430 s). A test
+  # added or renamed lands in sqlite-2 and moves nothing, where dealing by
+  # index moved every later test's side. Anchored, so a name that merely
+  # begins with one of these is not heavy. goshard verify still proves each
+  # test ran once.
+  SQLITE_HEAVY: "^(TestCoordinationStore_Contract|TestTheLedgerReadPastAHeadVisitsOnlyWhatItReturns|TestTheOpenTurnTableIsTheNewestStepsFact)$"
   # Each package's timeout, in minutes, in the integration job: the test step
   # passes it to go test and the guard step (scripts/package-times.sh) reads
   # the same number, so they cannot drift apart. The guard fails the job when a
@@ -574,14 +583,17 @@ jobs:
         if: matrix.shard == 'walks'
         run: go run scripts/goshard.go runsplit "$USECASE_WALKS" match goshard-usecase-walks ./usecase/ -- -timeout 20m
 
-      # store/sqlite, half its tests each: one package of 12 to 14 minutes
-      # under -race, which alone set the rest leg's length (2026-11-19);
+      # store/sqlite in two, by name (SQLITE_HEAVY: sqlite-1 its heaviest
+      # tests, sqlite-2 the rest): one package of 12 to 14 minutes under
+      # -race, which alone set the rest leg's length (2026-11-19);
       # goshard records what it listed and ran
       - name: go test (race), store/sqlite's shard
         if: startsWith(matrix.shard, 'sqlite-')
         run: |
           shard="${{ matrix.shard }}"
-          go run scripts/goshard.go run "${shard#sqlite-}" 2 "goshard-${shard}" ./store/sqlite/ -- -timeout 20m
+          side=match
+          [ "$shard" = sqlite-2 ] && side=rest
+          go run scripts/goshard.go runsplit "$SQLITE_HEAVY" "$side" "goshard-${shard}" ./store/sqlite/ -- -timeout 20m
 
       # every package that is neither the root package, nor usecase (the step
       # after this one), nor store/sqlite (its two legs), nor under tests/.
