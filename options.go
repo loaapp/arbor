@@ -50,6 +50,15 @@ func New(ctx context.Context, cfg Config, opts ...Option) (*App, error) {
 	return BuildWith(ctx, cfg, deps)
 }
 
+// WithSchemaMigrations is the history the node's database must be at, in
+// place of the stores' own (none until the baseline): the tests' seam, with
+// the synthetic history. A node with a history refuses a database that is
+// behind it, ahead of it past its floor, unversioned or diverged
+// (conflict.schema_*) before it opens anything else.
+func WithSchemaMigrations(ms []domain.Migration) Option {
+	return func(d *Deps) { d.SchemaMigrations = ms }
+}
+
 // WithStores brings every store at once (a test's in-memory set, a
 // deployment's own drivers); close is called at shutdown and may be nil.
 func WithStores(coord domain.CoordinationStore, ephemeral domain.EphemeralStore, artifacts domain.ArtifactStore, close func(context.Context) error) Option {

@@ -363,6 +363,11 @@ type App struct {
 // Arbor brings its own stores, prices, providers, tool sources and auth
 // without forking the wiring.
 type Deps struct {
+	// SchemaMigrations is the history the node's database must be at
+	// (WithSchemaMigrations); nil is the stores' own, which until the
+	// baseline (design wave M8) is none, so the node asks no version
+	// question and the shape comparison is the whole check.
+	SchemaMigrations []domain.Migration
 	// EnvName is the environment's name the console's views carry
 	// (WithEnvironmentName); "" none.
 	EnvName string
@@ -556,7 +561,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		// a SQLite store measures its calls by the node's clock, and keeps
 		// the waits for its lock past the node's threshold (store_wait.go);
 		// the node hands it the live threshold at every reflect tick
-		stores, err = openStoresEnv(ctx, cfg, deps.EnvLookup, tel.Tracer("arbor.store"), sqlite.WithClock(clock), sqlite.WithLongWait(runtime.DefaultConfig(cfg.NodeID).StoreWait))
+		stores, err = openStoresEnv(ctx, cfg, deps.EnvLookup, deps.SchemaMigrations, tel.Tracer("arbor.store"), sqlite.WithClock(clock), sqlite.WithLongWait(runtime.DefaultConfig(cfg.NodeID).StoreWait))
 		if err != nil {
 			return nil, err
 		}
@@ -1503,13 +1508,21 @@ func OpenStores(ctx context.Context, cfg Config) (Stores, error) { return openSt
 // (StoreTracer; nil none) and the options a SQLite coordination store is
 // opened with (a node's: its clock and its long-wait threshold).
 func openStores(ctx context.Context, cfg Config, tr trace.Tracer, sqliteOpts ...sqlite.Option) (Stores, error) {
-	return openStoresEnv(ctx, cfg, nil, tr, sqliteOpts...)
+	return openStoresEnv(ctx, cfg, nil, nil, tr, sqliteOpts...)
+}
+
+// OpenStoresWithMigrations is OpenStores for a database that must be at the
+// history ms names (the node's version check, design §5), in place of the
+// stores' own: the tests' seam, with the synthetic history that stands in
+// for real migrations until the baseline.
+func OpenStoresWithMigrations(ctx context.Context, cfg Config, ms []domain.Migration) (Stores, error) {
+	return openStoresEnv(ctx, cfg, nil, ms, nil)
 }
 
 // openStoresEnv is openStores with the process environment a Redis password
 // reference is read from (nil: os.LookupEnv; a node hands its own, the tests'
 // seam WithEnvLookup).
-func openStoresEnv(ctx context.Context, cfg Config, lookup func(string) (string, bool), tr trace.Tracer, sqliteOpts ...sqlite.Option) (Stores, error) {
+func openStoresEnv(ctx context.Context, cfg Config, lookup func(string) (string, bool), ms []domain.Migration, tr trace.Tracer, sqliteOpts ...sqlite.Option) (Stores, error) {
 	store, eph := cfg.storeSpecs()
 	var closers []func() error
 	closeAll := func(context.Context) error {
@@ -1524,7 +1537,7 @@ func openStoresEnv(ctx context.Context, cfg Config, lookup func(string) (string,
 		return Stores{}, err
 	}
 
-	coord, closer, err := openCoord(ctx, cfg, store, tr, sqlite.Open, sqliteOpts...)
+	coord, closer, err := openCoord(ctx, cfg, store, ms, tr, sqlite.Open, sqliteOpts...)
 	if err != nil {
 		return Stores{}, err
 	}
@@ -1660,7 +1673,10 @@ func storeAddress(spec string) string {
 // openCoord opens the coordination store a resolved --store names; open is
 // how a SQLite file is opened (sqlite.Open for a node, sqlite.OpenBeside
 // for an admin command beside one), with opts.
-func openCoord(ctx context.Context, cfg Config, store string, tr trace.Tracer, open func(string, ...sqlite.Option) (*sqlite.Store, error), opts ...sqlite.Option) (domain.CoordinationStore, func() error, error) {
+func openCoord(ctx context.Context, cfg Config, store string, ms []domain.Migration, tr trace.Tracer, open func(string, ...sqlite.Option) (*sqlite.Store, error), opts ...sqlite.Option) (domain.CoordinationStore, func() error, error) {
+	if ms == nil {
+		ms = schemaMigrations()
+	}
 	switch {
 	case store == "memory":
 		return memory.NewCoordinationStore(), func() error { return nil }, nil
@@ -1676,6 +1692,10 @@ func openCoord(ctx context.Context, cfg Config, store string, tr trace.Tracer, o
 		if err != nil {
 			return nil, nil, err
 		}
+		if err := checkVersions(ctx, s, ms); err != nil {
+			_ = s.Close()
+			return nil, nil, err
+		}
 		if err := checkSchema(ctx, s, "kernel"); err != nil {
 			_ = s.Close()
 			return nil, nil, err
@@ -1684,6 +1704,10 @@ func openCoord(ctx context.Context, cfg Config, store string, tr trace.Tracer, o
 	case isPostgres(store):
 		coord, closer, err := openPostgres(ctx, store, tr)
 		if err != nil {
+			return nil, nil, err
+		}
+		if err := checkVersions(ctx, coord, ms); err != nil {
+			_ = closer()
 			return nil, nil, err
 		}
 		if err := checkSchema(ctx, coord, "kernel"); err != nil {

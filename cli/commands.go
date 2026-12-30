@@ -399,11 +399,7 @@ func parseModelHeaders(pairs []string) (map[string]string, error) {
 func newAdminCmd(cfg *cliConfig) *cobra.Command {
 	c := &cobra.Command{Use: "admin", Short: "Operate the node: migrate, sessions, partitions, tokens, identities, tunables, prices, providers, recipes, secrets, the fleet's key"}
 
-	migrate := &cobra.Command{
-		Use:   "migrate",
-		Short: "Apply the embedded SQL schema and procedures to the configured Postgres",
-		RunE:  func(cmd *cobra.Command, _ []string) error { return arbor.Migrate(cmd.Context(), cfg.Config) },
-	}
+	migrate := newAdminMigrateCmd(cfg)
 
 	sessionCmd := &cobra.Command{Use: "session", Short: "Act on one session as an operator: read its tree, watch it, unpark an agent, set an inbox control, read its outbound targets, terminate, archive, purge, advance its clock"}
 	sessionCmd.AddCommand(newAdminSessionGetCmd(cfg), newWatchCmd(cfg), newAdminSessionUnparkCmd(cfg), newAdminSessionInboxCmd(cfg), newAdminSessionOutboundCmd(cfg))

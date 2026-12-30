@@ -160,11 +160,11 @@ func TestBootDescriptionNeverCarriesRedisCredentials(t *testing.T) {
 func TestOpenStores_EphemeralOverTLSReadsThePasswordFromTheNodesEnvironment(t *testing.T) {
 	mr, ca := tlsRedis(t)
 	cfg := Config{Store: "memory", Ephemeral: "rediss://app@" + mr.Addr() + "?ca=" + ca + "&password_ref=${REDIS_PW}"}
-	_, err := openStoresEnv(context.Background(), cfg, envOf(map[string]string{}), nil)
+	_, err := openStoresEnv(context.Background(), cfg, envOf(map[string]string{}), nil, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "REDIS_PW")
 
-	st, err := openStoresEnv(context.Background(), cfg, envOf(map[string]string{"REDIS_PW": "s3cret"}), nil)
+	st, err := openStoresEnv(context.Background(), cfg, envOf(map[string]string{"REDIS_PW": "s3cret"}), nil, nil)
 	require.NoError(t, err)
 	defer st.Close(context.Background())
 	key := domain.Key{Session: "tls-test", Name: "k"}
