@@ -1,0 +1,17 @@
+# schema.lock: every migration of every store, in the order they are applied
+# (docs/2026-12-29-design-migrations.md §3). The owner approves this file: a pull
+# request that adds or changes a migration changes it, and .github/CODEOWNERS names
+# the owner for it. A line never changes once its release is a tag.
+# Regenerate: ARBOR_WRITE_LOCK=1 go test -run TestSchemaLockIsWhatTheStoresList .
+# store version name kind release checksum
+secrets 1 baseline baseline unreleased be89cf8b1b05287a7a902455e4709106270d3bf4572c9486ad49fb01af905e87
+kernel 1 baseline baseline unreleased 3668663a19248b328e8b87c9745c7b9bfd6cb5f68995dc562382e3f4df5d2022
+catalog 1 baseline baseline unreleased a69549640c9ccf4bdf400fb9f9192c262f41bc0f8f292def196a7d26fdec7d0d
+directory 1 baseline baseline unreleased d6b0353adb9efb115ae1831ebcb53bdea1dc39fbf7b7672c577d6edb8dd53649
+artifacts 1 baseline baseline unreleased 347b4bdc5e14e18e9096a1ac058f6140a91b3915587e95d7eeb2e855059e3f8b
+coding 1 baseline baseline unreleased 201f13acab28c8b653bb92ef8f69e8be0bfbe549219b44549563e11d881a66de
+connections 1 baseline baseline unreleased e50ecf230226f0946b1d78029ef67c689145d1c60e70f6cc9fdbee066fae14c7
+memory 1 baseline baseline unreleased fb1ad05a2e0a1a813409c5570b20f62415deb1ae8a1b75864573d2e614c1ea68
+outbound 1 baseline baseline unreleased c7e1ac17dfd95dd845127f9e98c8acd1e3c97d1774bcd41234e5703dbe89f17d
+quality 1 baseline baseline unreleased 5b44f4e74b76e4bbd35870efb9f3b774679165559c5de8951a89f192d85c79e1
+schedules 1 baseline baseline unreleased 081ce3ea958ad19cb0aba448a009a4e6e80c2aaf90317f711783f30cdbacb9d7

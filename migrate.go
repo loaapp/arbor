@@ -22,10 +22,6 @@ import (
 // (wave M8) no store lists a migration, so the runner has nothing to apply
 // and only makes the table. A node never migrates: only this command does.
 
-// schemaMigrations is every store's migrations, in the order they are
-// applied. Wave M3 makes each store export its own; until then none does.
-func schemaMigrations() []domain.Migration { return nil }
-
 type migrateOptions struct {
 	migrations []domain.Migration
 	clock      domain.Clock

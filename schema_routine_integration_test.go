@@ -18,7 +18,6 @@ import (
 
 	"github.com/loaapp/arbor"
 	"github.com/loaapp/arbor/domain"
-	"github.com/loaapp/arbor/store/integtest"
 	"github.com/loaapp/arbor/store/postgres"
 )
 
@@ -66,7 +65,7 @@ func oldResultFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 }
 
 func TestSchemaRoutine_AMigrateRefusesAChangedReturnTypeAndChangesNothing(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	oldResultFixture(t, ctx, pool)
@@ -86,7 +85,7 @@ func TestSchemaRoutine_AMigrateRefusesAChangedReturnTypeAndChangesNothing(t *tes
 }
 
 func TestSchemaRoutine_AMigrateRefusesAChangedKind(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	_, err := pool.Exec(ctx, `DROP PROCEDURE renew_leases(text, text[], interval, timestamptz, text[])`)
@@ -106,7 +105,7 @@ func TestSchemaRoutine_AMigrateRefusesAChangedKind(t *testing.T) {
 }
 
 func TestSchemaRoutine_AnOpenRefusesAChangedReturnType(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	oldResultFixture(t, ctx, pool)
@@ -121,7 +120,7 @@ func TestSchemaRoutine_AnOpenRefusesAChangedReturnType(t *testing.T) {
 // A database with no routines yet is migrated as always, and what it made
 // opens.
 func TestSchemaRoutine_AFreshDatabaseMigratesAndOpens(t *testing.T) {
-	adminPool := integtest.NewPool(t, pgAdminURL) // only for a server to name a database on
+	adminPool := versionedPool(t) // only for a server to name a database on
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	name := fmt.Sprintf("arbor_routine_fresh_%d", os.Getpid())
@@ -184,7 +183,7 @@ func olderCommitStep(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 }
 
 func TestSchemaRoutine_AnOpenRefusesAnOlderBodyAndAMigrateFixesIt(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	olderCommitStep(t, ctx, pool)
@@ -199,7 +198,7 @@ func TestSchemaRoutine_AnOpenRefusesAnOlderBodyAndAMigrateFixesIt(t *testing.T) 
 }
 
 func TestSchemaRoutine_AnOpenRefusesAnOlderView(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	var def string
@@ -232,7 +231,7 @@ func TestSchemaRoutine_AnOpenRefusesAChangedMissingOrExtraIndex(t *testing.T) {
 			"drop the index, or delete the database"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			pool := integtest.NewPool(t, pgAdminURL)
+			pool := versionedPool(t)
 			ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 			defer stop()
 			for _, q := range tc.sql {
@@ -251,7 +250,7 @@ func TestSchemaRoutine_AnOpenRefusesAChangedMissingOrExtraIndex(t *testing.T) {
 // Tables, columns, signatures and indexes win: schema_outdated alone, even
 // when a body differs too.
 func TestSchemaRoutine_ASchemaDifferenceAnswersAloneEvenWithAnOlderBody(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	olderCommitStep(t, ctx, pool)
@@ -271,7 +270,7 @@ func TestSchemaRoutine_ASchemaDifferenceAnswersAloneEvenWithAnOlderBody(t *testi
 // not running: the open answers unavailable (retryable) and succeeds once
 // the lock is released.
 func TestSchemaRoutine_AnOpenWhileATableIsLockedExclusivelyIsUnavailableAndThenSucceeds(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	holder, err := pool.Begin(ctx)
@@ -322,7 +321,7 @@ func functionDef(t *testing.T, ctx context.Context, pool *pgxpool.Pool, name str
 
 // a missing routine is a migrate's to create
 func TestSchemaRoutine_AMissingRoutineIsProceduresOutdated(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	_, err := pool.Exec(ctx, `DROP FUNCTION outside_since(text, bigint, integer)`)
@@ -354,7 +353,7 @@ func TestSchemaRoutine_DefaultsAndParameterNamesFollowTheServer(t *testing.T) {
 		"a renamed input parameter": {func(d string) string { return strings.ReplaceAll(d, "p_session", "p_sess") }, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			pool := integtest.NewPool(t, pgAdminURL)
+			pool := versionedPool(t)
 			ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 			defer stop()
 			def := functionDef(t, ctx, pool, f)
@@ -378,7 +377,7 @@ func TestSchemaRoutine_DefaultsAndParameterNamesFollowTheServer(t *testing.T) {
 
 // a default this binary no longer has cannot be removed by CREATE OR REPLACE
 func TestSchemaRoutine_ARemovedDefaultIsSchemaOutdated(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	def := functionDef(t, ctx, pool, "_transition")
@@ -409,7 +408,7 @@ func replaceViewBy(t *testing.T, ctx context.Context, pool *pgxpool.Pool, name s
 }
 
 func TestSchemaRoutine_AViewWithRenamedColumnsIsSchemaOutdatedInTheOpenAndTheMigrate(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	replaceViewBy(t, ctx, pool, "v_due_work", func(d string) string { return strings.Replace(d, "AS agent_id", "AS aid", 1) })
@@ -424,7 +423,7 @@ func TestSchemaRoutine_AViewWithRenamedColumnsIsSchemaOutdatedInTheOpenAndTheMig
 }
 
 func TestSchemaRoutine_AViewMissingTrailingColumnsIsProceduresOutdatedAndMigrateFixesIt(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	replaceViewBy(t, ctx, pool, "v_due_work", func(d string) string { return "SELECT agent_id, session_id FROM (" + d + ") q" })
@@ -441,7 +440,7 @@ func TestSchemaRoutine_AViewMissingTrailingColumnsIsProceduresOutdatedAndMigrate
 // the middle of 002_procs.sql (here at a view it cannot replace, with the
 // pre-check bypassed) leaves no earlier statement of the file applied.
 func TestSchemaRoutine_AMigrateThatFailsMidFileAppliesNothing(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	olderCommitStep(t, ctx, pool) // earlier in the file than the view below
@@ -458,7 +457,7 @@ func TestSchemaRoutine_AMigrateThatFailsMidFileAppliesNothing(t *testing.T) {
 // ---- schema names that need quoting ------------------------------------
 
 func TestSchemaRoutine_ASchemaNameThatNeedsQuotingIsComparedRight(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	_, err := pool.Exec(ctx, `CREATE SCHEMA "Arbor-Q"`)
@@ -481,7 +480,7 @@ func TestSchemaRoutine_ASchemaNameThatNeedsQuotingIsComparedRight(t *testing.T) 
 // ---- a database with no routines never waits for a view -----------------
 
 func TestSchemaRoutine_ADatabaseWithNoRoutinesReadsNoViewAndNeverWaits(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	// the kernel's tables, none of its routines, and a view over a table

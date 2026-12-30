@@ -1,0 +1,13 @@
+# Who must review what (docs/2026-12-29-design-migrations.md §3). The repository
+# requires no other review (CLAUDE.md, "Landing a change"); a schema change is
+# the one place it asks. A migration is approved by the owner, or by the
+# coordinator on the owner's delegation, and is immutable once released.
+#
+# The owner is the personal GitHub account the Loa work is done under.
+
+# the lock of every store's migrations and its checksums
+/schema.lock                @rclayton-the-terrible
+
+# a store's migrations, wherever it lives (the kernel's, the planes' and the
+# modules')
+migrations/                 @rclayton-the-terrible

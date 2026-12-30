@@ -35,6 +35,18 @@ func dbURL(t *testing.T, pool *pgxpool.Pool) string {
 	return u.String()
 }
 
+// versionedPool is a database migrated by the command, as an operator
+// leaves one: the kernel's schema and a version row for every store. The
+// shape tests tamper with a database like this and ask what the check says
+// of it; the version question comes first, and a database that is not at the
+// binary's version never reaches the shape (schema_real_stores_scenarios_test.go).
+func versionedPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool := integtest.NewPool(t, pgAdminURL)
+	require.NoError(t, arbor.Migrate(context.Background(), pgCfg(dbURL(t, pool))))
+	return pool
+}
+
 func pgCfg(connString string) arbor.Config {
 	return arbor.Config{Store: connString, Ephemeral: "memory"}
 }
@@ -42,7 +54,12 @@ func pgCfg(connString string) arbor.Config {
 // openNode is the stores a boot opens on a Postgres database: the kernel's,
 // then every plane's and module's through the root's constructors.
 func openNode(ctx context.Context, cfg arbor.Config) (arbor.Stores, error) {
-	st, err := arbor.OpenStores(ctx, cfg)
+	return openNodeAt(ctx, cfg, nil)
+}
+
+// openNodeAt is openNode against the history ms (nil: the stores' own).
+func openNodeAt(ctx context.Context, cfg arbor.Config, ms []domain.Migration) (arbor.Stores, error) {
+	st, err := arbor.OpenStoresWithMigrations(ctx, cfg, ms)
 	if err != nil {
 		return arbor.Stores{}, err
 	}
@@ -81,7 +98,7 @@ func requireDetail(t *testing.T, err error, field, code string) *domain.Error {
 }
 
 func TestSchemaCheckPostgres_AFreshDatabaseBoots(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -94,7 +111,7 @@ func TestSchemaCheckPostgres_AFreshDatabaseBoots(t *testing.T) {
 }
 
 func TestSchemaCheckPostgres_AKernelColumnMissingIsRefused(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	_, err := pool.Exec(ctx, `ALTER TABLE session DROP COLUMN outcome`) // the database as it was before the column
@@ -119,7 +136,7 @@ func TestSchemaCheckPostgres_AKernelColumnMissingIsRefused(t *testing.T) {
 // A database made before the session step (the agent's last_session_step,
 // beside spawned_session_step and turn_step.session_step) is refused.
 func TestSchemaCheckPostgres_ADatabaseBeforeTheSessionStepIsRefused(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	_, err := pool.Exec(ctx, `ALTER TABLE agent DROP COLUMN last_session_step`)
@@ -134,7 +151,7 @@ func TestSchemaCheckPostgres_ADatabaseBeforeTheSessionStepIsRefused(t *testing.T
 // (the new one is a procedure with another parameter list: the old function
 // stays beside it) is refused, naming the routine and the database to delete.
 func TestSchemaCheckPostgres_AnOldRoutineIsRefused(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	_, err := pool.Exec(ctx, `CREATE FUNCTION renew_leases(p_node text, p_agents text[], p_ttl interval, p_now timestamptz)
@@ -171,7 +188,7 @@ func TestSchemaCheckPostgres_ATriggerMissingChangedOrExtraIsRefused(t *testing.T
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			pool := integtest.NewPool(t, pgAdminURL)
+			pool := versionedPool(t)
 			ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 			defer stop()
 			st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -189,7 +206,7 @@ func TestSchemaCheckPostgres_ATriggerMissingChangedOrExtraIsRefused(t *testing.T
 }
 
 func TestSchemaCheckPostgres_AModuleColumnMissingOrChangedIsRefused(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -205,7 +222,7 @@ func TestSchemaCheckPostgres_AModuleColumnMissingOrChangedIsRefused(t *testing.T
 // Two nodes starting on one database check at once: each in its own
 // throwaway schema, neither waiting for the other.
 func TestSchemaCheckPostgres_TwoNodesBootTogether(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	const nodes = 2
@@ -239,7 +256,7 @@ func TestSchemaCheckPostgres_TwoNodesBootTogether(t *testing.T) {
 // unavailable instead of passing unchecked
 // (TestSchemaRoutine_AnOpenWhileATableIsLockedExclusivelyIsUnavailableAndThenSucceeds).
 func TestSchemaCheckPostgres_TakesNoLockOnTheLiveTables(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -261,7 +278,7 @@ func TestSchemaCheckPostgres_TakesNoLockOnTheLiveTables(t *testing.T) {
 // A view's columns are rows of the view's own relation in pg_attribute: they
 // are read with the tables the view selects from held exclusively.
 func TestSchemaCheckPostgres_ViewColumnsAreReadUnderAnExclusiveLock(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	holder, err := pool.Begin(ctx)

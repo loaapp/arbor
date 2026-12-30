@@ -18,6 +18,10 @@ func TestNodeVersionCheckPostgres(t *testing.T) {
 		pool := integtest.NewPool(t, pgAdminURL)
 		ctx := context.Background()
 		return versionDB{
+			exec: func(t *testing.T, q string) {
+				_, err := pool.Exec(ctx, q)
+				require.NoError(t, err)
+			},
 			cfg: pgCfg(dbURL(t, pool)),
 			versionRows: func(t *testing.T) []domain.MigrationRow {
 				rows, exists, err := postgres.NewMigrationBackend(pool).Rows(ctx)

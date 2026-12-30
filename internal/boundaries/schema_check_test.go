@@ -64,8 +64,8 @@ func TestEveryStoreSchemaIsChecked(t *testing.T) {
 					}
 				}
 			case *ast.CompositeLit:
-				// schemaStores' elements: {"name", sqlite.Schema, postgres.Schema}
-				if gf.rel == "schema_check.go" && n.Type == nil && len(n.Elts) == 3 {
+				// schemaStores' elements: {"name", sqlite.Schema, postgres.Schema, sqlite.Migrations, postgres.Migrations}
+				if gf.rel == "schema_check.go" && n.Type == nil && len(n.Elts) == 5 {
 					if lit, ok := n.Elts[0].(*ast.BasicLit); ok {
 						s, _ := strconv.Unquote(lit.Value)
 						names = append(names, s)

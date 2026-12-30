@@ -1,0 +1,6 @@
+-- kind: baseline
+-- The baseline of the memory store (docs/2026-12-29-design-migrations.md §12): not yet cut.
+-- Until wave M8 the store's own create (Schema()) is what a database is made of, so this
+-- step is recorded by the bootstrap of an empty database and by arbor admin migrate, and
+-- changes nothing. Wave M8 replaces it with the head DDL as version 1, before any
+-- production database exists, so editing it is not an edit of a released migration.

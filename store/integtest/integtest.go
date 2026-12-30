@@ -231,6 +231,14 @@ func NewPool(t testing.TB, adminURL string, opts ...PoolOption) *pgxpool.Pool {
 	return pool
 }
 
+// NewBlankPool is a fresh, empty database on the server at adminURL, with
+// nothing migrated into it (dropped when the test ends): what `arbor admin
+// migrate` is run on.
+func NewBlankPool(t testing.TB, adminURL string, opts ...PoolOption) *pgxpool.Pool {
+	t.Helper()
+	return newBlankPool(t, adminURL, opts...)
+}
+
 // NewSiblingPool is another pool on the database pool is on (a second node's
 // own), closed when the test ends. The database is dropped by pool's own
 // cleanup, which runs after this one (cleanups run last in, first out).

@@ -23,6 +23,8 @@ type versionDB struct {
 	// versionRows are the rows of arbor_migration, nil when the table is
 	// not there.
 	versionRows func(t *testing.T) []domain.MigrationRow
+	// exec runs a statement on the database, as a hand would.
+	exec func(t *testing.T, q string)
 	// dropAgentColumn takes agent.last_session_step away: the database as
 	// an older Arbor made it, whose shape differs from this binary's.
 	dropAgentColumn func(t *testing.T)
@@ -30,6 +32,9 @@ type versionDB struct {
 
 // openAt opens the node's kernel store on the database against history ms.
 func openAt(ctx context.Context, db versionDB, ms []domain.Migration) error {
+	if ms == nil {
+		ms = []domain.Migration{} // no history, not the stores' own
+	}
 	st, err := arbor.OpenStoresWithMigrations(ctx, db.cfg, ms)
 	if err != nil {
 		return err
