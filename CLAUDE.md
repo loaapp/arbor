@@ -14,6 +14,15 @@ cmd/arbor/            main: cli.Main(os.Args[1:], arbor.WithDocs(docs.FS())) (th
 domain/               entities, abstractions, validation, identity/authz, contract suites (coordtest, ephemeraltest, artifacttest). Imports nothing of ours,
                       reads nothing of the process (no os) and has no exported package variable (a default is a function);
                       domain/check.go is the consistency checker's vocabulary (CheckFinding, the checks of one session's rows);
+                      domain/migration.go is the production migration path's runner (docs/2026-12-29-design-migrations.md, wave M1):
+                      Migration (one numbered, up-only step of one store, per driver, a checksum), Migrator (Plan reads and writes
+                      nothing; Apply takes the lock, runs the bootstrap hook, makes the version table and applies each store's missing
+                      steps in order; Check), MigrationBackend (its database's side: Lock, Rows, State, Ensure, Apply; implemented by
+                      store/memory, store/sqlite and store/postgres, each as MigrationBackend beside its store, the version table
+                      arbor_migration and its state table in the database every store shares, no store's own), the refusals
+                      (schema_behind, schema_ahead, schema_unversioned, schema_diverged, migrate_running) and SplitStatements;
+                      domain/migratetest is its contract suite (Run with a Harness) and the synthetic history it runs over, which
+                      stands in for real migrations until the baseline (wave M8);
                       domain/coordtest/stress adds its checks to a sequential run by Budget.Consistency, off, set by no
                       environment variable
 usecase/              use cases (commands and queries); imports domain, catalog, directory, telemetry (the metric samples) and jsonmerge (the step drawer's state diff);
@@ -558,7 +567,9 @@ telemetry/fleet/      the fleet's read side on domain.EphemeralStore (Redis in a
                       decorator over its stores (chaos.go: a replay's kernel:<fault> rows, armed per session, domain.KernelFaults);
                       the outside identity issuer (identity_issuer.go: --identity-issuer read and checked at boot,
                       App.OutsideIssuer, the chain's oidc link after users and custom, the recorder of
-                      arbor.auth.verify around every link and the arbor.auth.jwks spans on its transport)
+                      arbor.auth.verify around every link and the arbor.auth.jwks spans on its transport);
+                      `arbor admin migrate` (migrate.go: Migrate and MigratePlan over the runner for Postgres and a SQLite file; the
+                      kernel's 001/002 SQL is the bootstrap hook until the baseline, schemaMigrations lists no store's yet)
 ui/                   serves the operator UI at /ui/: go:embed of ui/dist (the built web/ app; only dist/README.md is
                       committed), a "not built" page when dist is empty (ui.Handler; ui.DevProxy for --ui-dev)
 web/                  the operator UI sources: React + Vite + TypeScript on its own design kit (src/design, which

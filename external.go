@@ -228,27 +228,3 @@ func openRedisSpec(ctx context.Context, field, spec string, lookup func(string) 
 func closeBoth(commands, readers interface{ Close() error }) func() error {
 	return func() error { return errors.Join(commands.Close(), readers.Close()) }
 }
-
-// Migrate applies the embedded SQL to the configured Postgres.
-func Migrate(ctx context.Context, cfg Config) error {
-	url := cfg.Store
-	if !isPostgres(url) {
-		url = cfg.PostgresURL
-	}
-	pool, err := postgres.NewPool(ctx, url)
-	if err != nil {
-		return domain.Unavailable("postgres connect", err)
-	}
-	defer pool.Close()
-	// before anything is applied: a routine or a view an older Arbor made
-	// that CREATE OR REPLACE cannot change (its return type, kind, input
-	// parameter names, defaults it would remove, a view's columns) is
-	// refused by name, with the database to delete, instead of the server's
-	// bare error. A file is one Exec, one implicit transaction: a migrate
-	// that fails in the middle of it leaves nothing of it applied
-	// (TestSchemaRoutine_AMigrateThatFailsMidFileAppliesNothing).
-	if err := checkRoutinesBeforeMigrate(ctx, pool); err != nil {
-		return err
-	}
-	return postgres.Migrate(ctx, pool, "")
-}
