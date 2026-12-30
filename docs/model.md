@@ -4587,7 +4587,7 @@ credential, as a stale one, and a public route with no `{app}` reads the identit
 verifies. `FindSessions` narrows a listing to the token's apps (`?app=` naming another is
 refused), and a delegated identity is held to its actor's apps as to its claim
 (`Delegated`). The authorizer caps an identity with an `Issuer` to the session scopes
-(`sessions:create`, `sessions:read`, `sessions:write`; no `packages:read`, never an
+(`sessions:create`, `sessions:read`, `sessions:write`, `sessions:approve`; no `packages:read`, never an
 operator's or an admin's), whatever `--operator-audiences` and `--audience-scopes` say,
 so it is never an operator or a service; and the admit step refuses it every route of
 class `operators` whatever its scopes, 403 `auth.forbidden` with the detail `{field:
@@ -4600,6 +4600,7 @@ neither is ever marked built-in.
 | Coarse scope | Grants |
 |---|---|
 | `sessions:create`, `sessions:read`, `sessions:write` | the user scopes: open a session, read and act within one you reach |
+| `sessions:approve` | answer an approval (a held call whose reason is `approval`), and nothing else: asked of the identity on the request, beside the addressee rule and never in place of it, of operators too, at the one place an answer is judged (`domain.CheckCallAnswer`, `Caller.MayAnswer`), so the call-answer route, a posted `client_event` of subtype `call_answer` or `approval` and the A2A binding are all covered. A client call and external work are not asked it. A refusal is `auth.forbidden`, detail `{field: "scope", code: "approve_scope"}`; the listing of waiting calls and the views say `may_answer: false`. Every audience with no `--audience-scopes` row holds it, and so does an outside issuer's identity (the session-scope cap includes it); a row that leaves it out takes it away, which is how a deployment says its software agents, or a weaker sign-in, use sessions and never approve. A row written before this scope existed lost approvals when it landed. Arbor's own machinery holds it (`ServiceIdentity` holds every coarse scope) |
 | `sessions:read_all` | the operator's view: every session, and the ledger |
 | `admin:read` | the admin reads: apps, builds, releases, revisions, settings, prompts, nodes, views, identities |
 | `bundles:publish` | build with `publish: true`, publish a revision, move a label |

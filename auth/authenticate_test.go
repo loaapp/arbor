@@ -112,7 +112,7 @@ func TestChainFirstHandledWinsAndNoneIsAnonymous(t *testing.T) {
 func TestAuthorizeUnionsTheResolversScopes(t *testing.T) {
 	id := domain.Identity{Subject: "bob", Audience: domain.AudienceEmployee, Scopes: []string{domain.ScopeSessionsWrite}}
 	out := auth.Authorize(id, auth.DefaultScopes())
-	assert.ElementsMatch(t, []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopePackagesRead, domain.ScopeAdminRead, domain.ScopeSessionsReadAll}, out.Scopes,
+	assert.ElementsMatch(t, []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsApprove, domain.ScopePackagesRead, domain.ScopeAdminRead, domain.ScopeSessionsReadAll}, out.Scopes,
 		"employee is a default operator audience: it also holds sessions:read_all")
 	assert.Equal(t, id, auth.Authorize(id, nil), "nil adds nothing")
 }

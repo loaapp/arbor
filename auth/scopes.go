@@ -16,7 +16,8 @@ import (
 // Config.AudienceScopes; --operator-audiences, --audience-scopes):
 //
 //   - every audience holds the user scopes (sessions:create, sessions:read,
-//     sessions:write, and packages:read: the node's registry) unless its row
+//     sessions:write, sessions:approve, and packages:read: the node's
+//     registry) unless its row
 //     says otherwise; grants on a session narrow which sessions;
 //   - an audience with a row holds exactly that row (the default rows:
 //     employee adds admin:read, service adds admin:read and admin:write);
@@ -29,7 +30,7 @@ import (
 
 // SessionScopes are the session scopes: anonymous's whole row by default.
 func SessionScopes() []string {
-	return []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite}
+	return []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsApprove}
 }
 
 // UserScopes are what every audience but anonymous holds by default: the

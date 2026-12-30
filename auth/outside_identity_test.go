@@ -24,7 +24,7 @@ func TestScopeTableCapsAnOutsideIdentityToTheSessionScopes(t *testing.T) {
 	own := domain.Identity{Subject: "m", Audience: "member"}
 
 	def := auth.DefaultScopes()
-	assert.ElementsMatch(t, auth.SessionScopes(), def.Scopes(outside), "an unnamed audience from outside: exactly the three")
+	assert.ElementsMatch(t, auth.SessionScopes(), def.Scopes(outside), "an unnamed audience from outside: exactly the session scopes")
 	assert.ElementsMatch(t, auth.UserScopes(), def.Scopes(own), "the node's own: the user scopes, packages:read among them")
 
 	// a table that (wrongly) names the outside audience an operator
@@ -93,4 +93,37 @@ func TestStaticCarriesAnOutsideIdentity(t *testing.T) {
 	got.Apps[0] = "other"
 	again, _, _, _ := s.Authenticate(ctx, domain.Credential{Scheme: domain.CredentialBearer, Token: "tok"})
 	assert.Equal(t, []string{"demo"}, again.Apps, "each call its own list")
+}
+
+// sessions:approve (docs/2026-11-11-design-identity.md §6, model.md §4.1): an audience with
+// no row keeps it, so nothing changes by default; an explicit row that leaves
+// it out takes it away, an operator audience's included (the operator scopes
+// are added beside the row, never in place of it); an outside issuer's
+// identity may hold it, the session-scope cap names it.
+func TestScopeTableGivesAndTakesSessionsApprove(t *testing.T) {
+	approve := domain.ScopeSessionsApprove
+	own := func(a domain.Audience) domain.Identity { return domain.Identity{Subject: "s", Audience: a} }
+
+	def := auth.DefaultScopes()
+	for _, a := range []domain.Audience{domain.AudienceCustomer, domain.AudienceEmployee, domain.AudienceService, domain.AudienceAnonymous, "martian"} {
+		assert.Contains(t, def.Scopes(own(a)), approve, "%s holds it by default", a)
+	}
+	outside := domain.Identity{Subject: "user:1", Audience: "member", Issuer: outsideIssuer, Apps: []string{"demo"}}
+	assert.Contains(t, def.Scopes(outside), approve, "an outside issuer's identity may hold it: the session-scope cap includes it")
+
+	rows, err := auth.ParseAudienceScopes("agent=sessions:create+sessions:read+sessions:write,employee=sessions:create+sessions:read+sessions:write+admin:read,anonymous=sessions:read")
+	require.NoError(t, err)
+	tbl, err := auth.NewScopeTable(nil, rows)
+	require.NoError(t, err)
+	assert.NotContains(t, tbl.Scopes(own("agent")), approve, "an explicit row that leaves it out takes it away")
+	emp := tbl.Scopes(own(domain.AudienceEmployee))
+	assert.NotContains(t, emp, approve, "an operator audience's explicit row too")
+	assert.Contains(t, emp, domain.ScopeSessionsReadAll, "and it is still an operator")
+	assert.NotContains(t, tbl.Scopes(domain.Identity{Subject: "a", Audience: "agent", Issuer: outsideIssuer, Apps: []string{"demo"}}), approve)
+	assert.Contains(t, tbl.Scopes(own(domain.AudienceCustomer)), approve, "audiences with no row keep it")
+
+	_, err = auth.NewScopeTable(nil, map[domain.Audience][]string{"agent": {approve}})
+	assert.NoError(t, err, "the scope is a known coarse scope")
+	assert.Contains(t, domain.CoarseScopes(), approve)
+	assert.True(t, domain.ServiceIdentity("arbor").HasScope(approve), "Arbor's own machinery holds it")
 }

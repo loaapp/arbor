@@ -143,7 +143,14 @@ func (u AnswerChildHold) Do(ctx context.Context, in ChildHoldAnswer) error {
 			return err
 		}
 		// the decision is the participant's, passed on by the relay
-		rctx = domain.WithIdentity(ctx, domain.Delegated(domain.Identity{Subject: p.Subject, Audience: p.Audience}, u.Identity))
+		// the person's own sessions:approve, as the row kept it when they
+		// posted the decision (refreshed with that very post), is what the
+		// door asks: a decision by one who may not approve is no approval
+		person := domain.Identity{Subject: p.Subject, Audience: p.Audience}
+		if slices.Contains(p.Scopes, domain.ScopeSessionsApprove) {
+			person.Scopes = []string{domain.ScopeSessionsApprove}
+		}
+		rctx = domain.WithIdentity(ctx, domain.Delegated(person, u.Identity))
 		if c, err = u.Callers.Session(rctx, in.Session); err != nil {
 			return err
 		}

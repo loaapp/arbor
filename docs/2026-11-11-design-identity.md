@@ -137,7 +137,7 @@ runs with the development secret.
 
 **Authorization** (`auth/scopes.go`). `auth.ScopeTable` is the default
 `httpapi.Authorizer`: every audience holds the user scopes (`sessions:create`,
-`sessions:read`, `sessions:write`, `packages:read`) unless it has a row; `employee`
+`sessions:read`, `sessions:write`, `sessions:approve`, `packages:read`) unless it has a row; `employee`
 adds `admin:read`, `service` adds `admin:read` and `admin:write`; an operator
 audience (`--operator-audiences`, default `employee,service`) adds
 `sessions:read_all` and `admin:read`; anonymous may hold only the session scopes.
@@ -708,7 +708,7 @@ and an admit names them verbatim. The node never interprets a group.
 An implementation never decides what a caller may do. The node's authorizer
 (`auth.ScopeTable`) gives an outside identity its scopes by its audience, with one
 change: an identity with an `Issuer` gets its audience's row capped to the session
-scopes (`sessions:create`, `sessions:read`, `sessions:write`), and never the operator
+scopes (`sessions:create`, `sessions:read`, `sessions:write`, `sessions:approve`), and never the operator
 scopes, whatever `--operator-audiences` or `--audience-scopes` say. So an outside
 audience holds no `packages:read` (the owner's decision): an outside caller has no
 reason to pull the node's packages, where every other unnamed audience gets the user

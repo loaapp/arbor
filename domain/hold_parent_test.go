@@ -15,9 +15,9 @@ import (
 // still may (the floor every hold has).
 func TestAHoldAddressedToTheParentIsAnsweredByNoParticipant(t *testing.T) {
 	s := domain.Session{Participants: []domain.Participant{{ID: "p1", Role: "customer", Subject: "ana", Audience: "player"}}}
-	ana := domain.Identity{Subject: "ana", Audience: "player"}
-	op := domain.Identity{Subject: "op-1", Audience: domain.AudienceEmployee, Scopes: []string{domain.ScopeSessionsReadAll}}
-	svc := domain.Identity{Subject: "house", Audience: domain.AudienceService}
+	ana := domain.Identity{Subject: "ana", Audience: "player", Scopes: []string{domain.ScopeSessionsApprove}}
+	op := domain.Identity{Subject: "op-1", Audience: domain.AudienceEmployee, Scopes: []string{domain.ScopeSessionsReadAll, domain.ScopeSessionsApprove}}
+	svc := domain.Identity{Subject: "house", Audience: domain.AudienceService, Scopes: []string{domain.ScopeSessionsApprove}}
 	yes := true
 	call := domain.HeldCall{CallID: "c1", Tool: "ws_push", Reason: domain.HoldApproval, To: &domain.CallAddressee{Parent: true}}
 	holder := heldAgent(call)

@@ -131,8 +131,8 @@ const officeManifest = `{"app": "office", "roots": ["front", "back"], "session":
   "agents": {"front": {"participants": ["host", "guest"], "modules": {}}, "back": {"modules": {}}}}`
 
 var (
-	officeHost  = domain.Identity{Subject: "hana", Audience: "member", Scopes: []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite}}
-	officeGuest = domain.Identity{Subject: "gus", Audience: "member", Scopes: []string{domain.ScopeSessionsRead, domain.ScopeSessionsWrite}}
+	officeHost  = domain.Identity{Subject: "hana", Audience: "member", Scopes: []string{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsApprove}}
+	officeGuest = domain.Identity{Subject: "gus", Audience: "member", Scopes: []string{domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsApprove}}
 )
 
 // officeEnv is one desk session: the host and a guest seated, both roots

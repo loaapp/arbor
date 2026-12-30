@@ -52,7 +52,7 @@ func TestCreateSession_CustomerHappyPath(t *testing.T) {
 		{Principal: domain.Principal{Kind: domain.PrincipalRole, Value: "user"},
 			Actions: []domain.Action{domain.ActionPost, domain.ActionTail}, AgentID: oneRoot},
 	}, s.Grants)
-	assert.Equal(t, []domain.Participant{{ID: "p1", Role: "user", Subject: "cust-1", Audience: domain.AudienceCustomer, JoinedAt: T0}}, s.Participants,
+	assert.Equal(t, []domain.Participant{{ID: "p1", Role: "user", Subject: "cust-1", Audience: domain.AudienceCustomer, Scopes: customer.Scopes, JoinedAt: T0}}, s.Participants,
 		"the creator is p1 in the implicit role")
 	assert.True(t, holds(s, customer).Reaches(domain.ActionPost, domain.AgentByID(oneRoot)))
 	assert.False(t, holds(s, employee).Reaches(domain.ActionRead, domain.AgentByID(oneRoot)), "no audience grant: an operator reads by its scope, not the session's grants")

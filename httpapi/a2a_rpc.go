@@ -525,6 +525,8 @@ func (x *rpcCall) post(ctx context.Context, t taskRef, payload json.RawMessage, 
 	kind, body := domain.KindUserMsg, payload
 	if call := heldFor(t); call != nil {
 		kind, body = domain.KindClientEvent, answerOf(*call, payload)
+	} else if err := approvalRefused(t); err != nil {
+		return taskRef{}, err
 	}
 	before := t.actor.TurnCount
 	beforeState := stateOf(t)
@@ -588,6 +590,23 @@ func heldFor(t taskRef) *domain.HeldCall {
 		if c.CallID == t.record.Message.Call.CallID && t.caller.MayAnswer(c) {
 			c := c
 			return &c
+		}
+	}
+	return nil
+}
+
+// approvalRefused is the refusal of a message to a task that waits on an
+// approval its caller may not answer for want of sessions:approve: the
+// message would land as a user message and leave the call held, which says
+// nothing to the caller about why it decides nothing. An approval a caller
+// holds the scope for but is not addressed by is as it was (a message).
+func approvalRefused(t taskRef) error {
+	if t.record.State != "input-required" || t.record.Message == nil || t.record.Message.Call == nil || t.caller.MayApprove() {
+		return nil
+	}
+	for _, c := range domain.AgentProjectionOf(t.actor.Projection).Held {
+		if c.CallID == t.record.Message.Call.CallID && c.Reason == domain.HoldApproval {
+			return domain.ApproveRefusal(c.CallID)
 		}
 	}
 	return nil

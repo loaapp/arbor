@@ -119,7 +119,7 @@ func TestOutsideCallersTakePartThroughTheIssuersTokens(t *testing.T) {
 	assert.Equal(t, []any{app}, me["apps"])
 	assert.Equal(t, "Ada Lovelace", me["name"])
 	assert.Equal(t, map[string]any{"groups": []any{"customers"}}, me["attributes"])
-	assert.ElementsMatch(t, []any{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite}, me["scopes"], "the session scopes, capped")
+	assert.ElementsMatch(t, []any{domain.ScopeSessionsCreate, domain.ScopeSessionsRead, domain.ScopeSessionsWrite, domain.ScopeSessionsApprove}, me["scopes"], "the session scopes, capped")
 
 	// a second outside caller joins a role by another group
 	bob := outsideToken(t, n, iss, bobSub, app, "Bob", "support-leads")
