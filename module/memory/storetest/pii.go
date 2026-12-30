@@ -47,6 +47,10 @@ func piiCall(id string) mem.Call {
 	return mem.Call{App: "app", Session: "s1", By: "a1", ID: id, At: T0}
 }
 
+// piiDescription is long enough that its appearing in a sealed value by chance
+// is negligible (a 3-letter word did appear in random ciphertext once).
+const piiDescription = "who the person is, as the user told it"
+
 func piiRef(key string) mem.Ref {
 	return mem.Ref{App: "app", Session: "s1", Among: mem.AmongAll, Key: key}
 }
@@ -66,7 +70,7 @@ func (p PIIStores) noText(t *testing.T, texts ...string) {
 
 func piiRoundTrip(t *testing.T, p PIIStores) {
 	ctx := context.Background()
-	r, err := p.Sealed.Put(ctx, mem.Write{Ref: piiRef(piiKey), Description: "who", Text: "likes tea", Call: piiCall("c1")})
+	r, err := p.Sealed.Put(ctx, mem.Write{Ref: piiRef(piiKey), Description: piiDescription, Text: "likes tea", Call: piiCall("c1")})
 	require.NoError(t, err)
 	assert.Equal(t, piiKey, r.Key, "the writer is handed the key it gave")
 	assert.True(t, r.Written)
@@ -76,14 +80,17 @@ func piiRoundTrip(t *testing.T, p PIIStores) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, piiKey, got.Key)
-	assert.Equal(t, "who", got.Description)
+	assert.Equal(t, piiDescription, got.Description)
 	assert.Equal(t, "likes tea", got.Text)
 
 	raw, err := p.Raw.List(ctx, mem.Filter{App: "app", Sessions: []string{"s1"}})
 	require.NoError(t, err)
 	require.Len(t, raw, 1)
 	assert.True(t, domain.IsPIIForm(raw[0].Key), "the unique key is the digest form: %q", raw[0].Key)
-	assert.NotContains(t, raw[0].Description, "who", "the description is sealed")
+	// The sealed form is random base64url, so a short plaintext can appear in it
+	// by chance (three letters did, in CI); a description this long cannot.
+	assert.NotContains(t, raw[0].Description, piiDescription, "the description is sealed")
+	assert.NotEqual(t, piiDescription, raw[0].Description, "the description is sealed")
 	p.noText(t, piiKey)
 
 	miss, ok, err := p.Sealed.Get(ctx, piiRef(piiOther))
@@ -177,13 +184,13 @@ func piiClear(t *testing.T, p PIIStores) {
 
 func piiCopy(t *testing.T, p PIIStores) {
 	ctx := context.Background()
-	_, err := p.Sealed.Put(ctx, mem.Write{Ref: piiRef(piiKey), Description: "who", Text: "likes tea", Call: piiCall("c1")})
+	_, err := p.Sealed.Put(ctx, mem.Write{Ref: piiRef(piiKey), Description: piiDescription, Text: "likes tea", Call: piiCall("c1")})
 	require.NoError(t, err)
 	require.NoError(t, p.Sealed.CopySession(ctx, "app", "s1", "s2", nil, time.Time{}))
 	got, ok, err := p.Sealed.Get(ctx, mem.Ref{App: "app", Session: "s2", Among: mem.AmongAll, Key: piiKey})
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, piiKey, got.Key)
-	assert.Equal(t, "who", got.Description)
+	assert.Equal(t, piiDescription, got.Description)
 	p.noText(t, piiKey)
 }
