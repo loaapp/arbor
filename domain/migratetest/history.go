@@ -44,6 +44,17 @@ func Synth() []domain.Migration {
 	}
 }
 
+// SynthContract is Synth with version 3 a contract: a database that has it
+// needs release v0.0.3 or newer, which the binary Synth()[:2] (release
+// v0.0.2) is not.
+func SynthContract() []domain.Migration {
+	ms := Synth()
+	ms[2].Kind = domain.MigrationContract
+	ms[2].Release = "v0.0.3"
+	ms[2].Floor = "v0.0.3"
+	return ms
+}
+
 // SynthEdited is Synth with version 2's text changed: a migration edited
 // after it was applied.
 func SynthEdited() []domain.Migration {

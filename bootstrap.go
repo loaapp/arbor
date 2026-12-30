@@ -45,7 +45,7 @@ func AdminBootstrap(ctx context.Context, cfg Config, base string) (string, direc
 	if store == "" {
 		store = cfg.PostgresURL
 	}
-	coord, closer, err := openCoord(ctx, cfg, store, nil, sqlite.OpenBeside)
+	coord, closer, err := openCoord(ctx, cfg, store, nil, nil, sqlite.OpenBeside)
 	if err != nil {
 		return "", directory.Invite{}, err
 	}

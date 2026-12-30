@@ -4,7 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/store/postgres"
@@ -28,6 +31,8 @@ type migrateOptions struct {
 	clock      domain.Clock
 	binary     string
 	limits     domain.MigrateOptions
+	// store limits the run to one store's migrations ("" all).
+	store string
 }
 
 // MigrateOption changes what Migrate and MigratePlan run: the tests' seam
@@ -49,6 +54,44 @@ func WithMigrateBinary(v string) MigrateOption { return func(o *migrateOptions) 
 // a step (5 s and 30 min by default).
 func WithMigrateLimits(l domain.MigrateOptions) MigrateOption {
 	return func(o *migrateOptions) { o.limits = l }
+}
+
+// WithMigrateStore limits a migrate, a plan or a check to one store's
+// migrations (`arbor admin migrate --store`): the name of a store the node
+// has, or of one in the history the run was given. An unknown name is
+// req.invalid.params, field store. The kernel's bootstrap SQL runs only
+// when the store is the kernel or none is named.
+func WithMigrateStore(name string) MigrateOption { return func(o *migrateOptions) { o.store = name } }
+
+// history is the list the run applies: the options' or the stores', limited
+// to the store named.
+func (o migrateOptions) history() ([]domain.Migration, error) {
+	if o.store == "" {
+		return o.migrations, nil
+	}
+	known := map[string]bool{}
+	var names []string
+	for _, s := range schemaStores() {
+		known[s.name] = true
+		names = append(names, s.name)
+	}
+	for _, m := range o.migrations {
+		if !known[m.Store] {
+			known[m.Store] = true
+			names = append(names, m.Store)
+		}
+	}
+	if !known[o.store] {
+		sort.Strings(names)
+		return nil, domain.Invalid("no such store: "+o.store, domain.FieldDetail("store", "enum", strings.Join(names, " | ")))
+	}
+	var out []domain.Migration
+	for _, m := range o.migrations {
+		if m.Store == o.store {
+			out = append(out, m)
+		}
+	}
+	return out, nil
 }
 
 func newMigrateOptions(opts []MigrateOption) migrateOptions {
@@ -87,20 +130,40 @@ func migrateTarget(cfg Config) (postgresURL, sqlitePath string, err error) {
 // migration lock and is refused with conflict.migrate_running while another
 // migrator, or on SQLite a node, holds it.
 func Migrate(ctx context.Context, cfg Config, opts ...MigrateOption) error {
+	_, err := MigrateReport(ctx, cfg, opts...)
+	return err
+}
+
+// MigrateReport is Migrate that says what it did: the migrations it applied
+// and the versions the database holds after.
+func MigrateReport(ctx context.Context, cfg Config, opts ...MigrateOption) (*domain.MigrationReport, error) {
 	o := newMigrateOptions(opts)
+	ms, err := o.history()
+	if err != nil {
+		return nil, err
+	}
 	pgURL, path, err := migrateTarget(cfg)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if path != "" {
-		return migrateSQLite(ctx, path, o)
+		return migrateSQLite(ctx, path, ms, o)
 	}
 	pool, err := postgres.NewPool(ctx, pgURL)
 	if err != nil {
-		return domain.Unavailable("postgres connect", err)
+		return nil, domain.Unavailable("postgres connect", err)
 	}
 	defer pool.Close()
-	o.limits.Bootstrap = func(ctx context.Context) error {
+	if o.store != "" && o.store != "kernel" {
+		o.limits.Bootstrap = nil // another store's run does not touch the kernel's SQL
+	} else {
+		o.limits.Bootstrap = kernelBootstrap(pool)
+	}
+	return domain.NewMigrator(postgres.NewMigrationBackend(pool), o.clock, o.binary, o.limits).Apply(ctx, ms)
+}
+
+func kernelBootstrap(pool *pgxpool.Pool) func(ctx context.Context) error {
+	return func(ctx context.Context) error {
 		// before anything is applied: a routine or a view an older Arbor made
 		// that CREATE OR REPLACE cannot change (its return type, kind, input
 		// parameter names, defaults it would remove, a view's columns) is
@@ -113,26 +176,23 @@ func Migrate(ctx context.Context, cfg Config, opts ...MigrateOption) error {
 		}
 		return postgres.Migrate(ctx, pool, "")
 	}
-	_, err = domain.NewMigrator(postgres.NewMigrationBackend(pool), o.clock, o.binary, o.limits).Apply(ctx, o.migrations)
-	return err
 }
 
-func migrateSQLite(ctx context.Context, path string, o migrateOptions) error {
+func migrateSQLite(ctx context.Context, path string, ms []domain.Migration, o migrateOptions) (*domain.MigrationReport, error) {
 	if pid, running := sqlite.Running(path); running {
-		return domain.MigrateRunning("a node holds " + path + ", pid " + itoa(pid))
+		return nil, domain.MigrateRunning("a node holds " + path + ", pid " + itoa(pid))
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return domain.Unavailable("create data dir", err)
+		return nil, domain.Unavailable("create data dir", err)
 	}
 	// beside, not as a node: no lease is touched and no lock is taken by the
 	// open; the runner takes the lock itself, for its run
 	s, err := sqlite.OpenBeside(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = s.Close() }()
-	_, err = domain.NewMigrator(sqlite.NewMigrationBackend(s.DB(), path), o.clock, o.binary, o.limits).Apply(ctx, o.migrations)
-	return err
+	return domain.NewMigrator(sqlite.NewMigrationBackend(s.DB(), path), o.clock, o.binary, o.limits).Apply(ctx, ms)
 }
 
 // MigratePlan is what Migrate would apply to the configured database, and it
@@ -141,27 +201,48 @@ func migrateSQLite(ctx context.Context, path string, o migrateOptions) error {
 // file that does not exist) plans every migration of every store.
 func MigratePlan(ctx context.Context, cfg Config, opts ...MigrateOption) (*domain.MigrationPlan, error) {
 	o := newMigrateOptions(opts)
+	ms, err := o.history()
+	if err != nil {
+		return nil, err
+	}
 	pgURL, path, err := migrateTarget(cfg)
 	if err != nil {
 		return nil, err
 	}
 	if path != "" {
 		if _, err := os.Stat(path); err != nil {
-			return domain.NewMigrator(absentBackend{domain.DriverSQLite}, o.clock, o.binary, o.limits).Plan(ctx, o.migrations)
+			return domain.NewMigrator(absentBackend{domain.DriverSQLite}, o.clock, o.binary, o.limits).Plan(ctx, ms)
 		}
 		s, err := sqlite.OpenBeside(path) // applies the kernel schema if absent, as every admin open does
 		if err != nil {
 			return nil, err
 		}
 		defer func() { _ = s.Close() }()
-		return domain.NewMigrator(sqlite.NewMigrationBackend(s.DB(), path), o.clock, o.binary, o.limits).Plan(ctx, o.migrations)
+		return domain.NewMigrator(sqlite.NewMigrationBackend(s.DB(), path), o.clock, o.binary, o.limits).Plan(ctx, ms)
 	}
 	pool, err := postgres.NewPool(ctx, pgURL)
 	if err != nil {
 		return nil, domain.Unavailable("postgres connect", err)
 	}
 	defer pool.Close()
-	return domain.NewMigrator(postgres.NewMigrationBackend(pool), o.clock, o.binary, o.limits).Plan(ctx, o.migrations)
+	return domain.NewMigrator(postgres.NewMigrationBackend(pool), o.clock, o.binary, o.limits).Plan(ctx, ms)
+}
+
+// MigrateCheck is nil, with the plan it read (nothing to apply), when the
+// configured database is at this binary's version of every store (or of the
+// one WithMigrateStore names); conflict.schema_behind otherwise, and
+// schema_ahead or schema_diverged as MigratePlan. It writes nothing.
+func MigrateCheck(ctx context.Context, cfg Config, opts ...MigrateOption) (*domain.MigrationPlan, error) {
+	p, err := MigratePlan(ctx, cfg, opts...)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range p.Stores {
+		if len(s.Steps) > 0 {
+			return nil, domain.SchemaBehind(s.Store, s.Current, s.Head, s.Resume, s.Steps[0].Name)
+		}
+	}
+	return p, nil
 }
 
 // absentBackend is a database that does not exist yet: nothing in it, and

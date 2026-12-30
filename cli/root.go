@@ -52,6 +52,9 @@ type cliConfig struct {
 	// them into Config.OperatorAudiences and Config.AudienceScopes.
 	operatorAudiences []string
 	audienceScopes    string
+	// migrateOpts are the options `admin migrate` runs with: the tests' seam,
+	// a synthetic history in place of the stores' migrations.
+	migrateOpts []arbor.MigrateOption
 	// noQualityApp is --no-quality-app (serve, node, dev watch): leave the evals
 	// app out of the boot apps (bootConfig).
 	noQualityApp bool
@@ -162,7 +165,7 @@ const binaryLong = binaryShort + `.
 
 A coding agent drives Arbor through this CLI: read arbor docs get docs/agent.md
 first. Every command but those that run or load a node (serve, node, soak,
-seed, admin migrate) takes --json and prints the route's body as JSON on
+seed) takes --json and prints the route's body as JSON on
 stdout; under --json a failure is the error envelope as one JSON object on
 stderr ({"code", "reason", "details", "retryable", "trace_id"}), and the exit
 code follows its category (2 req, 3 auth, 4 not_found, 5 conflict,

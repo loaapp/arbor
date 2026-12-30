@@ -568,8 +568,11 @@ telemetry/fleet/      the fleet's read side on domain.EphemeralStore (Redis in a
                       the outside identity issuer (identity_issuer.go: --identity-issuer read and checked at boot,
                       App.OutsideIssuer, the chain's oidc link after users and custom, the recorder of
                       arbor.auth.verify around every link and the arbor.auth.jwks spans on its transport);
-                      `arbor admin migrate` (migrate.go: Migrate and MigratePlan over the runner for Postgres and a SQLite file; the
-                      kernel's 001/002 SQL is the bootstrap hook until the baseline, schemaMigrations lists no store's yet)
+                      `arbor admin migrate` (migrate.go: Migrate, MigrateReport, MigratePlan and MigrateCheck over the runner for
+                      Postgres and a SQLite file, `--plan`, `--check` and `--only <store>` (not `--store`: that is the root's flag for the
+                      database); the kernel's 001/002 SQL is the bootstrap hook until the baseline, schemaMigrations lists no store's yet);
+                      the node's version check (schema_version.go: checkVersions at the kernel's open, from arbor_migration, before
+                      the shape comparison; inert while the binary lists no migration)
 ui/                   serves the operator UI at /ui/: go:embed of ui/dist (the built web/ app; only dist/README.md is
                       committed), a "not built" page when dist is empty (ui.Handler; ui.DevProxy for --ui-dev)
 web/                  the operator UI sources: React + Vite + TypeScript on its own design kit (src/design, which
@@ -670,7 +673,13 @@ created fresh; an old database is deleted, not migrated.
   when it opens them (`schema_check.go`: every SQL store, both drivers) and refuses a database whose tables or columns
   differ, `conflict.schema_outdated`, naming each difference and the database to delete; it never migrates or repairs
   one. The first production release must ship a migration path (versioned, approved migrations whose entry point is
-  this check), and this section's rule ends with it (owner, 2026-11-18).
+  this check), and this section's rule ends with it (owner, 2026-11-18). That comparison stays the drift check until
+  the baseline exists; beside it a node whose binary lists migrations first asks "is this database at my version?"
+  of `arbor_migration` (`schema_version.go`, once at the kernel's open) and refuses with `conflict.schema_behind`
+  (run `arbor admin migrate`), `schema_ahead` (a newer release), `schema_unversioned` or `schema_diverged`, before it
+  compares any shape; a binary that lists none (every binary until wave M3) asks nothing, so today the
+  comparison above is the whole check and its codes are the only ones a node gives
+  (`docs/2026-12-29-design-migrations.md` §5, built through M2).
 - On Postgres a node never applies the kernel's schema or procedures when it opens a database (`serve`, `node`,
   `run` and `dev watch` only connect): `arbor admin migrate` is the one command that does, and a test's pool
   (`integtest.NewPool`) migrates for itself. After a change to `002_procs.sql`, an existing database is migrated

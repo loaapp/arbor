@@ -26,7 +26,7 @@ func OpenFleetKeys(ctx context.Context, cfg Config) (tokens.Keys, func() error, 
 	if store == "" {
 		store = cfg.PostgresURL
 	}
-	coord, closer, err := openCoord(ctx, cfg, store, nil, sqlite.OpenBeside)
+	coord, closer, err := openCoord(ctx, cfg, store, nil, nil, sqlite.OpenBeside)
 	if err != nil {
 		return nil, nil, err
 	}

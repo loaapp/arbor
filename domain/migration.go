@@ -232,6 +232,10 @@ type StorePlan struct {
 	// did not finish.
 	Steps  []Migration
 	Resume bool
+	// Ahead is a store whose database is above the binary's version and
+	// within its floor (Open only; Floor is the highest floor it records).
+	Ahead bool
+	Floor string
 }
 
 // MigrationPlan is what Apply would do.
@@ -276,6 +280,93 @@ func (p *MigrationPlan) Text() string {
 // the plan it ended with.
 type MigrationReport struct {
 	Applied []MigrationRow
+	// Stores is what the database holds after the run, store by store.
+	Stores []StoreVersion
+}
+
+// PlanStepView is one migration of a plan as `arbor admin migrate --plan
+// --json` prints it.
+type PlanStepView struct {
+	Version int           `json:"version"`
+	Name    string        `json:"name"`
+	Kind    MigrationKind `json:"kind"`
+	Resume  bool          `json:"resume,omitempty"`
+	// SQL is the step's text for the database's driver.
+	SQL              string `json:"sql"`
+	NonTransactional bool   `json:"non_transactional,omitempty"`
+	DataStep         bool   `json:"data_step,omitempty"`
+}
+
+// PlanStoreView is one store of a plan.
+type PlanStoreView struct {
+	Store  string         `json:"store"`
+	Found  int            `json:"found"`
+	Wanted int            `json:"wanted"`
+	Ahead  bool           `json:"ahead,omitempty"`
+	Steps  []PlanStepView `json:"steps"`
+}
+
+// PlanView is `--plan --json`'s body.
+type PlanView struct {
+	Driver string          `json:"driver"`
+	Empty  bool            `json:"empty"`
+	Stores []PlanStoreView `json:"stores"`
+}
+
+// View is the plan as a body to print: no function, no other driver's SQL.
+func (p *MigrationPlan) View() PlanView {
+	v := PlanView{Driver: p.Driver, Empty: p.Empty(), Stores: []PlanStoreView{}}
+	for _, s := range p.Stores {
+		sv := PlanStoreView{Store: s.Store, Found: s.Current, Wanted: s.Head, Ahead: s.Ahead, Steps: []PlanStepView{}}
+		for i, m := range s.Steps {
+			sv.Steps = append(sv.Steps, PlanStepView{Version: m.Version, Name: m.Name, Kind: m.Kind, Resume: i == 0 && s.Resume,
+				SQL: m.SQL[p.Driver], NonTransactional: m.NonTransactional, DataStep: m.Data != nil})
+		}
+		v.Stores = append(v.Stores, sv)
+	}
+	return v
+}
+
+// AppliedView is one migration a run finished, for `migrate --json`.
+type AppliedView struct {
+	Store   string        `json:"store"`
+	Version int           `json:"version"`
+	Name    string        `json:"name"`
+	Kind    MigrationKind `json:"kind"`
+}
+
+// ReportView is `arbor admin migrate --json`'s body: what the run applied
+// and what the database holds after it.
+type ReportView struct {
+	Applied []AppliedView  `json:"applied"`
+	Stores  []StoreVersion `json:"stores"`
+}
+
+// View is the report as a body to print.
+func (r *MigrationReport) View() ReportView {
+	v := ReportView{Applied: []AppliedView{}, Stores: r.Stores}
+	if v.Stores == nil {
+		v.Stores = []StoreVersion{}
+	}
+	for _, a := range r.Applied {
+		v.Applied = append(v.Applied, AppliedView{Store: a.Store, Version: a.Version, Name: a.Name, Kind: a.Kind})
+	}
+	return v
+}
+
+// Text is the report as the operator reads it.
+func (r *MigrationReport) Text() string {
+	var b strings.Builder
+	if len(r.Applied) == 0 {
+		b.WriteString("nothing to apply\n")
+	}
+	for _, a := range r.Applied {
+		fmt.Fprintf(&b, "applied %s %d %s (%s)\n", a.Store, a.Version, a.Name, a.Kind)
+	}
+	for _, s := range r.Stores {
+		fmt.Fprintf(&b, "%s: version %d\n", s.Store, s.Found)
+	}
+	return b.String()
 }
 
 // MigrateOptions are the runner's limits.
@@ -328,7 +419,7 @@ func (m *Migrator) Plan(ctx context.Context, ms []Migration) (*MigrationPlan, er
 	if err != nil {
 		return nil, err
 	}
-	return m.plan(ms, rows)
+	return m.plan(ms, rows, false)
 }
 
 // Check is nil when the database holds the binary's version of every store,
@@ -346,6 +437,63 @@ func (m *Migrator) Check(ctx context.Context, ms []Migration) error {
 		return SchemaBehind(s.Store, s.Current, s.Head, s.Resume, s.Steps[0].Name)
 	}
 	return nil
+}
+
+// StoreVersion is what a node found for one store: the version the
+// database holds and the one this binary needs. Ahead is a database above
+// the binary's version that this binary may still run on (its floor, the
+// oldest release that works on it, is this binary's or older).
+type StoreVersion struct {
+	Store  string `json:"store"`
+	Found  int    `json:"found"`
+	Wanted int    `json:"wanted"`
+	Ahead  bool   `json:"ahead,omitempty"`
+	// Floor is the highest floor among the rows above the binary's version
+	// (Ahead only).
+	Floor string `json:"floor,omitempty"`
+}
+
+// SchemaVersions is what Open found: every store the binary lists.
+type SchemaVersions struct {
+	Stores []StoreVersion
+}
+
+// Open is the node's question (design §5): is this database at my version?
+// nil versions and no error when ms is empty (nothing is versioned yet, so
+// the shape comparison is the whole check); otherwise the refusal of §5's
+// table, from arbor_migration alone: schema_unversioned (no version table:
+// the caller has run the stores' create, so the database has tables),
+// schema_behind (below the binary's version, or a step unfinished),
+// schema_diverged, schema_ahead (above the binary's version past the
+// floor). A database above the binary's version whose floor is this binary's
+// release or older is accepted, and says so in the result. It writes
+// nothing and takes no lock. database names the database for the refusal.
+func (m *Migrator) Open(ctx context.Context, ms []Migration, database string) (*SchemaVersions, error) {
+	if len(ms) == 0 {
+		return &SchemaVersions{}, nil
+	}
+	if err := ValidateMigrations(ms); err != nil {
+		return nil, err
+	}
+	rows, exists, err := m.backend.Rows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, SchemaUnversioned(database)
+	}
+	p, err := m.plan(ms, rows, true)
+	if err != nil {
+		return nil, err
+	}
+	out := &SchemaVersions{}
+	for _, s := range p.Stores {
+		if len(s.Steps) > 0 {
+			return nil, SchemaBehind(s.Store, s.Current, s.Head, s.Resume, s.Steps[0].Name)
+		}
+		out.Stores = append(out.Stores, StoreVersion{Store: s.Store, Found: s.Current, Wanted: s.Head, Ahead: s.Ahead, Floor: s.Floor})
+	}
+	return out, nil
 }
 
 // Apply brings the database to the binary's version of every store. It takes
@@ -374,7 +522,7 @@ func (m *Migrator) Apply(ctx context.Context, ms []Migration) (*MigrationReport,
 	if err != nil {
 		return nil, err
 	}
-	p, err := m.plan(ms, rows)
+	p, err := m.plan(ms, rows, false)
 	if err != nil {
 		return nil, err
 	}
@@ -414,12 +562,23 @@ func (m *Migrator) Apply(ctx context.Context, ms []Migration) (*MigrationReport,
 			report.Applied = append(report.Applied, row)
 		}
 	}
+	for _, s := range p.Stores {
+		found := s.Head
+		if s.Ahead {
+			found = s.Current
+		}
+		report.Stores = append(report.Stores, StoreVersion{Store: s.Store, Found: found, Wanted: s.Head, Ahead: s.Ahead, Floor: s.Floor})
+	}
 	return report, nil
 }
 
 // plan compares the database's rows with the binary's list. The stores are
-// taken in the order the list first names them.
-func (m *Migrator) plan(ms []Migration, rows []MigrationRow) (*MigrationPlan, error) {
+// taken in the order the list first names them. open is the node's reading
+// (Open): a database above the binary's version is accepted when every row
+// above it names a floor this binary's schema release meets; the migrator's
+// own reading (Plan, Apply) refuses it, since an older migrate never claims
+// to have brought a newer database up.
+func (m *Migrator) plan(ms []Migration, rows []MigrationRow, open bool) (*MigrationPlan, error) {
 	p := &MigrationPlan{Driver: m.backend.Driver()}
 	var order []string
 	byStore := map[string][]Migration{}
@@ -450,6 +609,7 @@ func (m *Migrator) plan(ms []Migration, rows []MigrationRow) (*MigrationPlan, er
 		current := 0
 		var unfinished *MigrationRow
 		var prev *MigrationRow
+		var aheadRows []MigrationRow
 		for i, v := range versions {
 			r := applied[v]
 			if v != i+1 {
@@ -462,6 +622,7 @@ func (m *Migrator) plan(ms []Migration, rows []MigrationRow) (*MigrationPlan, er
 				if !r.Applied() {
 					return nil, SchemaAhead(store, v, head)
 				}
+				aheadRows = append(aheadRows, r)
 				current = v
 				prev = &r
 				continue
@@ -482,7 +643,15 @@ func (m *Migrator) plan(ms []Migration, rows []MigrationRow) (*MigrationPlan, er
 			prev = &r
 		}
 		if current > head {
-			return nil, SchemaAhead(store, current, head)
+			if !open {
+				return nil, SchemaAhead(store, current, head)
+			}
+			floor, ok := floorMet(aheadRows, schemaRelease(ms))
+			if !ok {
+				return nil, SchemaAheadNeeds(store, current, head, releaseNeeded(aheadRows))
+			}
+			p.Stores = append(p.Stores, StorePlan{Store: store, Current: current, Head: head, Ahead: true, Floor: floor})
+			continue
 		}
 		sp := StorePlan{Store: store, Current: current, Head: head}
 		if unfinished != nil {
@@ -515,11 +684,23 @@ func SchemaAhead(store string, found, wanted int) *Error {
 		WithRetryable(false).WithDetails(versionDetails(store, found, wanted)...)
 }
 
+// SchemaAheadNeeds is SchemaAhead for a database that records the release it
+// needs: the highest floor among the migrations above the binary's version.
+func SchemaAheadNeeds(store string, found, wanted int, release string) *Error {
+	if release == "" {
+		return SchemaAhead(store, found, wanted)
+	}
+	return Conflict(CodeSchemaAhead,
+		fmt.Sprintf("the database holds version %d of the %s store and this binary has only %d: it needs Arbor release %s or newer, run that binary", found, store, wanted, release)).
+		WithRetryable(false).WithDetails(append(versionDetails(store, found, wanted),
+		Detail{Field: "release", Code: "release", Message: "the oldest release that runs this database", Value: release})...)
+}
+
 // SchemaUnversioned is the refusal of a database that has tables and no
 // arbor_migration: it predates the migration path.
 func SchemaUnversioned(database string) *Error {
 	return Conflict(CodeSchemaUnversioned,
-		"this database has tables and no migration history: it predates the migration path; restore from a backup or start fresh (database: "+database+")").
+		"this database has tables and no migration history: it predates the migration path; restore a backup made by a release that has one, or delete it and run `arbor admin migrate` on an empty database (database: "+database+")").
 		WithRetryable(false)
 }
 
@@ -527,7 +708,7 @@ func SchemaUnversioned(database string) *Error {
 // binary's: version names the migration, what says how.
 func SchemaDiverged(store string, version int, what string) *Error {
 	return Conflict(CodeSchemaDiverged,
-		fmt.Sprintf("the %s store's history differs from this binary's at version %d: %s", store, version, what)).
+		fmt.Sprintf("the %s store's history differs from this binary's at version %d: %s (run `arbor admin migrate --plan` to see it; the database needs the binary that made it)", store, version, what)).
 		WithRetryable(false).
 		WithDetails(Detail{Field: "store", Code: "store", Message: "the store", Value: store},
 			Detail{Field: "version", Code: "version", Message: "the version where the history differs", Value: strconv.Itoa(version)})
@@ -662,4 +843,123 @@ func commentOnly(s string) bool {
 			return false
 		}
 	}
+}
+
+// schemaRelease is the binary's schema release: the highest Release any of
+// its migrations names (design §2; M6 reads it from schema.lock). "" when
+// none names one, and a binary with no release meets no floor.
+func schemaRelease(ms []Migration) string {
+	best := ""
+	for _, m := range ms {
+		if m.Release != "" && (best == "" || compareRelease(m.Release, best) > 0) {
+			best = m.Release
+		}
+	}
+	return best
+}
+
+// floorMet reports whether this binary's release meets the floor of every
+// row above its version: each row names one, and none is above the binary's
+// release. It returns the highest floor.
+func floorMet(rows []MigrationRow, release string) (string, bool) {
+	top := ""
+	for _, r := range rows {
+		if r.Floor == "" || release == "" {
+			return "", false
+		}
+		c, ok := tryCompareRelease(r.Floor, release)
+		if !ok || c > 0 {
+			return "", false
+		}
+		if top == "" || compareRelease(r.Floor, top) > 0 {
+			top = r.Floor
+		}
+	}
+	return top, true
+}
+
+// releaseNeeded is the release to name when a database is refused as ahead:
+// the highest floor its rows above the binary record, else the highest
+// release that introduced one of them.
+func releaseNeeded(rows []MigrationRow) string {
+	pick := func(get func(MigrationRow) string) string {
+		best := ""
+		for _, r := range rows {
+			if v := get(r); v != "" && (best == "" || compareRelease(v, best) > 0) {
+				best = v
+			}
+		}
+		return best
+	}
+	if f := pick(func(r MigrationRow) string { return r.Floor }); f != "" {
+		return f
+	}
+	return pick(func(r MigrationRow) string { return r.Release })
+}
+
+// compareRelease orders two release tags (v1.2.3, v1.2.3-rc1) by semantic
+// version, a tag it cannot read after one it can; tryCompareRelease says
+// whether both could be read.
+func compareRelease(a, b string) int {
+	c, _ := tryCompareRelease(a, b)
+	return c
+}
+
+func tryCompareRelease(a, b string) (int, bool) {
+	pa, oka := parseRelease(a)
+	pb, okb := parseRelease(b)
+	switch {
+	case !oka && !okb:
+		return strings.Compare(a, b), false
+	case !oka:
+		return -1, false
+	case !okb:
+		return 1, false
+	}
+	for i := 0; i < 3; i++ {
+		if pa.num[i] != pb.num[i] {
+			if pa.num[i] < pb.num[i] {
+				return -1, true
+			}
+			return 1, true
+		}
+	}
+	switch {
+	case pa.pre == pb.pre:
+		return 0, true
+	case pa.pre == "":
+		return 1, true
+	case pb.pre == "":
+		return -1, true
+	}
+	return strings.Compare(pa.pre, pb.pre), true
+}
+
+type releaseTag struct {
+	num [3]int
+	pre string
+}
+
+func parseRelease(s string) (releaseTag, bool) {
+	var t releaseTag
+	s = strings.TrimPrefix(s, "v")
+	if i := strings.IndexByte(s, '+'); i >= 0 {
+		s = s[:i]
+	}
+	if i := strings.IndexByte(s, '-'); i >= 0 {
+		t.pre = s[i+1:]
+		s = s[:i]
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) != 3 {
+		return t, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return t, false
+		}
+		t.num[i] = n
+	}
+	return t, true
 }

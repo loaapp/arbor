@@ -49,12 +49,17 @@ func TestWriteErrorIsTheNodesEnvelope(t *testing.T) {
 	assert.Equal(t, "Bearer", rec.Header().Get("WWW-Authenticate"))
 
 	for err, want := range map[error]int{
-		domain.Invalid("x"):                    http.StatusBadRequest,
-		domain.Forbidden("x"):                  http.StatusForbidden,
-		domain.NotFound("session", "s"):        http.StatusNotFound,
-		domain.New("conflict.stale_epoch", ""): http.StatusConflict,
-		domain.Unavailable("x", nil):           http.StatusServiceUnavailable,
-		errors.New("plain"):                    http.StatusInternalServerError,
+		domain.Invalid("x"):                            http.StatusBadRequest,
+		domain.Forbidden("x"):                          http.StatusForbidden,
+		domain.NotFound("session", "s"):                http.StatusNotFound,
+		domain.New("conflict.stale_epoch", ""):         http.StatusConflict,
+		domain.Unavailable("x", nil):                   http.StatusServiceUnavailable,
+		domain.SchemaBehind("kernel", 1, 2, false, ""): http.StatusConflict,
+		domain.SchemaAhead("kernel", 3, 2):             http.StatusConflict,
+		domain.SchemaUnversioned("arbor.db"):           http.StatusConflict,
+		domain.SchemaDiverged("kernel", 2, "checksum"): http.StatusConflict,
+		domain.MigrateRunning("pid 7"):                 http.StatusConflict,
+		errors.New("plain"):                            http.StatusInternalServerError,
 	} {
 		assert.Equal(t, want, httpapi.StatusOf(err), "%v", err)
 	}

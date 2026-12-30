@@ -361,4 +361,135 @@ func Run(t *testing.T, h Harness) {
 		require.Error(t, err)
 		assert.True(t, domain.HasCode(err, domain.CodeSchemaAhead), "%v", err)
 	})
+
+	// The node's question (Migrator.Open): is this database at my version?
+	// Each refusal is the table of design §5, proved on every backend; none
+	// writes anything.
+	t.Run("open: a database at the binary's version is accepted", func(t *testing.T) {
+		db := h.New(t)
+		b := db.Backend(t)
+		_, err := migrator(b).Apply(ctx, Two())
+		require.NoError(t, err)
+		v, err := migrator(b).Open(ctx, Two(), "the-database")
+		require.NoError(t, err)
+		require.Len(t, v.Stores, 2)
+		assert.Equal(t, domain.StoreVersion{Store: SynthStore, Found: 3, Wanted: 3}, v.Stores[0])
+		assert.Equal(t, domain.StoreVersion{Store: OtherStore, Found: 2, Wanted: 2}, v.Stores[1])
+	})
+
+	t.Run("open: a binary that lists no migration versions nothing and accepts any database", func(t *testing.T) {
+		db := h.New(t)
+		b := db.Backend(t)
+		v, err := migrator(b).Open(ctx, nil, "the-database")
+		require.NoError(t, err, "no version table and nothing versioned")
+		assert.Empty(t, v.Stores)
+		_, err = migrator(b).Apply(ctx, Synth())
+		require.NoError(t, err)
+		_, err = migrator(b).Open(ctx, nil, "the-database")
+		require.NoError(t, err)
+	})
+
+	t.Run("open: behind is refused naming the command, the store and both versions", func(t *testing.T) {
+		db := h.New(t)
+		b := db.Backend(t)
+		_, err := migrator(b).Apply(ctx, Synth()[:2])
+		require.NoError(t, err)
+		_, err = migrator(b).Open(ctx, Synth(), "the-database")
+		require.Error(t, err)
+		assert.True(t, domain.HasCode(err, domain.CodeSchemaBehind), "%v", err)
+		assert.Contains(t, err.Error(), "arbor admin migrate")
+		assert.Contains(t, err.Error(), SynthStore)
+		de := domain.As(err)
+		require.NotNil(t, de)
+		found := map[string]string{}
+		for _, d := range de.Details {
+			found[d.Field] = d.Value
+		}
+		assert.Equal(t, map[string]string{"store": SynthStore, "found": "2", "wanted": "3"}, found)
+		assert.Len(t, rowsOf(t, b), 2, "nothing was written")
+	})
+
+	t.Run("open: a non-transactional step unfinished is behind and names the step", func(t *testing.T) {
+		db := h.New(t)
+		b := db.Backend(t)
+		_, err := migrator(b).Apply(ctx, SynthBlockedNonTx())
+		require.Error(t, err)
+		_, err = migrator(b).Open(ctx, SynthBlockedNonTx(), "the-database")
+		require.Error(t, err)
+		assert.True(t, domain.HasCode(err, domain.CodeSchemaBehind), "%v", err)
+		assert.Contains(t, err.Error(), "index_note")
+		assert.Contains(t, err.Error(), "arbor admin migrate")
+	})
+
+	t.Run("open: a database with no version table is unversioned and nothing is created", func(t *testing.T) {
+		db := h.New(t)
+		b := db.Backend(t)
+		_, err := migrator(b).Open(ctx, Synth(), "the-database")
+		require.Error(t, err)
+		assert.True(t, domain.HasCode(err, domain.CodeSchemaUnversioned), "%v", err)
+		assert.Contains(t, err.Error(), "the-database")
+		_, exists, err := b.Rows(ctx)
+		require.NoError(t, err)
+		assert.False(t, exists, "a check creates no table")
+	})
+
+	t.Run("open: ahead past the floor is refused naming the release to run", func(t *testing.T) {
+		db := h.New(t)
+		b := db.Backend(t)
+		_, err := migrator(b).Apply(ctx, SynthContract())
+		require.NoError(t, err)
+		_, err = migrator(b).Open(ctx, Synth()[:2], "the-database")
+		require.Error(t, err)
+		assert.True(t, domain.HasCode(err, domain.CodeSchemaAhead), "%v", err)
+		assert.Contains(t, err.Error(), "v0.0.3")
+		assert.Contains(t, err.Error(), SynthStore)
+	})
+
+	t.Run("open: ahead within the floor is accepted and says it is ahead", func(t *testing.T) {
+		db := h.New(t)
+		b := db.Backend(t)
+		_, err := migrator(b).Apply(ctx, Synth())
+		require.NoError(t, err)
+		v, err := migrator(b).Open(ctx, Synth()[:2], "the-database")
+		require.NoError(t, err, "version 3's floor is v0.0.1, and this binary is v0.0.2")
+		require.Len(t, v.Stores, 1)
+		assert.Equal(t, domain.StoreVersion{Store: SynthStore, Found: 3, Wanted: 2, Ahead: true, Floor: "v0.0.1"}, v.Stores[0])
+		// migrate itself stays strict: an older binary never claims to have
+		// brought a newer database up
+		_, err = migrator(b).Plan(ctx, Synth()[:2])
+		assert.True(t, domain.HasCode(err, domain.CodeSchemaAhead), "%v", err)
+	})
+
+	t.Run("open: ahead with no floor recorded is refused", func(t *testing.T) {
+		db := h.New(t)
+		b := db.Backend(t)
+		_, err := migrator(b).Apply(ctx, Two())
+		require.NoError(t, err)
+		_, err = migrator(b).Open(ctx, append(append([]domain.Migration{}, Synth()...), Two()[3]), "the-database")
+		require.Error(t, err)
+		assert.True(t, domain.HasCode(err, domain.CodeSchemaAhead), "%v", err)
+		assert.Contains(t, err.Error(), OtherStore)
+	})
+
+	t.Run("open: a changed checksum, a gap and a reordering are diverged", func(t *testing.T) {
+		db := h.New(t)
+		b := db.Backend(t)
+		_, err := migrator(b).Apply(ctx, Synth())
+		require.NoError(t, err)
+		_, err = migrator(b).Open(ctx, SynthEdited(), "the-database")
+		require.Error(t, err)
+		assert.True(t, domain.HasCode(err, domain.CodeSchemaDiverged), "%v", err)
+		assert.Contains(t, err.Error(), "version 2")
+
+		rows := rowsOf(t, b)
+		db.SetAppliedAt(t, SynthStore, 3, rows[1].AppliedAt.Add(-time.Hour))
+		_, err = migrator(b).Open(ctx, Synth(), "the-database")
+		assert.True(t, domain.HasCode(err, domain.CodeSchemaDiverged), "%v", err)
+		db.SetAppliedAt(t, SynthStore, 3, rows[2].AppliedAt)
+
+		db.DeleteRow(t, SynthStore, 2)
+		_, err = migrator(b).Open(ctx, Synth(), "the-database")
+		assert.True(t, domain.HasCode(err, domain.CodeSchemaDiverged), "%v", err)
+		assert.Len(t, rowsOf(t, b), 2, "nothing was written")
+	})
 }

@@ -32,13 +32,12 @@ import (
 // which run or drive a node rather than talk to one. completion and help
 // (cobra's) are skipped by name.
 var surfaceExcluded = map[string]string{
-	"arbor serve":         "runs a node",
-	"arbor node":          "runs a node",
-	"arbor run":           "runs a node in process for one task",
-	"arbor dev watch":     "runs the project's dev node and rebuilds on change",
-	"arbor soak":          "drives a node under load",
-	"arbor seed":          "writes fixture sessions into a node",
-	"arbor admin migrate": "applies the schema to a database",
+	"arbor serve":     "runs a node",
+	"arbor node":      "runs a node",
+	"arbor run":       "runs a node in process for one task",
+	"arbor dev watch": "runs the project's dev node and rebuilds on change",
+	"arbor soak":      "drives a node under load",
+	"arbor seed":      "writes fixture sessions into a node",
 }
 
 // pagedCommands read a route that pages (a position and a limit, the
