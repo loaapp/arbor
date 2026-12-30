@@ -48,8 +48,8 @@ func TestMigrateSQLiteAppliesTheHistory(t *testing.T) {
 	// the version table is no store's: the node's schema check does not see it
 	s, err := sqlite.Open(path)
 	require.NoError(t, err)
-	defer s.Close()
 	require.NoError(t, checkSchema(ctx, s, "kernel"))
+	require.NoError(t, s.Close(), "a node holds the file against a migration")
 
 	// and a second run has nothing to do
 	require.NoError(t, Migrate(ctx, cfg, WithMigrations(migratetest.Synth())))
