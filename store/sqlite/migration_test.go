@@ -2,6 +2,7 @@ package sqlite_test
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -18,30 +19,36 @@ import (
 // Backend is its own handle on the file, as a second process's would be.
 type liteDatabase struct {
 	path string
-	db   *sqlite.Store // the test's own handle, for reads and edits
+	db   *sql.DB // the test's own handle, for reads and edits
 }
 
 func newLiteDatabase(t *testing.T) *liteDatabase {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "arbor.db")
-	s, err := sqlite.OpenBeside(path)
+	return &liteDatabase{path: path, db: openRaw(t, path)}
+}
+
+// openRaw is a handle on the file with the node's pragmas and none of the
+// kernel's schema: the runner needs none of it, and applying the kernel's
+// tables to every handle of every test is what made the suite slow.
+func openRaw(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = s.Close() })
-	return &liteDatabase{path: path, db: s}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = db.Close() })
+	return db
 }
 
 func (d *liteDatabase) Backend(t *testing.T) domain.MigrationBackend {
 	t.Helper()
-	s, err := sqlite.OpenBeside(d.path)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = s.Close() })
-	return sqlite.NewMigrationBackend(s.DB(), d.path)
+	return sqlite.NewMigrationBackend(openRaw(t, d.path), d.path)
 }
 
 func (d *liteDatabase) count(t *testing.T, q string, args ...any) int {
 	t.Helper()
 	var n int
-	require.NoError(t, d.db.DB().QueryRow(q, args...).Scan(&n))
+	require.NoError(t, d.db.QueryRow(q, args...).Scan(&n))
 	return n
 }
 
@@ -55,15 +62,15 @@ func (d *liteDatabase) HasIndex(t *testing.T, name string) bool {
 	return d.count(t, `SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, name) > 0
 }
 func (d *liteDatabase) Fix(t *testing.T) {
-	_, err := d.db.DB().Exec(`CREATE TABLE synth_blocker (id INTEGER)`)
+	_, err := d.db.Exec(`CREATE TABLE synth_blocker (id INTEGER)`)
 	require.NoError(t, err)
 }
 func (d *liteDatabase) DeleteRow(t *testing.T, store string, version int) {
-	_, err := d.db.DB().Exec(`DELETE FROM arbor_migration WHERE store = ? AND version = ?`, store, version)
+	_, err := d.db.Exec(`DELETE FROM arbor_migration WHERE store = ? AND version = ?`, store, version)
 	require.NoError(t, err)
 }
 func (d *liteDatabase) SetAppliedAt(t *testing.T, store string, version int, at time.Time) {
-	_, err := d.db.DB().Exec(`UPDATE arbor_migration SET applied_at = ? WHERE store = ? AND version = ?`, at.UnixMicro(), store, version)
+	_, err := d.db.Exec(`UPDATE arbor_migration SET applied_at = ? WHERE store = ? AND version = ?`, at.UnixMicro(), store, version)
 	require.NoError(t, err)
 }
 
@@ -129,14 +136,11 @@ func TestMigrationTableShape(t *testing.T) {
 
 // A failure of the file itself is unavailable, not a migration's defect.
 func TestMigrationOnAClosedDatabaseIsUnavailable(t *testing.T) {
-	d := newLiteDatabase(t)
 	path := filepath.Join(t.TempDir(), "closed.db")
-	s, err := sqlite.OpenBeside(path)
-	require.NoError(t, err)
-	b := sqlite.NewMigrationBackend(s.DB(), path)
-	require.NoError(t, s.Close())
-	_ = d
-	_, err = runner(b).Apply(context.Background(), migratetest.Synth())
+	db := openRaw(t, path)
+	b := sqlite.NewMigrationBackend(db, path)
+	require.NoError(t, db.Close())
+	_, err := runner(b).Apply(context.Background(), migratetest.Synth())
 	require.Error(t, err)
 	assert.True(t, domain.IsRetryable(err), "%v", err)
 }
