@@ -30,6 +30,7 @@ type MigrationDatabase struct {
 	state     map[string]string
 	executed  []string
 	steps     []domain.MigrationStep
+	analyzed  [][]string
 	failWhen  func(stmt string) error
 	failNext  map[string]error
 	failAfter map[string]error
@@ -283,4 +284,28 @@ func (t *memTx) Exec(_ context.Context, sql string) error {
 		*t.staged = append(*t.staged, stmt)
 	}
 	return nil
+}
+
+var _ domain.MigrationAnalyzer = (*MigrationBackend)(nil)
+
+// Analyze records the call: the tables the runner analyzed after a step.
+func (b *MigrationBackend) Analyze(ctx context.Context, tables []string) error {
+	d := b.db
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return domain.Unavailable("analyze", err)
+	}
+	if err := d.take("Analyze"); err != nil {
+		return err
+	}
+	d.analyzed = append(d.analyzed, append([]string(nil), tables...))
+	return nil
+}
+
+// Analyzed is the tables of each Analyze call, in order.
+func (d *MigrationDatabase) Analyzed() [][]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([][]string(nil), d.analyzed...)
 }

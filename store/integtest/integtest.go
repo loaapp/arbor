@@ -32,6 +32,7 @@ import (
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/store/postgres"
 	arborredis "github.com/loaapp/arbor/store/redis"
+	"github.com/loaapp/arbor/store/sqlite"
 )
 
 // PostgresEnv names a server to use instead of the embedded one; its role
@@ -222,12 +223,51 @@ type PoolOption func(*pgxpool.Config)
 // is max(4, CPUs)).
 func WithMaxConns(n int32) PoolOption { return func(c *pgxpool.Config) { c.MaxConns = n } }
 
+// SurveyDB is the environment variable that says how NewPool makes the
+// database a plan test measures: unset (or "bootstrapped") from the
+// kernel's embedded SQL alone, as a fresh install is; "migrated" by the
+// runner of `arbor admin migrate`, the baseline's SQL and then every
+// migration the kernel's history has since, each followed by the ANALYZE the
+// runner owes the tables it touched (docs/2026-12-29-design-migrations.md §4,
+// proof 5): a database a migration made can differ from a bootstrapped one
+// (an index built later, a column's place, statistics), and a plan pin is
+// about the plan on both. scripts/plan-survey.sh runs the grid both ways.
+const SurveyDB = "ARBOR_SURVEY_DB"
+
+// surveyClock is the wall clock, for the version rows the runner writes into
+// a test database nobody reads the time of.
+type surveyClock struct{}
+
+func (surveyClock) Now() time.Time { return time.Now() }
+
+// migrateKernel makes the kernel's tables and procedures in pool, the one
+// way SurveyDB says.
+func migrateKernel(t testing.TB, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
+	switch v := os.Getenv(SurveyDB); v {
+	case "", "bootstrapped":
+		require.NoError(t, postgres.Migrate(ctx, pool, ""))
+	case "migrated":
+		m := domain.NewMigrator(postgres.NewMigrationBackend(pool), surveyClock{}, "integtest", domain.MigrateOptions{
+			Bootstrap: func(ctx context.Context) error { return postgres.Migrate(ctx, pool, "") },
+		})
+		history, err := domain.MergeMigrations(sqlite.Migrations(), postgres.Migrations())
+		require.NoError(t, err)
+		_, err = m.Apply(ctx, history)
+		require.NoError(t, err)
+	default:
+		t.Fatalf("%s is %q: it is unset, bootstrapped or migrated", SurveyDB, v)
+	}
+}
+
 // NewPool creates a fresh database on the server at adminURL, migrates it
-// from the embedded SQL, and drops it when the test ends.
+// from the embedded SQL (or, with SurveyDB=migrated, through the runner), and
+// drops it when the test ends.
 func NewPool(t testing.TB, adminURL string, opts ...PoolOption) *pgxpool.Pool {
 	t.Helper()
 	pool := newBlankPool(t, adminURL, opts...)
-	require.NoError(t, postgres.Migrate(context.Background(), pool, ""))
+	migrateKernel(t, pool)
 	return pool
 }
 

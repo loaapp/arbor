@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -307,6 +308,23 @@ func (b *MigrationBackend) applyOutside(ctx context.Context, step domain.Migrati
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
+		return mapErr(ctx, err)
+	}
+	return nil
+}
+
+var _ domain.MigrationAnalyzer = (*MigrationBackend)(nil)
+
+// Analyze runs ANALYZE on the tables, one statement, outside any
+// transaction of the step (which has committed): a table that gained a
+// column or an index has no statistics until then (docs/2026-12-29-design-
+// migrations.md §3). A name may be schema-qualified.
+func (b *MigrationBackend) Analyze(ctx context.Context, tables []string) error {
+	ids := make([]string, len(tables))
+	for i, t := range tables {
+		ids[i] = pgx.Identifier(strings.Split(t, ".")).Sanitize()
+	}
+	if _, err := b.q().Exec(ctx, "ANALYZE "+strings.Join(ids, ", ")); err != nil {
 		return mapErr(ctx, err)
 	}
 	return nil

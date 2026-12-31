@@ -557,6 +557,19 @@ jobs:
           n="${shard#root-}"; n="${n%%-*}"
           go run scripts/goshard.go run "$n" 2 "goshard-root-${n}" . -- -timeout 20m
 
+      # What the pull request changed of the migrations' files of record that it
+      # had no right to (docs/2026-12-29-design-migrations.md §3 and §4): a
+      # released line of schema.lock edited or gone, a golden shape that moved
+      # with no change to its migration. Against the branch it goes to, fetched
+      # by the script (a runner's checkout is shallow); the root package's
+      # test binary is the one the step above built, so the step is the
+      # fetch and a second of test. The script fails when the test skipped.
+      - name: migrations against the base
+        if: github.event_name == 'pull_request' && (matrix.shard == 'all' || matrix.shard == 'root-1') && needs.changes.outputs.root_selected == 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: scripts/migrations-against-base.sh "origin/${BASE_REF}"
+
       - name: go test (race), ./tests/scenarios/...
         if: matrix.shard == 'scenarios'
         run: |

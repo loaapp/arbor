@@ -1,0 +1,15 @@
+# The tables whose index builds must not block writers (docs/2026-12-29-design-
+# migrations.md §4, proof 3): a migration that builds an index on one of them
+# builds it CONCURRENTLY, in a non-transactional step, or its migration says
+# `-- lint: allow index-not-concurrent: <reason>`. One table a line. A table is
+# listed when it grows with the sessions, the messages or the ledger, so that
+# an index build takes minutes on a production database; a test fails a name
+# no store creates.
+message
+ledger_blob
+turn_step
+ledger_event
+outbox_event
+actor_ledger
+ledger_origin
+binding

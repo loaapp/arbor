@@ -84,6 +84,10 @@ var readers = map[string][]string{
 	"web/":      {"ui", "tests/shipped", "script/tsgen"},
 	"client/":   {"."}, // client_e2e_test.go builds and runs the package
 	"testdata/": {"."}, // the root package's served bodies (web_fixtures_test.go)
+	// the migrations' files of record (docs/2026-12-29-design-migrations.md §4): the root
+	// package's proofs read the golden shapes and large-tables.txt (schema.lock, at the
+	// root, is read as any file the root package opens)
+	"schema/": {"."},
 	// the host image's build script (notWhole): the Docker test runs what it makes
 	"scripts/workspace-image.sh": {"module/coding"},
 	// a workflow or action no Go job uses (the rest of .github/ is whole):

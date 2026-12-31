@@ -165,3 +165,30 @@ func TestMigrationBootstrapRunsUnderTheLock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, ran)
 }
+
+// After a step that gave a table a column or an index the runner analyzes
+// the tables it touched (design §3): the plan survey's pins are about plans
+// on analyzed tables, and a freshly migrated one has none. Once per step, a
+// step that touches none analyzes none, and a step that failed analyzes
+// nothing.
+func TestTheRunnerAnalyzesWhatAStepTouched(t *testing.T) {
+	ctx := context.Background()
+	db := memory.NewMigrationDatabase()
+	m := domain.NewMigrator(db.Backend(), memory.NewClock(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)), "test", domain.MigrateOptions{})
+	_, err := m.Apply(ctx, migratetest.Synth())
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"synth_item"}, {"synth_item"}}, db.Analyzed(),
+		"version 2 added a column and version 3 an index; the baseline made a table and analyzed none")
+
+	db = memory.NewMigrationDatabase()
+	db.FailWhen(func(stmt string) error {
+		if strings.Contains(stmt, "synth_blocker") {
+			return errors.New("no such table")
+		}
+		return nil
+	})
+	m = domain.NewMigrator(db.Backend(), memory.NewClock(time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)), "test", domain.MigrateOptions{})
+	_, err = m.Apply(ctx, migratetest.SynthBlockedTx())
+	require.Error(t, err)
+	assert.Empty(t, db.Analyzed(), "a step that failed analyzed nothing")
+}
