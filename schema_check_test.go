@@ -18,6 +18,14 @@ import (
 // The schema check (schema_check.go): a node refuses a database an older
 // Arbor made, and says which table and column differ.
 
+// openShapeOnly opens the stores with no version history, so the shape
+// comparison is the whole check: these tests seed a database from DDL alone,
+// as an older build left it, and ask what the comparison says of it. The two
+// checks together are schema_real_stores_scenarios_test.go's.
+func openShapeOnly(ctx context.Context, cfg Config) (Stores, error) {
+	return openStoresEnv(ctx, cfg, nil, []domain.Migration{}, nil)
+}
+
 // seedSQLite makes the file at path from ddl alone: the database a build
 // whose DDL was ddl would have left.
 func seedSQLite(t *testing.T, path string, ddl ...string) {
@@ -43,7 +51,7 @@ func without(t *testing.T, s, line string) string {
 // kernel's, then every plane's and module's, each through the root's
 // constructor that checks it.
 func openAll(ctx context.Context, cfg Config) (Stores, error) {
-	st, err := openStores(ctx, cfg, nil)
+	st, err := openShapeOnly(ctx, cfg)
 	if err != nil {
 		return Stores{}, err
 	}
@@ -134,7 +142,7 @@ func TestSchemaCheck_AKernelDatabaseWithoutAColumnIsRefused(t *testing.T) {
 	// names, so the mutated DDL still builds
 	seedSQLite(t, path, without(t, sqlite.Schema(), "    clock_offset_ms INTEGER NOT NULL DEFAULT 0,\n"))
 
-	_, err := openStores(ctx, sqliteCfg(dir, path), nil)
+	_, err := openShapeOnly(ctx, sqliteCfg(dir, path))
 	de := requireOutdated(t, err, path, "session.clock_offset_ms", "missing")
 	assert.Len(t, de.Details, 1, "only the column that is missing")
 }
@@ -147,7 +155,7 @@ func TestSchemaCheck_ADatabaseBeforeTheSessionStepIsRefused(t *testing.T) {
 	path := filepath.Join(dir, "arbor.db")
 	seedSQLite(t, path, without(t, sqlite.Schema(), "    spawned_session_step INTEGER NOT NULL DEFAULT 0, last_session_step INTEGER NOT NULL DEFAULT 0,\n"))
 
-	_, err := openStores(ctx, sqliteCfg(dir, path), nil)
+	_, err := openShapeOnly(ctx, sqliteCfg(dir, path))
 	de := requireOutdated(t, err, path, "agent.spawned_session_step", "missing")
 	requireOutdated(t, err, path, "agent.last_session_step", "missing")
 	assert.Len(t, de.Details, 2, "only the two columns that are missing")
@@ -159,7 +167,7 @@ func TestSchemaCheck_AModuleTableWithoutAColumnIsRefused(t *testing.T) {
 	path := filepath.Join(dir, "arbor.db")
 	seedSQLite(t, path, sqlite.Schema(), without(t, memsqlite.Schema(), "    written_by   TEXT    NOT NULL DEFAULT '',\n"))
 
-	st, err := openStores(ctx, sqliteCfg(dir, path), nil) // the kernel's tables are this build's
+	st, err := openShapeOnly(ctx, sqliteCfg(dir, path)) // the kernel's tables are this build's
 	require.NoError(t, err)
 	defer func() { _ = st.Close(ctx) }()
 	_, err = MemoryStore(ctx, st.Coord)
@@ -188,7 +196,7 @@ func TestSchemaCheck_ADDLThatChangesMakesTheOldDatabaseRefuse(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "arbor.db")
-	st, err := openStores(ctx, sqliteCfg(dir, path), nil)
+	st, err := openShapeOnly(ctx, sqliteCfg(dir, path))
 	require.NoError(t, err)
 	defer func() { _ = st.Close(ctx) }()
 	live := st.Coord.(*sqlite.Store).DB()

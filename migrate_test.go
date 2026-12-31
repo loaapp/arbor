@@ -59,7 +59,7 @@ func TestMigrateSQLiteAppliesTheHistory(t *testing.T) {
 func TestMigrateWithNoMigrationsOnlyMakesTheVersionTable(t *testing.T) {
 	ctx := context.Background()
 	cfg, path := migrateConfig(t)
-	require.NoError(t, Migrate(ctx, cfg))
+	require.NoError(t, Migrate(ctx, cfg, WithMigrations([]domain.Migration{})))
 	assert.Empty(t, migrationRows(t, path))
 	s, err := sqlite.Open(path)
 	require.NoError(t, err)

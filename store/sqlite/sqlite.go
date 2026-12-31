@@ -39,6 +39,8 @@ type Store struct {
 	mu   sync.Mutex // one writer; reads are serialized too, which the local profile can afford
 	// betweenSnapshotReads runs inside SessionSnapshot (a test's hook).
 	betweenSnapshotReads func()
+	// fresh is set by open: the file had no table before the schema.
+	fresh bool
 	// calls is what run records of every call, under its own lock
 	// (contention.go): read by Contention without waiting on mu.
 	calls calls
@@ -116,6 +118,15 @@ func open(path string, opts []Option) (*Store, error) {
 	db.SetConnMaxLifetime(0)
 	s := &Store{db: db, path: path, workWatchers: map[int]*domain.NoticeMailbox{}, evictWatchers: map[int]chan domain.EvictNotice{}}
 	s.calls.clock, s.calls.floor = o.clock, o.longWait
+	// an empty file, before the schema is applied: the root versions it
+	// (docs/2026-12-29-design-migrations.md §2) instead of refusing it as one
+	// that predates the migration path
+	var tables int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table'`).Scan(&tables); err != nil {
+		_ = db.Close()
+		return nil, fail(context.Background(), "sqlite: look for tables", err)
+	}
+	s.fresh = tables == 0
 	if err := s.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -145,6 +156,12 @@ func (s *Store) Close() error {
 	s.lock = nil
 	return err
 }
+
+// Fresh reports that the file held no table when it was opened: the schema
+// this open applied is the database's first, so the root records the
+// baseline of every store's migrations beside it (Migrator.Record) instead
+// of refusing it as unversioned.
+func (s *Store) Fresh() bool { return s.fresh }
 
 // Path is the database file the store opened (":memory:" for an
 // in-process one); its WAL is Path()+"-wal". The node's storage gauge

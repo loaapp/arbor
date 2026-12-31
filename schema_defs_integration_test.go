@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor"
-	"github.com/loaapp/arbor/store/integtest"
 	"github.com/loaapp/arbor/store/postgres"
 )
 
@@ -42,7 +41,7 @@ func checkEveryStore(t *testing.T, ctx context.Context, st arbor.Stores) int {
 // configuration that opens it (dropped when the test ends).
 func blankDatabase(t *testing.T, ctx context.Context, suffix string) arbor.Config {
 	t.Helper()
-	adminPool := integtest.NewPool(t, pgAdminURL) // only for a server to name a database on
+	adminPool := versionedPool(t) // only for a server to name a database on
 	name := fmt.Sprintf("arbor_defs_%s_%d", suffix, os.Getpid())
 	admin, err := pgx.Connect(ctx, dbURL(t, adminPool))
 	require.NoError(t, err)
@@ -60,7 +59,7 @@ func blankDatabase(t *testing.T, ctx context.Context, suffix string) arbor.Confi
 // is checked store by store, all eleven.
 func TestSchemaDefs_PostgresEveryStoreChecksCleanOnEveryPath(t *testing.T) {
 	t.Run("fresh", func(t *testing.T) {
-		pool := integtest.NewPool(t, pgAdminURL)
+		pool := versionedPool(t)
 		ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 		defer stop()
 		st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -81,7 +80,7 @@ func TestSchemaDefs_PostgresEveryStoreChecksCleanOnEveryPath(t *testing.T) {
 		assert.Equal(t, 11, checkEveryStore(t, ctx, st))
 	})
 	t.Run("migrated after older routines", func(t *testing.T) {
-		pool := integtest.NewPool(t, pgAdminURL)
+		pool := versionedPool(t)
 		ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 		defer stop()
 		cfg := pgCfg(dbURL(t, pool))
@@ -126,7 +125,7 @@ func TestSchemaDefs_PostgresADifferentDefinitionIsRefusedByName(t *testing.T) {
 			"partition_erasing.partition_erasing_until_idx", "invalid_index", "invalid"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			pool := integtest.NewPool(t, pgAdminURL)
+			pool := versionedPool(t)
 			ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 			defer stop()
 			st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -162,7 +161,7 @@ func TestSchemaDefs_PostgresADifferentDefinitionIsRefusedByName(t *testing.T) {
 // same constraint and the same collation set by an ALTER, a table whose column
 // was dropped and added back at the end of an index's table is not this case.
 func TestSchemaDefs_PostgresTheSameDefinitionRestatedIsNotADifference(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -189,7 +188,7 @@ func TestSchemaDefs_PostgresTheSameDefinitionRestatedIsNotADifference(t *testing
 // tables the definitions are of (and others), by another transaction, each
 // reads at once and finds what is there.
 func TestSchemaDefs_PostgresTheReadersTakeNoLockOnTheLiveTables(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -217,7 +216,7 @@ func TestSchemaDefs_PostgresTheReadersTakeNoLockOnTheLiveTables(t *testing.T) {
 // type or domain of its own or an extension needs the check extended first
 // (schema_check.go); this fails until it is.
 func TestSchemaDefs_NoPostgresStoreCreatesWhatTheCheckDoesNotCompare(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -228,7 +227,7 @@ func TestSchemaDefs_NoPostgresStoreCreatesWhatTheCheckDoesNotCompare(t *testing.
 }
 
 func TestSchemaDefs_TheGuardSeesWhatItGuards(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	var ext string
@@ -329,7 +328,7 @@ SELECT 'function ' || proname FROM pg_proc WHERE pronamespace = `+ns+` AND NOT (
 // The cost of the whole Postgres check, every store: the median of several
 // runs, logged (a measure, never an assertion: a loaded machine would flake it).
 func TestSchemaDefs_PostgresTheWholeCheckIsMeasured(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -353,7 +352,7 @@ func TestSchemaDefs_PostgresTheWholeCheckIsMeasured(t *testing.T) {
 // stored trees carry the numbers (varattno): they are compared by the
 // columns' names. actor_ledger is rebuilt with a column dropped in front.
 func TestSchemaDefs_PostgresADifferentColumnNumberingIsNotADifference(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -395,7 +394,7 @@ func TestSchemaDefs_PostgresADifferentColumnNumberingIsNotADifference(t *testing
 // unique index is on publish_key) is not refused for it. (No store creates an
 // expression index today; its tree takes the same mapping.)
 func TestSchemaDefs_PostgresADifferentColumnNumberingIsNotADifferenceForAnIndex(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -450,7 +449,7 @@ func TestSchemaDefs_PostgresAMissingTableOrColumnDoesNotAlsoReportItsSequence(t 
 		"a missing column": {`ALTER TABLE lifecycle_call DROP COLUMN id`, "lifecycle_call.id", "missing"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			pool := integtest.NewPool(t, pgAdminURL)
+			pool := versionedPool(t)
 			ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 			defer stop()
 			st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -471,7 +470,7 @@ func TestSchemaDefs_PostgresAMissingTableOrColumnDoesNotAlsoReportItsSequence(t 
 
 // A serial column's sequence detached from its column is a difference.
 func TestSchemaDefs_PostgresASequenceDetachedFromItsColumnIsRefused(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	st, err := openNode(ctx, pgCfg(dbURL(t, pool)))
@@ -491,7 +490,7 @@ func TestSchemaDefs_PostgresASequenceDetachedFromItsColumnIsRefused(t *testing.T
 
 // An invalid index is named even when its table is refused for another reason.
 func TestSchemaDefs_PostgresAnInvalidIndexIsNamedOnARefusedTable(t *testing.T) {
-	pool := integtest.NewPool(t, pgAdminURL)
+	pool := versionedPool(t)
 	ctx, stop := context.WithTimeout(context.Background(), schemaHangGuard)
 	defer stop()
 	st, err := openNode(ctx, pgCfg(dbURL(t, pool)))

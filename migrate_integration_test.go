@@ -36,7 +36,7 @@ func TestMigratePostgresAppliesTheHistoryAndTheNodeOpensIt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, rows, 3)
 
-	st, err := openNode(ctx, cfg)
+	st, err := openNodeAt(ctx, cfg, migratetest.Synth())
 	require.NoError(t, err)
 	require.NoError(t, st.Close(ctx))
 

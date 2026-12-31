@@ -67,6 +67,10 @@ type schemaStore struct {
 	name     string
 	sqlite   func() string
 	postgres func() string
+	// the store's migrations for each driver, beside Schema()
+	// (schema_history.go merges them)
+	sqliteMigrations   func() []domain.Migration
+	postgresMigrations func() []domain.Migration
 }
 
 // schemaStores is every SQL store the node opens: the kernel's, the planes'
@@ -74,17 +78,17 @@ type schemaStore struct {
 // state.
 func schemaStores() []schemaStore {
 	return []schemaStore{
-		{"kernel", sqlite.Schema, postgres.Schema},
-		{"catalog", catsqlite.Schema, catpg.Schema},
-		{"directory", dirsqlite.Schema, dirpg.Schema},
-		{"secrets", secsqlite.Schema, secpg.Schema},
-		{"artifacts", artsqlite.Schema, artpg.Schema},
-		{"coding", codingsqlite.Schema, codingpg.Schema},
-		{"connections", connsqlite.Schema, connpg.Schema},
-		{"memory", memsqlite.Schema, mempg.Schema},
-		{"outbound", outsqlite.Schema, outpg.Schema},
-		{"quality", qualitysqlite.Schema, qualitypg.Schema},
-		{"schedules", schedsqlite.Schema, schedpg.Schema},
+		{"kernel", sqlite.Schema, postgres.Schema, sqlite.Migrations, postgres.Migrations},
+		{"catalog", catsqlite.Schema, catpg.Schema, catsqlite.Migrations, catpg.Migrations},
+		{"directory", dirsqlite.Schema, dirpg.Schema, dirsqlite.Migrations, dirpg.Migrations},
+		{"secrets", secsqlite.Schema, secpg.Schema, secsqlite.Migrations, secpg.Migrations},
+		{"artifacts", artsqlite.Schema, artpg.Schema, artsqlite.Migrations, artpg.Migrations},
+		{"coding", codingsqlite.Schema, codingpg.Schema, codingsqlite.Migrations, codingpg.Migrations},
+		{"connections", connsqlite.Schema, connpg.Schema, connsqlite.Migrations, connpg.Migrations},
+		{"memory", memsqlite.Schema, mempg.Schema, memsqlite.Migrations, mempg.Migrations},
+		{"outbound", outsqlite.Schema, outpg.Schema, outsqlite.Migrations, outpg.Migrations},
+		{"quality", qualitysqlite.Schema, qualitypg.Schema, qualitysqlite.Migrations, qualitypg.Migrations},
+		{"schedules", schedsqlite.Schema, schedpg.Schema, schedsqlite.Migrations, schedpg.Migrations},
 	}
 }
 

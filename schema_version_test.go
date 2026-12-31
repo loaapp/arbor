@@ -16,32 +16,36 @@ import (
 )
 
 func TestNodeVersionCheckSQLite(t *testing.T) {
-	runNodeVersionScenarios(t, func(t *testing.T) versionDB {
-		dir := t.TempDir()
-		path := filepath.Join(dir, "arbor.db")
-		exec := func(t *testing.T, q string) {
-			db, err := sql.Open("sqlite", path)
+	runNodeVersionScenarios(t, sqliteVersionDB)
+}
+
+// sqliteVersionDB is one fresh, empty SQLite file for a scenario.
+func sqliteVersionDB(t *testing.T) versionDB {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "arbor.db")
+	exec := func(t *testing.T, q string) {
+		db, err := sql.Open("sqlite", path)
+		require.NoError(t, err)
+		defer db.Close()
+		_, err = db.Exec(q)
+		require.NoError(t, err)
+	}
+	return versionDB{
+		exec: exec,
+		cfg:  arbor.Config{Store: "sqlite:" + path, Ephemeral: "memory", DataDir: dir},
+		versionRows: func(t *testing.T) []domain.MigrationRow {
+			s, err := sqlite.OpenBeside(path)
 			require.NoError(t, err)
-			defer db.Close()
-			_, err = db.Exec(q)
+			defer s.Close()
+			rows, exists, err := sqlite.NewMigrationBackend(s.DB(), path).Rows(context.Background())
 			require.NoError(t, err)
-		}
-		return versionDB{
-			cfg: arbor.Config{Store: "sqlite:" + path, Ephemeral: "memory", DataDir: dir},
-			versionRows: func(t *testing.T) []domain.MigrationRow {
-				s, err := sqlite.OpenBeside(path)
-				require.NoError(t, err)
-				defer s.Close()
-				rows, exists, err := sqlite.NewMigrationBackend(s.DB(), path).Rows(context.Background())
-				require.NoError(t, err)
-				if !exists {
-					return nil
-				}
-				return rows
-			},
-			dropAgentColumn: func(t *testing.T) { exec(t, `ALTER TABLE agent DROP COLUMN last_session_step`) },
-		}
-	})
+			if !exists {
+				return nil
+			}
+			return rows
+		},
+		dropAgentColumn: func(t *testing.T) { exec(t, `ALTER TABLE agent DROP COLUMN last_session_step`) },
+	}
 }
 
 // The boot path, not only OpenStores: arbor.New with a history refuses a

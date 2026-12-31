@@ -421,6 +421,54 @@ func Run(t *testing.T, h Harness) {
 		assert.Contains(t, err.Error(), "arbor admin migrate")
 	})
 
+	// The bootstrap of an empty database (Migrator.Record, design §2): every
+	// migration up to the head recorded as applied, none run, since the head
+	// DDL is what made the tables.
+	t.Run("record: an empty database gets every row, applied, and the node's open accepts it", func(t *testing.T) {
+		db := h.New(t)
+		b := db.Backend(t)
+		rep, err := migrator(b).Record(ctx, Two())
+		require.NoError(t, err)
+		require.Len(t, rep.Applied, 5)
+		assert.False(t, db.HasTable(t, "synth_item"), "the SQL is not run: the head DDL made the tables")
+		rows := rowsOf(t, b)
+		require.Len(t, rows, 5)
+		want := Two()
+		got := map[string]domain.MigrationRow{}
+		for _, r := range rows {
+			assert.True(t, r.Applied(), "%s/%d", r.Store, r.Version)
+			assert.Equal(t, "test-binary", r.Binary)
+			got[r.Store+"/"+r.Name] = r
+		}
+		for _, m := range want {
+			r, ok := got[m.Store+"/"+m.Name]
+			require.True(t, ok, "%s/%s", m.Store, m.Name)
+			assert.Equal(t, m.Checksum(), r.Checksum, "the binary's own checksum")
+			assert.Equal(t, m.Version, r.Version)
+			assert.Equal(t, m.Kind, r.Kind)
+		}
+		state, err := b.State(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, "v0.0.2", state[domain.MigrationStateRelease])
+		_, err = migrator(b).Open(ctx, Two(), "the-database")
+		require.NoError(t, err, "a database the bootstrap versioned is at the binary's version")
+		require.NoError(t, migrator(b).Check(ctx, Two()))
+		again, err := migrator(b).Apply(ctx, Two())
+		require.NoError(t, err)
+		assert.Empty(t, again.Applied, "and migrate has nothing to do")
+	})
+
+	t.Run("record: a database that holds any version row is not bootstrapped", func(t *testing.T) {
+		db := h.New(t)
+		b := db.Backend(t)
+		_, err := migrator(b).Apply(ctx, Synth()[:1])
+		require.NoError(t, err)
+		_, err = migrator(b).Record(ctx, Synth())
+		require.Error(t, err)
+		assert.True(t, domain.HasCode(err, "internal"), "%v", err)
+		assert.Len(t, rowsOf(t, b), 1, "nothing was written")
+	})
+
 	t.Run("open: a database with no version table is unversioned and nothing is created", func(t *testing.T) {
 		db := h.New(t)
 		b := db.Backend(t)

@@ -50,7 +50,7 @@ func TestSchemaCheck_SQLiteViewsAndIndexesAreCompared(t *testing.T) {
 			require.NotEqual(t, ddl, mutated, "the DDL moved and the test with it")
 			seedSQLite(t, path, mutated)
 
-			_, err := openStores(ctx, sqliteCfg(dir, path), nil)
+			_, err := openShapeOnly(ctx, sqliteCfg(dir, path))
 			de := requireOutdated(t, err, path, tc.field, tc.code)
 			assert.Len(t, de.Details, 1)
 		})

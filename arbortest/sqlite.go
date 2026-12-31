@@ -43,6 +43,13 @@ func OpenSQLite(t testing.TB, path string) *sqlite.Store {
 	if err != nil {
 		t.Fatalf("arbortest: open sqlite at %s: %v", path, err)
 	}
+	// what a node does with the file it opens: an empty one is versioned
+	// (every store's baseline), so a command that opens the same path later
+	// finds a database at this binary's version
+	if err := arbor.CheckStoreVersions(context.Background(), s); err != nil {
+		_ = s.Close()
+		t.Fatalf("arbortest: version sqlite at %s: %v", path, err)
+	}
 	return s
 }
 
