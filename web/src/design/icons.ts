@@ -44,6 +44,8 @@ export {
   IconZoomIn as ZoomIn,
   IconZoomOut as ZoomOut,
   IconFocusCentered as Fit,
+  IconArrowsMaximize as Maximize,
+  IconArrowsMinimize as Minimize,
   // what fails outside any session (the environment's Needs me): a webhook dead-lettering, a schedule failing, a provider's breaker open, a node's warning, a store unreachable
   IconWebhook as Webhook,
   IconCalendarEvent as Schedule,

@@ -26,6 +26,7 @@ import { Icon } from '../icons';
 import { ChevronLeft, ChevronRight } from '../icons';
 import { Count } from '../Tag';
 import { ThemeSwitch } from '../ThemeSwitch';
+import { EditionSwitch } from '../EditionSwitch';
 import { RingsGround } from '../RingsGround';
 import { RAIL_MAX, RAIL_MIN, RAIL_STEP, clampWidth } from './state';
 import s from './Rail.module.css';
@@ -64,21 +65,21 @@ export interface RailProps {
 export function Rail({ head, items, collapsed, onToggle, width, onResize, minWidth = RAIL_MIN, maxWidth = RAIL_MAX, label = 'Level', children, ground = 'engraving' }: RailProps) {
   const toggleLabel = collapsed ? 'Expand the rail' : 'Collapse the rail';
   return (
-    <div className={cn(s.rail, collapsed && s.collapsed)}>
+    <div className={cn(s.rail, collapsed && s.collapsed)} data-slot="rail" data-collapsed={collapsed || undefined}>
       {/* the rings start under the head band, which keeps the plain paper; they still run from the rail's bottom-left to its far corner */}
       {!collapsed && <div className={s.ground}><RingsGround source={ground} /></div>}
-      <div className={s.head}>
+      <div className={s.head} data-slot="rail-head">
         <div className={s.headText}>{head}</div>
         <button type="button" className={s.toggle} aria-label={toggleLabel} title={toggleLabel} aria-expanded={!collapsed} onClick={onToggle}>
           <Icon icon={collapsed ? ChevronRight : ChevronLeft} size="sm" />
         </button>
       </div>
-      <nav className={s.nav} aria-label={`${label} navigation`}>
-        <ul className={s.list}>
+      <nav className={s.nav} data-slot="rail-nav" aria-label={`${label} navigation`}>
+        <ul className={s.list} data-slot="rail-list">
           {items.map((it) => (
             <li key={it.href + it.label}>
-              <a href={it.href} className={cn(s.item, it.current && s.current)} aria-current={it.current ? 'page' : undefined}>
-                <span className={s.itemLabel}>{it.label}</span>
+              <a href={it.href} className={cn(s.item, it.current && s.current)} data-slot="rail-item" data-current={it.current || undefined} aria-current={it.current ? 'page' : undefined}>
+                <span className={s.itemLabel} data-slot="rail-label">{it.label}</span>
                 {it.count !== undefined && <Count tone={it.hazard ? 'warn' : 'neutral'}>{it.count}</Count>}
               </a>
             </li>
@@ -86,7 +87,7 @@ export function Rail({ head, items, collapsed, onToggle, width, onResize, minWid
         </ul>
       </nav>
       {children !== undefined && children !== null && <div className={s.extra}>{children}</div>}
-      <div className={s.foot}><ThemeSwitch /></div>
+      <div className={s.foot} data-slot="rail-foot"><ThemeSwitch /><EditionSwitch /></div>
       {!collapsed && <Grip width={width} min={minWidth} max={maxWidth} onResize={onResize} onToggle={onToggle} />}
     </div>
   );

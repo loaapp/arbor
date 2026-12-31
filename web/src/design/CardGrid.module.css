@@ -16,6 +16,7 @@
  * At most N columns (data-columns): each column at least --card-col and at least an Nth of the width less the gaps,
  * so auto-fill never makes more than N and the N it makes fill the width.
  */
+.grid[data-columns="3"] { grid-template-columns: repeat(auto-fill, minmax(max(var(--card-col), calc((100% - 2 * var(--space-4)) / 3)), 1fr)); }
 .grid[data-columns="4"] { grid-template-columns: repeat(auto-fill, minmax(max(var(--card-col), calc((100% - 3 * var(--space-4)) / 4)), 1fr)); }
 .grid[data-columns="5"] { grid-template-columns: repeat(auto-fill, minmax(max(var(--card-col), calc((100% - 4 * var(--space-4)) / 5)), 1fr)); }
 .grid[data-columns="6"] { grid-template-columns: repeat(auto-fill, minmax(max(var(--card-col), calc((100% - 5 * var(--space-4)) / 6)), 1fr)); }
@@ -25,6 +26,15 @@
 .card[data-rows="2"] { grid-row: span 2; }
 /* the card's one child fills its cell, its content from the top */
 .card > * { height: 100%; box-sizing: border-box; }
+:global([data-edition]) .card[data-cols="2"][data-rows="2"] > * {
+  background: var(--hero-card-surface);
+}
+:global([data-edition]) .card > * {
+  transition: border-color var(--dur) var(--ease), transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+:global([data-edition]) .card:hover > * {
+  border-color: var(--rule-strong);
+}
 
 /*
  * The clamps, in the column unit and the gap (a query cannot read a token): under 2 × --card-col and a gap every card

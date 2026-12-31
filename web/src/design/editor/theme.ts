@@ -22,48 +22,84 @@ export function cssColorHex(value: string): string | undefined {
 
 const role = (el: Element, name: string) => cssColorHex(getComputedStyle(el).getPropertyValue(name));
 
-/** The theme's name for the element's scheme, defined from its roles the first time it is asked for. */
+/** The theme's name for the element's scheme & edition, defined from its roles. */
 export function kitTheme(m: MonacoApi, el: Element): string {
   const night = el.closest('[data-scheme="dark"]') !== null;
-  const name = night ? 'arbor-kit-night' : 'arbor-kit-day';
+  const edition = el.closest('[data-edition]')?.getAttribute('data-edition') ?? 'corporate';
+  const name = `arbor-kit-${edition}-${night ? 'night' : 'day'}`;
   const hex = (n: string, fallback: string) => role(el, n) ?? fallback;
   const c = (n: string, fallback: string) => `#${hex(n, fallback)}`;
   const t = (n: string, fallback: string) => hex(n, fallback);
+  const inkFallback = night ? 'ffffff' : '000000';
+  const paperFallback = night ? '000000' : 'ffffff';
   m.editor.defineTheme(name, {
     base: night ? 'vs-dark' : 'vs',
     inherit: true,
     rules: [
-      { token: 'string.key.json', foreground: t('--accent-ink', '000000') },
-      { token: 'string.value.json', foreground: t('--ok-ink', '000000') },
-      { token: 'number', foreground: t('--warn-ink', '000000') },
-      { token: 'keyword.json', foreground: t('--warn-ink', '000000') },
-      { token: 'delimiter', foreground: t('--ink-mute', '000000') },
+      { token: 'comment', foreground: t('--ink-mute', '808080'), fontStyle: 'italic' },
+      { token: 'keyword', foreground: t('--lane-4', '808080') },
+      { token: 'keyword.control', foreground: t('--lane-4', '808080') },
+      { token: 'keyword.operator', foreground: t('--lane-4', '808080') },
+      { token: 'storage', foreground: t('--lane-4', '808080') },
+      { token: 'storage.type', foreground: t('--lane-4', '808080') },
+      { token: 'type', foreground: t('--accent-ink', '808080') },
+      { token: 'type.identifier', foreground: t('--accent-ink', '808080') },
+      { token: 'identifier.function', foreground: t('--lane-2', '808080') },
+      { token: 'entity.name.function', foreground: t('--lane-2', '808080') },
+      { token: 'support.function', foreground: t('--lane-2', '808080') },
+      { token: 'annotation', foreground: t('--lane-7', '808080') },
+      { token: 'decorator', foreground: t('--lane-7', '808080') },
+      { token: 'variable.predefined', foreground: t('--lane-7', '808080') },
+      { token: 'string', foreground: t('--ok-ink', inkFallback) },
+      { token: 'string.quote', foreground: t('--ok-ink', inkFallback) },
+      { token: 'string.key.json', foreground: t('--accent-ink', inkFallback) },
+      { token: 'string.value.json', foreground: t('--ok-ink', inkFallback) },
+      { token: 'string.escape', foreground: t('--lane-6', '808080') },
+      { token: 'regexp', foreground: t('--lane-6', '808080') },
+      { token: 'attribute.name', foreground: t('--accent-ink', inkFallback) },
+      { token: 'attribute.value', foreground: t('--ok-ink', inkFallback) },
+      { token: 'tag', foreground: t('--lane-4', '808080') },
+      { token: 'key', foreground: t('--accent-ink', inkFallback) },
+      { token: 'number', foreground: t('--warn-ink', inkFallback) },
+      { token: 'constant', foreground: t('--warn-ink', inkFallback) },
+      { token: 'keyword.json', foreground: t('--warn-ink', inkFallback) },
+      { token: 'keyword.md', foreground: t('--accent-ink', inkFallback), fontStyle: 'bold' },
+      { token: 'markup.heading', foreground: t('--accent-ink', inkFallback), fontStyle: 'bold' },
+      { token: 'string.md', foreground: t('--ok-ink', inkFallback) },
+      { token: 'markup.inline.raw', foreground: t('--ok-ink', inkFallback) },
+      { token: 'delimiter', foreground: t('--ink-soft', '808080') },
+      { token: 'delimiter.bracket', foreground: t('--ink-soft', '808080') },
+      { token: 'operator', foreground: t('--ink-soft', '808080') },
     ],
     colors: {
-      'editor.background': c('--paper', night ? '000000' : 'ffffff'),
-      'editor.foreground': c('--ink', night ? 'ffffff' : '000000'),
-      'editorGutter.background': c('--paper', night ? '000000' : 'ffffff'),
-      'editor.lineHighlightBackground': c('--paper-soft', night ? '000000' : 'ffffff'),
+      'editor.background': c('--paper', paperFallback),
+      'editor.foreground': c('--ink', inkFallback),
+      'editorGutter.background': c('--paper', paperFallback),
+      'editor.lineHighlightBackground': c('--paper-soft', paperFallback),
+      'editor.selectionBackground': c('--accent-soft', paperFallback),
+      'editor.inactiveSelectionBackground': c('--paper-deep', paperFallback),
+      'editorIndentGuide.background1': c('--rule', '808080'),
+      'editorIndentGuide.activeBackground1': c('--rule-strong', '808080'),
       'editorLineNumber.foreground': c('--ink-mute', '808080'),
       'editorLineNumber.activeForeground': c('--ink-soft', '808080'),
       'editorCursor.foreground': c('--accent', '808080'),
       // the suggest and hover widgets: a lifted sheet of the paper, the selection the deeper paper, not Monaco's blue
-      'editorWidget.background': c('--paper-float', night ? '000000' : 'ffffff'),
+      'editorWidget.background': c('--paper-float', paperFallback),
       'editorWidget.border': c('--rule', '808080'),
-      'editorSuggestWidget.background': c('--paper-float', night ? '000000' : 'ffffff'),
+      'editorSuggestWidget.background': c('--paper-float', paperFallback),
       'editorSuggestWidget.border': c('--rule', '808080'),
-      'editorSuggestWidget.foreground': c('--ink', night ? 'ffffff' : '000000'),
-      'editorSuggestWidget.selectedBackground': c('--paper-deep', night ? '000000' : 'ffffff'),
-      'editorSuggestWidget.selectedForeground': c('--ink', night ? 'ffffff' : '000000'),
-      'editorSuggestWidget.selectedIconForeground': c('--ink', night ? 'ffffff' : '000000'),
+      'editorSuggestWidget.foreground': c('--ink', inkFallback),
+      'editorSuggestWidget.selectedBackground': c('--paper-deep', paperFallback),
+      'editorSuggestWidget.selectedForeground': c('--ink', inkFallback),
+      'editorSuggestWidget.selectedIconForeground': c('--ink', inkFallback),
       'editorSuggestWidget.highlightForeground': c('--accent-ink', '808080'),
       'editorSuggestWidget.focusHighlightForeground': c('--accent-ink', '808080'),
-      'list.activeSelectionBackground': c('--paper-deep', night ? '000000' : 'ffffff'),
-      'list.activeSelectionForeground': c('--ink', night ? 'ffffff' : '000000'),
-      'list.hoverBackground': c('--paper-soft', night ? '000000' : 'ffffff'),
-      'editorHoverWidget.background': c('--paper-float', night ? '000000' : 'ffffff'),
+      'list.activeSelectionBackground': c('--paper-deep', paperFallback),
+      'list.activeSelectionForeground': c('--ink', inkFallback),
+      'list.hoverBackground': c('--paper-soft', paperFallback),
+      'editorHoverWidget.background': c('--paper-float', paperFallback),
       'editorHoverWidget.border': c('--rule', '808080'),
-      'editorHoverWidget.foreground': c('--ink', night ? 'ffffff' : '000000'),
+      'editorHoverWidget.foreground': c('--ink', inkFallback),
     },
   });
   return name;

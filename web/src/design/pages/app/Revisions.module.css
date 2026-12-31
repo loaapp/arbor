@@ -1,70 +1,400 @@
 /*
- * The Revisions section (Revisions, a revision, Releases, a release), on the app Overview's template: the head, then the
- * blocks set apart by space; lists ruled between their rows (--row-edge), never above the first or under the last. The
- * draft is the one surface, as needs me is on the Overview: the working copy, set apart from the history.
+ * The Revisions section (Revisions list with Draft + Bundle Blueprint + Single-Line
+ * History Ledger; Revision/Draft framed Configuration workbench; Releases ledger
+ * & Release page with Split Monaco Source Explorer).
+ * Strictly tokens from tokens.css and roles from theme.css.
  */
 
 .page {
   container: revisions / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-10);
+  gap: var(--space-4);
   min-width: 0;
   max-width: var(--width-page);
+}
+
+.headActions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.headCluster {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-15);
+}
+
+.cellInline {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--space-15);
+  white-space: nowrap;
 }
 
 /* The head is the kit's PageHead (RevisionsCommon.tsx); a fact that carries a tag. */
 .factTag { display: inline-flex; align-items: center; gap: var(--space-1); }
 
-/* A value's parts on one line, a middot between them, each wrapping whole; the middot of a part that starts a line clipped. */
+/* A value's parts on one line, a middot between them, each wrapping whole. */
 .parts { display: block; overflow: hidden; }
 .partsIn { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: var(--space-05); margin-inline-start: calc(var(--space-4) * -1); }
 .partsIn > *::before { content: "·"; display: inline-block; width: var(--space-4); text-align: center; color: var(--ink-mute); text-decoration: none; }
 
-/* Blocks. */
+/* Shared section blocks (Revision.tsx, Releases.tsx, CompareDiff). */
 .block { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.blockHead { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); min-width: 0; }
-.blockHeadEnd { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
-.blockHeadStart { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-3); min-width: 0; }
+.blockHead { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-3); min-width: 0; }
+.blockHeadEnd { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.blockHeadStart { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
 .subBlock { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.lines { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .foot { min-width: 0; }
 
-/* The draft: the working copy on its surface, the accent's edge (staged, not trouble). */
-.draft {
-  background: var(--paper-soft);
-  border-radius: var(--radius-surface);
-  border-inline-start: var(--border-2) solid var(--accent);
-  padding: var(--space-5);
-}
-.changes, .notes, .hits, .history, .releases, .tree, .files, .diff, .actors {
+/* Status & warning ribbons (Draft warnings/blocks, Release diff/contract notices). */
+.notes {
   margin: 0;
   padding: 0;
   list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
-.changes {
+
+.statusRibbon {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--panel-surface);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+}
+
+.warnRibbon {
+  background: var(--warn-surface);
+  border-color: var(--warn-edge);
+}
+
+.badRibbon {
+  background: var(--bad-surface);
+  border-color: var(--bad-edge);
+}
+
+.warnIcon { display: inline-flex; align-self: center; color: var(--warn-ink); }
+.badIcon { display: inline-flex; align-self: center; color: var(--bad-ink); }
+
+/* ============================================================================
+ * REVISIONS LIST: DRAFT WORKING COPY CARD & SINGLE-LINE HISTORY LEDGER
+ * ============================================================================ */
+.revCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-surface);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  min-width: 0;
+}
+
+.draftCard {
+  background: var(--draft-surface);
+  border-color: var(--draft-edge);
+}
+
+.revCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--border-1) solid var(--row-edge);
+}
+
+.draftTitleCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-05);
+  min-width: 0;
+}
+
+.draftHeading {
+  font-family: var(--font-title);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  font-weight: var(--weight-medium);
+  color: var(--ink);
+}
+
+.draftActions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ghostLinkBtn {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-sm);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-control);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: var(--weight-medium);
+  color: var(--accent-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ghostLinkBtn:hover { text-decoration: underline; }
+.ghostLinkBtn:focus-visible {
+  outline: var(--border-2) solid var(--accent);
+  outline-offset: var(--border-1);
+}
+
+.draftBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  min-width: 0;
+}
+
+.changesList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: grid;
   grid-template-columns: max-content max-content minmax(0, 1fr) max-content;
   column-gap: var(--space-3);
+  min-width: 0;
 }
-.change {
+
+.changeRow {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
   align-items: baseline;
-  padding-block: var(--space-2);
+  padding-block: var(--space-15);
 }
-.change + .change { border-top: var(--border-1) solid var(--row-edge); }
-.values { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); min-width: 0; }
-.staged { justify-self: end; text-align: end; }
+.changeRow + .changeRow {
+  border-top: var(--border-1) solid var(--row-edge);
+}
 
-/* A change's sign: + added, ~ changed, − removed, in the mono, each in its ink. */
+.values { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); min-width: 0; }
+.changeMeta { justify-self: end; text-align: end; white-space: nowrap; }
+
+.draftNotices {
+  margin: 0;
+  padding: var(--space-2) 0 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-15);
+  border-top: var(--border-1) solid var(--row-edge);
+}
+
+.noticeLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.unpinnedBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  border-top: var(--border-1) solid var(--row-edge);
+  background: var(--paper-soft);
+  border-bottom-left-radius: var(--radius-surface);
+  border-bottom-right-radius: var(--radius-surface);
+}
+
+.inlineBtn {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: var(--weight-medium);
+  color: var(--accent-ink);
+  cursor: pointer;
+  border-radius: var(--radius-control);
+}
+.inlineBtn:hover { text-decoration: underline; }
+.inlineBtn:focus-visible {
+  outline: var(--border-2) solid var(--accent);
+  outline-offset: var(--border-1);
+}
+
+/* Single-line History Ledger */
+.historyTools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.keySearchWrap {
+  position: relative;
+  width: calc(var(--card-col) + var(--space-24));
+}
+
+.keyPopover {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  inset-inline-end: 0;
+  z-index: 20;
+  min-width: 100%;
+  max-width: var(--width-form);
+  padding: var(--space-2);
+  background: var(--paper-float);
+  border: var(--border-1) solid var(--rule-strong);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+}
+
+.hitsList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-05);
+}
+
+.hitItem {
+  display: flex;
+  padding: var(--space-1) var(--space-2);
+  color: var(--accent-ink);
+  text-decoration: none;
+  border-radius: var(--radius-control);
+}
+.hitItem:hover { background: var(--hover-surface); }
+
+.tableWrap {
+  padding: 0 var(--space-4);
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.historyTable {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.historyTable th {
+  padding: var(--space-2) var(--space-2);
+  text-align: start;
+  white-space: nowrap;
+  border-bottom: var(--border-1) solid var(--rule-strong);
+}
+
+.historyTable td {
+  padding: var(--space-2) var(--space-2);
+  vertical-align: middle;
+  white-space: nowrap;
+  border-top: var(--border-1) solid var(--row-edge);
+}
+.historyTable tbody tr:first-child td { border-top: 0; }
+.historyTable th:first-child, .historyTable td:first-child { padding-inline-start: 0; }
+.historyTable th:last-child, .historyTable td:last-child { padding-inline-end: 0; }
+
+.colPick { width: var(--space-5); }
+.checkbox { margin: 0; accent-color: var(--accent); cursor: pointer; }
+.clickRow { cursor: pointer; }
+.clickRow:hover td { background: var(--hover-surface); }
+.clickRow[data-picked] td { background: var(--accent-soft); }
+
+.revNumber { color: inherit; text-decoration: none; border-radius: var(--radius-control); }
+.revNumber:hover { color: var(--accent-ink); text-decoration: underline; }
+.revNumber:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
+
+.summaryCell { width: 100%; max-width: 0; }
+.summaryInline { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.noteText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-soft);
+  min-width: 0;
+}
+.diffBadge {
+  flex: none;
+  padding: var(--space-05) var(--space-15);
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--row-edge);
+  border-radius: var(--radius-control);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-mute);
+}
+
+.benchPill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-15);
+  padding: var(--space-05) var(--space-2);
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--row-edge);
+  border-radius: var(--radius-control);
+  text-decoration: none;
+}
+.benchPill:hover { border-color: var(--accent); }
+.benchBar {
+  width: var(--space-8);
+  height: var(--space-15);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+.segOk { fill: var(--ok-ink); }
+.segWarn { fill: var(--warn-ink); }
+.segBad { fill: var(--bad-ink); }
+.segIdle { fill: var(--rule-strong); }
+
+.end { text-align: end; white-space: nowrap; }
+.emptyBox { padding: var(--space-4); }
+.srOnly {
+  position: absolute;
+  width: var(--border-1);
+  height: var(--border-1);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ============================================================================
+ * SHARED SIGNS, LINKS & DRAWER BODIES
+ * ============================================================================ */
+.releases, .tree, .files, .diff, .explorerList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .sign {
+  flex: none;
   display: inline-block;
   width: var(--space-3);
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
   font-weight: var(--weight-medium);
   text-align: center;
   color: var(--ink-mute);
@@ -72,15 +402,6 @@
 .added { color: var(--ok-ink); }
 .changed { color: var(--accent-ink); }
 .removed { color: var(--bad-ink); }
-
-.notes { display: flex; flex-direction: column; gap: var(--space-1); }
-.warnNote { display: flex; align-items: baseline; gap: var(--space-2); }
-.warnIcon { display: inline-flex; align-self: center; color: var(--warn-ink); }
-.blockNote { display: flex; }
-
-/* The search over keys: a box, the matches under it as links. */
-.search { display: flex; flex-direction: column; gap: var(--space-2); max-width: var(--width-form); }
-.hits { display: flex; flex-direction: column; gap: var(--space-05); }
 
 .link, .inlineLink, .keyLink {
   font-family: var(--font-sans);
@@ -93,7 +414,6 @@
 .link:hover, .inlineLink:hover, .keyLink:hover { text-decoration: underline; }
 .link:focus-visible, .inlineLink:focus-visible, .keyLink:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
 
-/* A verb that reads as a link (Compare, Read the prompt): the accent's ink, no box. */
 .textButton {
   margin: 0;
   padding: 0;
@@ -111,42 +431,6 @@
 .textButton:disabled { color: var(--ink-mute); cursor: default; }
 .textButton:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
 
-/* The history: one grid, a revision a subgrid row, ruled between rows. */
-.compare { display: inline-flex; align-items: baseline; gap: var(--space-3); }
-.history {
-  display: grid;
-  grid-template-columns: max-content max-content minmax(0, 1fr) max-content max-content max-content;
-  column-gap: var(--space-4);
-}
-.rev {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: subgrid;
-  align-items: start;
-  padding-block: var(--space-3);
-}
-.rev + .rev { border-top: var(--border-1) solid var(--row-edge); }
-.pick { display: inline-flex; align-items: center; height: var(--leading-md); }
-.checkbox { margin: 0; accent-color: var(--accent); }
-.revNumber { color: inherit; text-decoration: none; border-radius: var(--radius-control); }
-.revNumber:hover { text-decoration: underline; }
-.revNumber:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
-.revMain, .relMain { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.revLine { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); min-width: 0; }
-.serving { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); }
-.revSessions, .revWhen, .relBuild { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-05); }
-.revBench {
-  display: grid;
-  grid-template-columns: max-content max-content;
-  column-gap: var(--space-2);
-  color: inherit;
-  text-decoration: none;
-  border-radius: var(--radius-control);
-}
-.revBench:hover { text-decoration: underline; }
-.revBench:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
-
-/* Compare, a prompt, a release: the drawer's bodies. */
 .compareBody, .releaseBody { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .diffRow { display: flex; flex-direction: column; gap: var(--space-1); padding-block: var(--space-2); min-width: 0; }
 .diffRow + .diffRow { border-top: var(--border-1) solid var(--row-edge); }
@@ -155,61 +439,161 @@
 .diffJson { display: flex; flex-direction: column; gap: var(--space-3); padding-inline-start: calc(var(--space-3) + var(--space-2)); }
 .promptText {
   background: var(--paper-soft);
+  border: var(--border-1) solid var(--row-edge);
   border-radius: var(--radius-surface);
   padding: var(--space-4);
   white-space: pre-wrap;
 }
 
-/* The configuration's groups: a disclosure each, its tree under it. */
-.groups { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.group { display: flex; flex-direction: column; min-width: 0; }
-.group + .group { border-top: var(--border-1) solid var(--row-edge); padding-top: var(--space-2); }
+/* ============================================================================
+ * REVISION / DRAFT: CONFIGURATION WORKBENCH & FRAMED DOMAIN CARDS
+ * ============================================================================ */
+.configToolbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--panel-surface);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  min-width: 0;
+}
+
+.configFilterWrap {
+  width: calc(var(--card-col) + var(--space-12));
+}
+
+.groupPills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-15);
+  padding-top: var(--space-2);
+  border-top: var(--border-1) solid var(--row-edge);
+}
+
+.groupPill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-05) var(--space-2);
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--row-edge);
+  border-radius: var(--radius-control);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-soft);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.groupPill:hover {
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+
+.groupPillChanged {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.groupPillCount {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-2xs);
+  color: var(--ink-mute);
+}
+.groupPillChanged .groupPillCount {
+  color: var(--accent-ink);
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-surface);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.groupChanged {
+  border-color: var(--draft-edge);
+}
+
 .groupHead {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
   margin: 0;
-  padding: var(--space-15) 0;
+  padding: var(--space-2) var(--space-4);
   border: 0;
-  background: none;
+  background: var(--paper-soft);
   color: var(--ink-soft);
   font: inherit;
   text-align: start;
   cursor: pointer;
-  border-radius: var(--radius-control);
+}
+.groupHead[aria-expanded="true"] {
+  border-bottom: var(--border-1) solid var(--row-edge);
 }
 .groupHead:hover .groupTitle { text-decoration: underline; }
-.groupHead:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
-.groupCount { display: inline-flex; gap: var(--space-2); margin-inline-start: auto; }
+.groupHead:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: calc(var(--border-1) * -1); }
+.groupCount { display: inline-flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; }
 
-/*
- * The tree: a row a key or a branch, no gaps between rows so the branches' verticals meet. A key's row is one grid of
- * the key, the value and the tags, with the Access group's sentence under them; its facts open under the row.
- */
+.groupFootWarn {
+  padding: var(--space-2) var(--space-4);
+  border-top: var(--border-1) solid var(--row-edge);
+  background: var(--warn-surface);
+}
+
 .tree { display: flex; flex-direction: column; min-width: 0; }
 .treeRow { display: flex; flex-direction: column; min-width: 0; }
-.treeRow[data-highlight] > .treeLine { background: var(--accent-soft); border-radius: var(--radius-control); }
-.treeLine { display: flex; align-items: stretch; min-width: 0; padding-inline-start: var(--space-15); }
-.nodeLabel { display: inline-flex; align-items: center; padding-block: var(--space-1); min-width: 0; }
-.keyCells {
-  flex: 1;
+.treeRow + .treeRow { border-top: var(--border-1) solid var(--row-edge); }
+.treeRow[data-highlight] > .treeLine { background: var(--accent-soft); }
+.treeNodeLine {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  padding-inline: var(--space-3) var(--space-4);
+}
+.treeLine {
   display: grid;
-  /* the value and the tags on fixed columns from the right, so the values line up across depths */
-  grid-template-columns: minmax(0, 1fr) minmax(0, var(--width-form)) var(--card-col);
+  grid-template-columns: calc(var(--width-rail) + var(--space-16)) minmax(0, 1fr) max-content;
   grid-template-areas: "key value tags" "sentence sentence sentence";
   align-items: center;
   column-gap: var(--space-4);
-  padding-block: var(--space-1);
+  min-width: 0;
+  padding-inline: var(--space-3) var(--space-4);
+}
+.treeLine:hover { background: var(--hover-surface); }
+.nodeLabel { display: inline-flex; align-items: center; padding-block: var(--space-1); min-width: 0; }
+
+.keyLead {
+  grid-area: key;
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
   min-width: 0;
 }
+
 .keyToggle {
-  grid-area: key;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   margin: 0;
-  padding: 0;
+  padding-block: var(--space-1);
+  padding-inline: 0;
   border: 0;
   background: none;
   color: var(--ink-mute);
@@ -223,49 +607,74 @@
 .keyName { display: inline-flex; min-width: 0; overflow: hidden; color: var(--ink); }
 .keyToggle:hover .keyName { text-decoration: underline; }
 .struck { text-decoration: line-through; color: var(--ink-mute); }
-.keyValue { grid-area: value; display: inline-flex; min-width: 0; }
-.keyTags { grid-area: tags; display: inline-flex; align-items: center; gap: var(--space-1); justify-self: end; }
-.sentence { grid-area: sentence; display: flex; flex-wrap: wrap; gap: var(--space-1); padding-inline-start: calc(var(--icon-xs) + var(--space-1)); }
+.keyValue { grid-area: value; display: inline-flex; padding-block: var(--space-1); min-width: 0; }
+.keyTags { grid-area: tags; display: inline-flex; align-items: center; gap: var(--space-1); padding-block: var(--space-1); justify-self: end; white-space: nowrap; }
+.sentence { grid-area: sentence; display: flex; flex-wrap: wrap; gap: var(--space-1); padding-inline-start: var(--space-6); padding-bottom: var(--space-1); }
 
-/* A key's facts, under its row, indented to its depth. */
 .keyDetail {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin-block: var(--space-1) var(--space-3);
-  margin-inline-start: calc(var(--space-15) + var(--space-6) + var(--space-1) + var(--icon-xs) + var(--space-1));
+  margin: var(--space-1) var(--space-4) var(--space-3);
+  margin-inline-start: calc(var(--space-3) + var(--space-6) + var(--icon-xs) + var(--space-2));
   padding: var(--space-3) var(--space-4);
   background: var(--paper-soft);
+  border: var(--border-1) solid var(--row-edge);
   border-radius: var(--radius-surface);
   min-width: 0;
 }
-.keyDetail[data-depth="2"] { margin-inline-start: calc(var(--space-15) + var(--space-6) * 2 + var(--space-1) + var(--icon-xs) + var(--space-1)); }
-.keyDetail[data-depth="3"] { margin-inline-start: calc(var(--space-15) + var(--space-6) * 3 + var(--space-1) + var(--icon-xs) + var(--space-1)); }
-.facts, .manifest {
+.keyDetail[data-depth="2"] { margin-inline-start: calc(var(--space-3) + var(--space-6) * 2 + var(--icon-xs) + var(--space-2)); }
+.keyDetail[data-depth="3"] { margin-inline-start: calc(var(--space-3) + var(--space-6) * 3 + var(--icon-xs) + var(--space-2)); }
+.facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: baseline;
   gap: var(--space-1) var(--space-4);
   margin: 0;
 }
-.facts dd, .manifest dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .detailVerbs { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
 .keyPrompt { display: flex; flex-direction: column; align-self: stretch; max-width: var(--width-prose); }
 
-/* Releases: one grid, a release a subgrid row. */
-.releases {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
-  column-gap: var(--space-5);
+/* ============================================================================
+ * RELEASES LEDGER & SPLIT MONACO SOURCE EXPLORER (Releases.tsx)
+ * ============================================================================ */
+.releasesWrap {
+  padding: 0 var(--space-4);
+  overflow-x: auto;
+  min-width: 0;
 }
+
+.releasesGrid {
+  display: grid;
+  grid-template-columns: calc(var(--card-col) - var(--space-4)) calc(var(--card-col) - var(--space-2)) minmax(0, 1fr) max-content max-content max-content;
+  column-gap: var(--space-3);
+}
+
+.releasesHead {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding-block: var(--space-2);
+  border-bottom: var(--border-1) solid var(--rule-strong);
+}
+
+.releases {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
 .rel {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
-  align-items: start;
-  padding-block: var(--space-3);
+  align-items: center;
+  padding-block: var(--space-2);
 }
 .rel + .rel { border-top: var(--border-1) solid var(--row-edge); }
+
 .versionButton {
   margin: 0;
   padding: 0;
@@ -276,89 +685,210 @@
   cursor: pointer;
   text-align: start;
   border-radius: var(--radius-control);
+  white-space: nowrap;
 }
 .versionButton:hover { text-decoration: underline; color: var(--accent-ink); }
 .versionButton:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
-.relVersion { display: inline-flex; }
-.pinned { display: inline-flex; align-items: baseline; gap: var(--space-1); font-size: var(--text-xs); line-height: var(--leading-xs); }
-.actors { display: flex; flex-direction: column; gap: var(--space-05); }
-.files { display: flex; flex-direction: column; }
+
+.relVersion { display: inline-flex; align-items: center; }
+.relPinned { display: inline-flex; align-items: center; white-space: nowrap; }
+.pinned { display: inline-flex; align-items: baseline; gap: var(--space-1); font-size: var(--text-xs); line-height: var(--leading-xs); white-space: nowrap; }
+
+.relMain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-05);
+  min-width: 0;
+}
+
+.relSummaryLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-15);
+  min-width: 0;
+}
+
+.declaresWhisper {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-2xs);
+  color: var(--ink-mute);
+  min-width: 0;
+}
+
+.relBuild {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-15);
+  white-space: nowrap;
+}
+
+.revWhen {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  justify-self: end;
+  white-space: nowrap;
+}
+
+.relAction {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+}
+
+/* Compact file list inside ReleaseDrawer */
+.drawerFilesCard {
+  display: flex;
+  flex-direction: column;
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--row-edge);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.drawerFilesHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-1) solid var(--row-edge);
+}
+
+.files {
+  display: flex;
+  flex-direction: column;
+  padding-inline: var(--space-3);
+}
+
 .file {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: baseline;
   gap: var(--space-2);
-  padding-block: var(--space-1);
+  padding-block: var(--space-15);
   min-width: 0;
 }
-.fileOpen { display: flex; flex-direction: column; min-width: 0; }
-.fileOpen + .fileOpen, .file + .file { border-top: var(--border-1) solid var(--row-edge); }
-button.file {
-  grid-template-columns: max-content max-content minmax(0, 1fr) max-content;
+.file + .file { border-top: var(--border-1) solid var(--row-edge); }
+
+/* Split Monaco Source Explorer Workbench on the Release page */
+.sourceWorkbench {
+  display: grid;
+  grid-template-columns: calc(var(--width-rail) + var(--space-6)) minmax(0, 1fr);
+  min-width: 0;
+}
+
+.explorerPane {
+  display: flex;
+  flex-direction: column;
+  background: var(--paper-soft);
+  border-inline-end: var(--border-1) solid var(--row-edge);
+  border-bottom-left-radius: var(--radius-surface);
+  min-width: 0;
+}
+
+.explorerList {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-15);
+  gap: var(--space-05);
+}
+
+.explorerItem {
+  display: flex;
+  min-width: 0;
+}
+
+.explorerBtn {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: var(--space-15);
   width: 100%;
   margin: 0;
-  padding-inline: 0;
-  border: 0;
+  padding: var(--space-15) var(--space-2);
+  border: var(--border-1) solid transparent;
+  border-radius: var(--radius-control);
   background: none;
-  color: inherit;
+  color: var(--ink-soft);
   font: inherit;
   text-align: start;
   cursor: pointer;
-  border-radius: var(--radius-control);
+  min-width: 0;
 }
-button.file:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
-.source {
-  margin: 0 0 var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: var(--paper-soft);
-  border-radius: var(--radius-surface);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
+.explorerBtn:hover {
+  background: var(--hover-surface);
   color: var(--ink);
-  overflow-x: auto;
+}
+.explorerBtn:focus-visible {
+  outline: var(--border-2) solid var(--accent);
+  outline-offset: calc(var(--border-1) * -1);
 }
 
-/* The light forms: a block a field, the verbs at the foot. */
+.explorerBtnActive {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+}
 
-/* 768 and under: a revision's sessions and profile under its text; a key's tags under its value. */
+.explorerPath {
+  display: flex;
+  min-width: 0;
+}
+
+.explorerMeta {
+  white-space: nowrap;
+}
+
+.viewerPane {
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border-bottom-right-radius: var(--radius-surface);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.viewerEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--card-row);
+  padding: var(--space-6);
+}
+
 @container revisions (max-width: 860px) {
-  .history { grid-template-columns: max-content max-content minmax(0, 1fr) max-content; }
-  .rev { grid-template-areas: "pick number main when" ". . more more"; row-gap: var(--space-2); }
-  .pick { grid-area: pick; }
-  .revNumber { grid-area: number; }
-  .revMain { grid-area: main; }
-  .revWhen { grid-area: when; }
-  .revSessions { grid-area: more; flex-direction: row; align-items: baseline; justify-self: start; gap: var(--space-2); }
-  .revBench { grid-area: more; justify-self: end; grid-template-columns: repeat(4, max-content); }
-  .keyCells { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "key value" "sentence tags"; row-gap: var(--space-05); }
+  .treeLine { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "key value" "sentence tags"; row-gap: var(--space-05); }
   .keyTags { justify-self: end; }
-  .releases { grid-template-columns: max-content minmax(0, 1fr) max-content; }
-  .rel { grid-template-areas: "version main when" ". build build"; row-gap: var(--space-2); }
+  .releasesHead { display: none; }
+  .releasesGrid { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+  .rel { grid-template-areas: "version main action" "pinned build when"; row-gap: var(--space-15); }
   .relVersion { grid-area: version; }
+  .relPinned { grid-area: pinned; }
   .relMain { grid-area: main; }
+  .relBuild { grid-area: build; }
   .revWhen { grid-area: when; }
-  .relBuild { grid-area: build; flex-direction: row; align-items: center; justify-self: start; gap: var(--space-2); }
+  .relAction { grid-area: action; }
+  .sourceWorkbench { grid-template-columns: minmax(0, 1fr); }
+  .explorerPane { border-inline-end: 0; border-bottom: var(--border-1) solid var(--row-edge); border-bottom-left-radius: 0; }
 }
 
-/* 390: two lines a revision (number, age and note; release and change count); a staged change the key over its values. */
+@container revisions (max-width: 720px) {
+  .changesList { grid-template-columns: max-content minmax(0, 1fr); }
+  .changeMeta { display: none; }
+}
+
 @container revisions (max-width: 520px) {
-  .page { gap: var(--space-8); }
-  .history { grid-template-columns: max-content max-content minmax(0, 1fr) max-content; column-gap: var(--space-2); }
-  .rev { grid-template-areas: "pick number main when"; }
-  .revSessions, .revBench { display: none; }
-  .serving { display: none; }
-  .changes { grid-template-columns: max-content minmax(0, 1fr); }
-  .change { grid-template-areas: "sign key" ". values" ". staged"; row-gap: var(--space-05); }
-  .change > :nth-child(1) { grid-area: sign; }
-  .change > :nth-child(2) { grid-area: key; }
-  .values { grid-area: values; }
-  .staged { grid-area: staged; justify-self: start; text-align: start; }
-  .keyCells { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "key value" "tags tags" "sentence sentence"; }
+  .treeLine { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "key value" "tags tags" "sentence sentence"; }
   .keyTags { justify-self: start; }
   .groupCount { margin-inline-start: 0; }
-  .keyDetail, .keyDetail[data-depth="2"], .keyDetail[data-depth="3"] { margin-inline-start: 0; }
-  .releases { grid-template-columns: minmax(0, 1fr) max-content; }
-  .rel { grid-template-areas: "version when" "main main"; }
+  .keyDetail, .keyDetail[data-depth="2"], .keyDetail[data-depth="3"] { margin-inline-start: var(--space-3); }
+  .releasesGrid { grid-template-columns: minmax(0, 1fr) max-content; }
+  .rel { grid-template-areas: "version when" "pinned action" "main main"; }
   .relBuild { display: none; }
 }

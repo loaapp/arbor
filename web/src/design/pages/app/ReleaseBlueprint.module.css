@@ -1,0 +1,151 @@
+/*
+ * ReleaseBlueprint: visual 3-lane schematic for a code release's declared
+ * manifest (`Roles & schedules → Actors → Capabilities & endpoints`).
+ * Strictly tokens from tokens.css and roles from theme.css.
+ */
+
+.deck {
+  container: releasebp / inline-size;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-surface);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--border-1) solid var(--row-edge);
+}
+
+.headStart {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.35fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.canvasCompact {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) auto minmax(0, 1.35fr) auto minmax(0, 0.9fr);
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.canvasCompact .lane {
+  gap: var(--space-15);
+}
+
+.canvasCompact .node {
+  padding: var(--space-15) var(--space-2);
+  gap: var(--space-05);
+}
+
+.lane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.node {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  min-width: 0;
+}
+
+.nodeTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.actorTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-15);
+  min-height: var(--control-sm);
+}
+
+.chips {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.arrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-05);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  user-select: none;
+}
+
+.wire {
+  width: var(--space-2);
+  height: var(--border-1);
+  background: var(--rule-strong);
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-2) var(--space-4);
+  border-top: var(--border-1) solid var(--row-edge);
+  background: var(--paper-soft);
+  border-bottom-left-radius: var(--radius-surface);
+  border-bottom-right-radius: var(--radius-surface);
+}
+
+.footItem {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-15);
+}
+
+@container releasebp (max-width: 560px) {
+  .canvas,
+  .canvasCompact {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arrow {
+    display: none;
+  }
+}

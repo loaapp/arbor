@@ -4,7 +4,7 @@
  * in the sender's; the held mark in the hazard's ink, the failure's in the cardinal (the one colour kept for failure);
  * the selection's ring in the accent. A hovered row lights its lane and its pip.
  */
-.graph { display: block; flex: none; overflow: visible; }
+.graph { display: block; flex: none; overflow: visible; filter: var(--lane-glow); }
 
 .graph [data-lane="1"] { --lane: var(--lane-1); }
 .graph [data-lane="2"] { --lane: var(--lane-2); }

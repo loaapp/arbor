@@ -1,29 +1,16 @@
 /*
  * A step of the Ledger (docs/2026-11-07-design-console-pages.md §3.8.5, the step's drawer): its
  * above-the-fold, peeked from the timeline (?peek=step:<n>), and the same
- * component whole as the step's page (?step=<n>).
+ * component whole as the step's page (?step=<n>), adapted by step archetype:
  *
- *   head      the actor (kind mark, lane-dotted name), the step's number, the
- *             turn and its number in it, the time, the cost; its marks in words
- *   tabs      Commit · Trace (?tab=trace), the card's two, in the drawer's head;
- *             the page shows both side by side
- *   Commit    first its calls as Request and Response (LedgerExchange.tsx: a
- *             model call's window sent and its answer, from its exchange; a
- *             tool call's arguments and result), then what it consumed (each
- *             message a row that opens its payload), what it sent
- *             (each with its recipient, opening its payload), the state's keys
- *             that changed (added, changed, removed, with values) and the whole
- *             new state behind a disclosure, the labels it set, its notes, the
- *             node and the ledger position, and the step as recorded behind a
- *             disclosure (the payload raw)
- *   Trace     the turn's spans as an indented list: the turn, a span a step,
- *             this step's span highlighted with what ran under it, each with
- *             its duration and a bar placing it in the turn (the step's own
- *             work placed in the step, at its scale), an error in its words;
- *             another step's span opens that step's drawer
- *   verbs     in the drawer's foot (the page's action bar), the card's three, all one-choice and none mutating
- *             the session: Fork from here (where a fork may be taken), Try a
- *             change here, Keep as case; each logs the route it would call
+ *   Model step     Full-width LLM Exchange Workbench (Request context window &
+ *                  offered tools beside Model response, reasoning & tool calls),
+ *                  followed by Commit effects & Turn trace side by side below.
+ *   Tool step      Full-width Tool / Held Call Workbench (Arguments & dispatch
+ *                  beside Result payload / approval state), followed by Commit
+ *                  effects & Turn trace side by side below.
+ *   Message step   Immediate 2-column split (Message & state commit with
+ *                  auto-expanded payloads beside Turn trace).
  */
 import type { ReactNode } from 'react';
 import {
@@ -53,6 +40,16 @@ function would(route: string, what: string, args: Record<string, unknown> = {}) 
 }
 
 const TABS = [{ value: 'commit', label: 'Commit' }, { value: 'trace', label: 'Trace' }];
+
+function stepArchetypeLabel(row: LedgerStep, hold?: Hold): string {
+  const hasModel = Boolean(row.model);
+  const hasTool = Boolean(row.call || (row.calls && row.calls.length > 0) || hold);
+  if (hasModel && hasTool) return 'Model + tool step';
+  if (hasModel) return 'Model step';
+  if (hold || row.marks.some((m) => m.kind === 'held')) return 'Held call step';
+  if (hasTool) return 'Tool step';
+  return 'State & message step';
+}
 
 /**
  * The step's drawer, whole: the head (the kind, `Step <n>`, Open page to the
@@ -88,8 +85,9 @@ export function StepPeek({ view, row }: { view: SessionLedgerView; row: LedgerSt
 
 /**
  * The step's page: the session's head, the way back (the Ledger at this
- * step, the step's turn), the step's neighbours, then the step whole: its
- * commit and its trace side by side.
+ * step, the step's turn), the step's neighbours, then the step whole laid out
+ * according to its step archetype (Model workbench, Tool workbench, or
+ * Message & state split).
  */
 export function StepPage({ view, step, reading }: { view: SessionLedgerView; step: number; reading?: boolean }) {
   const { navigate } = useQueryState();
@@ -117,13 +115,26 @@ export function StepPage({ view, step, reading }: { view: SessionLedgerView; ste
       </nav>
       {!row ? <Text as="p" tone="tertiary">{reading ? `Reading back to step ${step}…` : `The ledger holds no step ${step}.`}</Text> : (
         <>
-          <StepHead view={view} row={row} />
-          <Record row={row} view={view} />
-          <div className={s.whole}>
-            <section className={s.half} aria-label="Commit"><Commit app={app} session={id} row={row} {...(hold ? { hold } : {})} onOpenStep={open} /></section>
-            <section className={s.half} aria-label="Trace"><Trace app={app} session={id} row={row} onOpenStep={open} /></section>
+          <div className={s.stepBanner}>
+            <StepHead view={view} row={row} badge={stepArchetypeLabel(row, hold)} />
+            <StepVerbs view={view} row={row} />
           </div>
-          <StepVerbs view={view} row={row} />
+          <section className={s.commitRegion} aria-label="Commit">
+            <Commit
+              app={app}
+              session={id}
+              row={row}
+              {...(hold ? { hold } : {})}
+              onOpenStep={open}
+              pageMode
+              trace={(
+                <section className={s.surfaceCard} aria-label="Trace">
+                  <Label as="h3">Turn trace</Label>
+                  <Trace app={app} session={id} row={row} onOpenStep={open} />
+                </section>
+              )}
+            />
+          </section>
         </>
       )}
     </div>
@@ -132,7 +143,7 @@ export function StepPage({ view, step, reading }: { view: SessionLedgerView; ste
 
 /* The head: who stepped, which step of which turn, when, what it cost; its marks in words. */
 
-function StepHead({ view, row: r }: { view: SessionLedgerView; row: LedgerStep }) {
+function StepHead({ view, row: r, badge }: { view: SessionLedgerView; row: LedgerStep; badge?: string }) {
   const actor = view.actors.find((a) => a.name === r.actor);
   return (
     <div className={s.head}>
@@ -140,6 +151,7 @@ function StepHead({ view, row: r }: { view: SessionLedgerView; row: LedgerStep }
         {actor && <KindMark kind={actor.kind} instanced={actor.instanced} />}
         <ActorName name={r.actor} lane={actor?.lane} emphasis />
         <Text mono weight="medium">step {r.step}</Text>
+        {badge && <span className={s.stepKindBadge}>{badge}</span>}
         <span className={s.cost}><Money micros={r.cost} /></span>
       </span>
       <Text size="xs" tone="tertiary" tnum>
@@ -160,66 +172,87 @@ function StepHead({ view, row: r }: { view: SessionLedgerView; row: LedgerStep }
   );
 }
 
-/* Commit: the four slots, the labels, the notes, the raw. */
+/* Commit: the call workbench (when a model or tool ran) and the commit effects. */
 
-function Commit({ app, session, row, hold, onOpenStep }: { app: string; session: string; row: LedgerStep; hold?: Hold; onOpenStep: (step: number) => void }) {
+function Commit({ app, session, row, hold, onOpenStep, pageMode, trace }: {
+  app: string; session: string; row: LedgerStep; hold?: Hold; onOpenStep: (step: number) => void; pageMode?: boolean; trace?: ReactNode;
+}) {
   const q = useView(['session.ledger.step', app, session, row.step], stepLoaders(app, session, row.step, row));
-  if (q.isPending) return <Text tone="tertiary" as="p">Reading step {row.step}…</Text>;
+  if (q.isPending) {
+    return pageMode && trace ? (
+      <div className={s.bottomGrid}>
+        <div className={s.surfaceCard}><Text tone="tertiary" as="p">Reading step {row.step}…</Text></div>
+        {trace}
+      </div>
+    ) : <Text tone="tertiary" as="p">Reading step {row.step}…</Text>;
+  }
   if (q.isError) return <ViewFailed what={`Step ${row.step}`} error={q.error} source={q.source} />;
-  return <CommitBody app={app} session={session} d={q.data} row={row} {...(hold ? { hold } : {})} onOpenStep={onOpenStep} />;
+  return (
+    <CommitBody
+      app={app}
+      session={session}
+      d={q.data}
+      row={row}
+      {...(hold ? { hold } : {})}
+      onOpenStep={onOpenStep}
+      {...(pageMode ? { pageMode } : {})}
+      {...(trace ? { trace } : {})}
+    />
+  );
 }
 
-export function CommitBody({ app, session, d, row, hold, onOpenStep }: { app: string; session: string; d: LedgerStepDetail; row?: LedgerStep; hold?: Hold; onOpenStep: (step: number) => void }) {
+export function CommitBody({ app, session, d, row, hold, onOpenStep, pageMode, trace }: {
+  app: string; session: string; d: LedgerStepDetail; row?: LedgerStep; hold?: Hold; onOpenStep: (step: number) => void; pageMode?: boolean; trace?: ReactNode;
+}) {
   const calls = d.calls ?? (d.call ? [d.call] : []);
   const models = d.models ?? (d.model ? [d.model] : []);
+  const hasCalls = models.length > 0 || calls.length > 0 || Boolean(hold);
+  const mode: 'model' | 'tool' | 'message' = models.length > 0 ? 'model' : hasCalls ? 'tool' : 'message';
+  const expandMessages = Boolean(pageMode && mode === 'message' && d.consumed.length + d.sent.length <= 3);
   // the message that carried a held call to the actor serving it: the step's send to another actor
   const carried = d.sent.find((m) => m.to !== null && m.to !== d.actor && !m.spawn);
   const rowCalls = row?.calls ?? (row?.call ? [row.call] : []);
   // how long a call took: the row's call by its id (the node copies its result's duration there), else by its tool
   const durationOf = (c: { tool: string; callId?: string }) =>
     (c.callId ? rowCalls.find((x) => x.callId === c.callId) : undefined)?.durationMs ?? rowCalls.find((x) => x.tool === c.tool)?.durationMs;
-  return (
-    <div className={s.commit}>
-      {(models.length > 0 || calls.length > 0 || hold) && (
-        <div className={s.calls}>
-          {hold && calls.length === 0 && <HoldPanes hold={hold} {...(carried ? { sent: carried } : {})} onOpenStep={onOpenStep} />}
-          {models.map((m, i) => <ModelPanes key={`m${i}`} app={app} session={session} m={m} index={i} />)}
-          {calls.map((c, i) => (
-            <ToolPanes key={c.callId ?? `${c.tool}${i}`} c={c} onOpenStep={onOpenStep}
-              {...(carried && c.held ? { sent: carried } : {})}
-              {...(durationOf(c) !== undefined ? { durationMs: durationOf(c)! } : {})} />
-          ))}
-        </div>
-      )}
-      <Label as="h3">The commit</Label>
-      <Slot title="Consumed" count={d.consumed.length} empty="nothing: a step inside its turn">
-        <ul className={s.list}>{d.consumed.map((m) => <li key={m.seq}><MessageIn m={m} onOpenStep={onOpenStep} /></li>)}</ul>
-      </Slot>
-      {d.credentialed && d.credentialed.length > 0 && (
-        <Slot title="Acted for" empty="the app">
-          <ul className={s.list} aria-label="Acted for">
-            {actedLines(d.credentialed).map((line) => <li key={line}><Text size="sm" tone="secondary">{line}</Text></li>)}
-          </ul>
+
+  const workbench = hasCalls ? (
+    <div className={cn(s.calls, pageMode && s.workbenchCard)}>
+      {hold && calls.length === 0 && <HoldPanes hold={hold} {...(carried ? { sent: carried } : {})} onOpenStep={onOpenStep} />}
+      {models.map((m, i) => <ModelPanes key={`m${i}`} app={app} session={session} m={m} index={i} />)}
+      {calls.map((c, i) => (
+        <ToolPanes key={c.callId ?? `${c.tool}${i}`} c={c} onOpenStep={onOpenStep}
+          {...(carried && c.held ? { sent: carried } : {})}
+          {...(durationOf(c) !== undefined ? { durationMs: durationOf(c)! } : {})} />
+      ))}
+    </div>
+  ) : null;
+
+  const effects = (
+    <div className={cn(s.effects, pageMode && s.surfaceCard)} data-mode={mode}>
+      <Label as="h3">{mode === 'message' ? 'Message & state commit' : 'Commit details'}</Label>
+      <div className={s.slotsGrid} data-mode={mode}>
+        <Slot title="Consumed" count={d.consumed.length} empty="nothing: a step inside its turn">
+          <ul className={s.list}>{d.consumed.map((m) => <li key={m.seq}><MessageIn m={m} onOpenStep={onOpenStep} openPayload={expandMessages} /></li>)}</ul>
         </Slot>
-      )}
-      <Slot title="Sent" count={d.sent.length} empty="nothing">
-        <ul className={s.list}>{d.sent.map((m, i) => <li key={i}><MessageOut m={m} /></li>)}</ul>
-      </Slot>
-      {d.state && 'after' in d.state && (
-        <>
+        {d.credentialed && d.credentialed.length > 0 && (
+          <Slot title="Acted for" empty="the app">
+            <ul className={s.list} aria-label="Acted for">
+              {actedLines(d.credentialed).map((line) => <li key={line}><Text size="sm" tone="secondary">{line}</Text></li>)}
+            </ul>
+          </Slot>
+        )}
+        <Slot title="Sent" count={d.sent.length} empty="nothing">
+          <ul className={s.list}>{d.sent.map((m, i) => <li key={i}><MessageOut m={m} openPayload={expandMessages} /></li>)}</ul>
+        </Slot>
+        {d.state && 'after' in d.state && (
           <Slot title="State" empty="unchanged">
             {d.state.changed.length > 0 && (
               <ul className={s.changes} aria-label="Keys changed">{d.state.changed.map((c) => <Change key={c.key} c={c} />)}</ul>
             )}
           </Slot>
-          <Disclosure summary="The new state">
-            <Json label="The new state" value={d.state.after} />
-          </Disclosure>
-        </>
-      )}
-      {/* the node keeps a step's state as its hash: whether it changed, and the document while it is still the actor's */}
-      {d.state && !('after' in d.state) && (
-        <>
+        )}
+        {d.state && !('after' in d.state) && (
           <Slot title="State" empty="unchanged">
             {d.state.changed && (
               <Text size="sm" tone="secondary">
@@ -228,29 +261,55 @@ export function CommitBody({ app, session, d, row, hold, onOpenStep }: { app: st
               </Text>
             )}
           </Slot>
-          {d.state.document !== undefined && (
-            <Disclosure summary="The new state">
-              <Json label="The new state" value={d.state.document} />
-            </Disclosure>
-          )}
-        </>
-      )}
-      {d.labels && d.labels.length > 0 && (
-        <div className={s.slot}>
-          <Label as="h3">Labels set</Label>
-          <span className={s.tags}>{d.labels.map((l) => <Tag key={l.key} name={l.key}>{l.value}</Tag>)}</span>
-        </div>
-      )}
-      {d.notes.length > 0 && (
-        <div className={s.slot}>
-          <Label as="h3">Notes</Label>
-          <ul className={s.list}>{d.notes.map((n, i) => <li key={i} className={s.note}><Text size="xs" mono>{n.type}</Text>{n.body !== undefined && <> <Text size="xs" tone="secondary" mono>{JSON.stringify(n.body)}</Text></>}</li>)}</ul>
-        </div>
-      )}
+        )}
+        {d.labels && d.labels.length > 0 && (
+          <div className={s.slot}>
+            <Label as="h3">Labels set</Label>
+            <span className={s.tags}>{d.labels.map((l) => <Tag key={l.key} name={l.key}>{l.value}</Tag>)}</span>
+          </div>
+        )}
+        {d.notes.length > 0 && (
+          <div className={s.slot}>
+            <Label as="h3">Notes</Label>
+            <ul className={s.list}>{d.notes.map((n, i) => <li key={i} className={s.note}><Text size="xs" mono>{n.type}</Text>{n.body !== undefined && <> <Text size="xs" tone="secondary" mono>{JSON.stringify(n.body)}</Text></>}</li>)}</ul>
+          </div>
+        )}
+      </div>
+      <div className={s.disclosures}>
+        {d.state && 'after' in d.state && (
+          <Disclosure summary="State snapshot">
+            <Json label="State snapshot" value={d.state.after} />
+          </Disclosure>
+        )}
+        {d.state && !('after' in d.state) && d.state.document !== undefined && (
+          <Disclosure summary="State snapshot">
+            <Json label="State snapshot" value={d.state.document} />
+          </Disclosure>
+        )}
+        <Disclosure summary="Raw step JSON">
+          <Json label="Raw step JSON" value={d.raw} lines={12} />
+        </Disclosure>
+      </div>
       <Text as="p" size="xs" tone="tertiary" tnum>{d.node && <>committed on <EntityRef kind="node" id={d.node} /> · </>}ledger position {d.pos}{d.forkPoint ? ' · a fork point' : ''}</Text>
-      <Disclosure summary="The step as recorded">
-        <Json label="The step as recorded" value={d.raw} lines={12} />
-      </Disclosure>
+    </div>
+  );
+
+  if (pageMode && trace) {
+    return (
+      <div className={s.pageLayout} data-mode={mode}>
+        {workbench}
+        <div className={s.bottomGrid}>
+          {effects}
+          {trace}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={s.commit}>
+      {workbench}
+      {effects}
     </div>
   );
 }
@@ -285,19 +344,25 @@ function Slot({ title, count, empty, children }: { title: string; count?: number
 }
 
 /** A message's line, opening its payload; a message read without one (the node's step) is the line alone. */
-function Payload({ summary, meta, label, payload }: { summary: ReactNode; meta?: ReactNode; label: string; payload: unknown }) {
+function Payload({ summary, meta, label, payload, open }: { summary: ReactNode; meta?: ReactNode; label: string; payload: unknown; open?: boolean }) {
   if (payload === undefined) return <span className={s.toggle}><span className={s.toggleText}>{summary}</span>{meta}</span>;
   return (
-    <Disclosure summary={summary} meta={meta}>
+    <Disclosure summary={summary} meta={meta} {...(open ? { open: true } : {})}>
       <Json label={label} value={payload} />
     </Disclosure>
   );
 }
 
-function MessageIn({ m, onOpenStep }: { m: LedgerMessage; onOpenStep: (step: number) => void }) {
+function MessageIn({ m, onOpenStep, openPayload }: { m: LedgerMessage; onOpenStep: (step: number) => void; openPayload?: boolean }) {
   return (
     <div className={s.message}>
-      <Payload summary={<><Text mono weight="medium">{m.kind}</Text> <Text tone="secondary">from {m.from ?? m.speaker ?? 'the session'}</Text></>} meta={<Text size="xs" tone="tertiary" mono>seq {m.seq}</Text>} label={`${m.kind}'s payload`} payload={m.payload} />
+      <Payload
+        summary={<><Text mono weight="medium">{m.kind}</Text> <Text tone="secondary">from {m.from ?? m.speaker ?? 'the session'}</Text></>}
+        meta={<Text size="xs" tone="tertiary" mono>seq {m.seq}</Text>}
+        label={`${m.kind}'s payload`}
+        payload={m.payload}
+        {...(openPayload ? { open: true } : {})}
+      />
       {m.fromStep !== undefined && (
         <button type="button" className={s.stepLink} onClick={() => onOpenStep(m.fromStep!)}>
           sent at step {m.fromStep} <Icon icon={ArrowRight} size="xs" />
@@ -307,11 +372,17 @@ function MessageIn({ m, onOpenStep }: { m: LedgerMessage; onOpenStep: (step: num
   );
 }
 
-function MessageOut({ m }: { m: LedgerSentMessage }) {
+function MessageOut({ m, openPayload }: { m: LedgerSentMessage; openPayload?: boolean }) {
   const to = m.to === null ? 'the outside' : m.to;
   return (
     <div className={s.message}>
-      <Payload summary={<><Text mono weight="medium">{m.kind}</Text> <Text tone="secondary">→ {to}{m.via ? ` (${m.via})` : ''}</Text></>} meta={m.spawn ? <Tag>spawned</Tag> : m.to === null ? <Text size="xs" tone="tertiary">the outbox</Text> : undefined} label={`${m.kind}'s payload`} payload={m.payload} />
+      <Payload
+        summary={<><Text mono weight="medium">{m.kind}</Text> <Text tone="secondary">→ {to}{m.via ? ` (${m.via})` : ''}</Text></>}
+        meta={m.spawn ? <Tag>spawned</Tag> : m.to === null ? <Text size="xs" tone="tertiary">the outbox</Text> : undefined}
+        label={`${m.kind}'s payload`}
+        payload={m.payload}
+        {...(openPayload ? { open: true } : {})}
+      />
       {m.wakesAt && <Text size="xs" tone="tertiary">a timer: wakes at <Time at={m.wakesAt} size="xs" /></Text>}
     </div>
   );

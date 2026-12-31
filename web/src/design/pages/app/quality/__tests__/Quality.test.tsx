@@ -26,50 +26,59 @@ function renderAt(path: string, el: ReactNode) {
 beforeEach(() => { resetLiveQualityMock(); resetLiveAppMocks(); });
 
 describe('the Quality hub', () => {
-  it('the head: the eyebrow, the app and its state, the fact line; no verbs', async () => {
+  it('the head: the eyebrow, the app and its state, the fact line, and CLI recipes… button', async () => {
     renderAt('/apps/support/quality?source=mock', <AppQuality name="support" />);
     const title = await screen.findByRole('heading', { level: 1, name: 'support' });
     const header = title.closest('header')!;
     expect(title.parentElement!.previousElementSibling!.textContent).toBe('App · Quality');
     expect(Array.from(header.querySelectorAll('p > span > span > span'), (p) => p.textContent))
       .toEqual(['environment local', 'ingress latest → r2', '6 evals', '3 monitors on']);
-    expect(header.querySelector('button')).toBeNull();
+    expect(within(header).getByRole('button', { name: 'CLI recipes…' })).toBeTruthy();
   });
 
-  it('the attention list: every component, newest first, each one link into its page', async () => {
+  it('the attention ledger: every component, newest first, filterable, each one link into its page', async () => {
     renderAt('/apps/support/quality?source=mock', <AppQuality name="support" />);
-    const list = await screen.findByRole('list', { name: 'Quality events' });
-    const rows = within(list).getAllByRole('listitem');
+    const table = await screen.findByRole('table', { name: 'Quality events' });
+    const rows = Array.from(table.querySelectorAll<HTMLElement>('tbody tr'));
     expect(rows.length).toBe(qualityHubView().events.length);
-    expect(rows[0]!.textContent).toMatch(/^Probe/);
+    expect(rows[0]!.textContent).toContain('Probe');
     const failing = rows.find((r) => r.textContent!.includes('resolution is at'))!;
     expect(failing.getAttribute('data-tone')).toBe('bad');
     expect(within(failing).getByRole('link', { name: 'Open the eval' }).getAttribute('href')).toMatch(/\/apps\/support\/quality\/evals\/resolution$/);
-    expect(screen.getByText('4 problems · 3 to read')).toBeTruthy();
+    expect(screen.getByText('4 problems')).toBeTruthy();
+    expect(screen.getByText(/3 ready to read/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('radio', { name: /^Problems/ }));
+    expect(table.querySelectorAll('tbody tr').length).toBe(4);
   });
 
-  it('the figures and the five parts, in the card\'s order, each explained', async () => {
+  it('the figures deck and the 5 equal-width module tiles (Live traffic + Saved replay)', async () => {
     renderAt('/apps/support/quality?source=mock', <AppQuality name="support" />);
     const figures = await screen.findByRole('region', { name: 'Figures' });
-    expect(within(figures).getByText('Mean grade this week')).toBeTruthy();
+    expect(within(figures).getByText('Mean grade (7 days)')).toBeTruthy();
     expect(within(figures).getByRole('list', { name: 'By component' }).children.length).toBe(5);
-    const parts = screen.getByRole('heading', { name: 'The five parts' }).parentElement!;
-    const links = within(parts).getAllByRole('link');
-    expect(links.map((a) => a.textContent)).toEqual(['Evals', 'Monitors', 'Experiments', 'Benchmarks', 'Probes']);
-    expect(links[2]!.getAttribute('href')).toMatch(/\/quality\/experiments$/);
-    expect(within(parts).getByText(/An eval is a question asked of a conversation/)).toBeTruthy();
-    expect(within(parts).getByText('1 failing on a live revision · 2 run by no monitor')).toBeTruthy();
+    const modules = screen.getByRole('region', { name: 'Quality modules' });
+    expect(within(modules).getByText('Live traffic · real conversations')).toBeTruthy();
+    expect(within(modules).getByText('Saved replay · pre-deploy testing')).toBeTruthy();
+    const links = within(modules).getAllByRole('link');
+    expect(links.map((a) => a.querySelector('span > span:last-child')!.textContent)).toEqual(['Evals', 'Monitors', 'Benchmarks', 'Experiments', 'Probes']);
+    expect(links[3]!.getAttribute('href')).toMatch(/\/quality\/experiments$/);
+    expect(links[0]!.getAttribute('title')).toMatch(/An eval is a question asked of a conversation/);
+    expect(within(modules).getByText('1 failing')).toBeTruthy();
   });
 
-  it('nothing to attend to is a sentence; new is the explanation and the first recipe', () => {
+  it('nothing to attend to is a sentence; new is the explanation and the first recipe; CLI recipes… opens the drawer', async () => {
     const v = qualityHubView();
     const { hook, searchHook } = memoryLocation({ path: '/apps/support/quality' });
+    window.history.replaceState(null, '', '/apps/support/quality');
     const { unmount } = render(<Router hook={hook} searchHook={searchHook}><AppQualityBody view={{ ...v, events: [] }} /></Router>);
     expect(screen.getByText(/Nothing in quality needs you/)).toBeTruthy();
     unmount();
     render(<Router hook={hook} searchHook={searchHook}><AppQualityBody view={{ ...v, new: true }} /></Router>);
-    expect(screen.queryByRole('list', { name: 'Quality events' })).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Quality events' })).toBeNull();
     expect(screen.getByText(/arbor quality eval set <name> --app support --matcher/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'CLI recipes…' }));
+    expect(await screen.findByRole('heading', { name: 'Author quality checks' })).toBeTruthy();
   });
 
   // the node's view, as a real node sent it (data/api/__fixtures__), answered by a stubbed fetch
@@ -86,7 +95,7 @@ describe('the Quality hub', () => {
   it('on the API source, reads the module\'s hub view and draws its events, counts and spend', async () => {
     const spy = stub({ [`/v1/admin/apps/${APP}/view/${MODULE}`]: hub });
     renderAt(`/apps/${APP}/quality?source=api`, <AppQuality name={APP} />);
-    const events = await screen.findByRole('list', { name: 'Quality events' });
+    const events = await screen.findByRole('table', { name: 'Quality events' });
     expect(within(events).getByText(/Eval helpful-reply is below its threshold on r2/)).toBeTruthy();
     expect(within(events).getByRole('link', { name: 'Open the eval' }).getAttribute('href')).toMatch(/\/apps\/care\/quality\/evals\/helpful-reply$/);
     expect(screen.getByRole('list', { name: 'By component' }).textContent).toMatch(/On demand/);
@@ -127,6 +136,7 @@ describe('the Evals matrix', () => {
     renderAt('/apps/support/quality/evals?source=mock&window=24h', <AppEvals name="support" />);
     const seg = await screen.findByRole('radiogroup', { name: 'Window' }).catch(() => screen.findByRole('group', { name: 'Window' }));
     expect(within(seg).getByText('24h')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Terminology…' }));
     expect(screen.getByText(/over the last 24 hours/)).toBeTruthy();
   });
 
@@ -140,30 +150,31 @@ describe('the Evals matrix', () => {
 });
 
 describe('the eval', () => {
-  it('the head, the matcher line, the plain words and the author\'s why', async () => {
+  it('the head, the matcher line, the structured evaluation rules and purpose', async () => {
     renderAt('/apps/support/quality/evals/triage-handoff?source=mock', <AppEval name="support" ev="triage-handoff" />);
     const title = await screen.findByRole('heading', { level: 1, name: 'triage-handoff' });
     expect(title.parentElement!.previousElementSibling!.textContent).toBe('App · Quality · Eval');
-    expect(title.closest('header')!.querySelector('button')).toBeNull();
+    expect(within(title.closest('header')!).getByRole('button', { name: 'CLI recipes…' })).toBeTruthy();
     expect(screen.getByText(/^when triage runs · window: its turn/)).toBeTruthy();
-    const words = screen.getByRole('heading', { name: 'In plain words' }).parentElement!;
-    expect(within(words).getByText(/^Judge: the “handoff quality” rubric/)).toBeTruthy();
-    expect(within(words).getByText(/Why, in its author’s words/)).toBeTruthy();
+    const words = screen.getByRole('heading', { name: 'Evaluation rules' }).parentElement!;
+    expect(within(words).getByText(/“handoff quality” rubric/)).toBeTruthy();
+    expect(within(words).getByText(/Triage hands front a draft the customer can act on/)).toBeTruthy();
   });
 
-  it('who uses it, the trend with its version ticks, the definition read-only, grades into the Ledger, the recipes', async () => {
+  it('used by, score history with version ticks, read-only definition JSON, grades into the Ledger, the recipes', async () => {
     renderAt('/apps/support/quality/evals/triage-handoff?source=mock', <AppEval name="support" ev="triage-handoff" />);
-    const used = await screen.findByText('Who uses it');
+    const used = await screen.findByText('Used by');
     const block = used.parentElement!;
     expect(within(block).getByRole('link', { name: 'live-sample' }).getAttribute('href')).toMatch(/\/quality\/monitors\/live-sample$/);
     expect(within(block).getByText('1 in 10, up to 3 an hour, 24h after the match, or at close')).toBeTruthy();
     expect(screen.getByRole('img', { name: /grade by day, 2 revisions, 2 version changes/ })).toBeTruthy();
     expect(screen.getByText('v2 → v3')).toBeTruthy();
-    const def = screen.getByRole('textbox', { name: 'The definition, as the CLI wrote it' }) as HTMLTextAreaElement;
+    const def = screen.getByRole('textbox', { name: 'Eval definition' }) as HTMLTextAreaElement;
     expect(def.readOnly).toBe(true);
     expect(JSON.parse(def.value).matcher.when).toEqual({ kind: 'actor_ran', actor: 'triage' });
     const grades = screen.getByRole('table', { name: "triage-handoff's recent grades" });
     expect(within(grades).getAllByRole('row').length).toBe(13);
+    fireEvent.click(screen.getByRole('button', { name: 'CLI recipes…' }));
     expect(screen.getByText(/arbor quality eval set triage-handoff --app support --rubric 'handoff quality' --score quality/)).toBeTruthy();
   });
 

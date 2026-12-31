@@ -11,8 +11,8 @@
 import { api } from '../../../infra/api';
 import type {
   BenchmarkView, BenchmarksView, Candidate, CaseLine, CellView, Check, DecidingEval, DueItem, EvalRow, EvalView, EvalsMatrixView, ExperimentRow, ExperimentStage, ExperimentsView, Grade, JudgeContext,
-  JudgedWindow, Judge, Matcher, MeanN, Monitor, MonitorCounts, MonitorRow, MonitorView, MonitorsView, OverlayChange, ProbeRow, ProbesView,
-  EvalGradesView, ExperimentView, QualityEvent, QualityHead, QualityHubView, QualityOwner, RunSummary, RunView, ScoreCell, Scorecard, QualityWindow, SessionCase, SessionQualityView, Trend, Trigger, UngradedMatch, When,
+  JudgedWindow, Judge, Matcher, MeanN, Monitor, MonitorCounts, MonitorRow, MonitorView, MonitorsView, OverlayChange, ProbeDetailView, ProbeRow, ProbesView,
+  EvalGradesView, ExperimentView, QualityEvent, QualityHead, QualityHubView, QualityOwner, ReplayGrade, RunSummary, RunView, ScoreCell, Scorecard, QualityWindow, SessionCase, SessionQualityView, Trend, Trigger, UngradedMatch, When,
 } from '../qualityViews';
 import type {
   WireCheck, WireCondition, WireExperimentCases, WireExperimentReport, WireEvalPage, WireEvalsMatrix, WireExperimentRow, WireExperimentRows, WireGradeRow, WireHeatmap, WireHub,
@@ -957,6 +957,69 @@ export async function benchmarksView(app: string): Promise<BenchmarksView> {
 
 export async function probesView(app: string): Promise<ProbesView> {
   return probesViewOf(app, await api<WireProbes>(`${root(app)}/probes`), now());
+}
+
+export async function probeDetailView(app: string, id: string): Promise<ProbeDetailView> {
+  const instant = now();
+  const [list, run] = await Promise.all([
+    api<WireProbes>(`${root(app)}/probes`),
+    api<WireRunView>(`${root(app)}/runs/${encodeURIComponent(id)}`),
+  ]);
+  const head = headOf(app, run);
+  const existing = list.items.find((x) => x.id === id);
+  const probeArm = run.arms.find((a) => a.name === 'probe') ?? run.arms[run.arms.length - 1];
+  const caseId = run.cases[0];
+  const cell = caseId && probeArm
+    ? await api<WireCellPage>(`${root(app)}/runs/${encodeURIComponent(id)}/${encodeURIComponent(caseId)}/${encodeURIComponent(probeArm.name)}`)
+    : undefined;
+  const grades: ReplayGrade[] | undefined = cell
+    ? cell.grades.map((g) => ({
+      eval: g.eval,
+      version: version(g.version),
+      scalar: g.value ?? 0,
+      threshold: 0.8,
+      measures: Object.entries(g.measures ?? {}).map(([name, value]) => ({ name, value })),
+      checks: {
+        passed: g.checks.filter((c) => c.status === 'pass').length,
+        failed: g.checks.filter((c) => c.status === 'fail').map((c) => c.name),
+      },
+      ...(g.judge?.reason ? { reasoning: g.judge.reason } : g.error ? { reasoning: `The grade could not be taken: ${g.error}.` } : {}),
+      cost: g.cost_micros,
+    }))
+    : undefined;
+  const baseProbe: ProbeRow = existing
+    ? probeRowOf(existing)
+    : {
+      id: run.head.id,
+      ...(run.head.created_by ? { by: run.head.created_by } : {}),
+      at: run.head.created_at,
+      status: run.head.status === 'done' ? 'done' : run.head.status === 'failed' || run.head.status === 'cancelled' ? 'failed' : 'running',
+      session: sessionOf(cell?.case.session ?? ''),
+      ...(cell?.case.at !== undefined ? { position: cell.case.at } : {}),
+      revision: rev(probeArm?.revision ?? 1),
+      changes: changesOf(probeArm?.overlay),
+      cost: run.head.cost_micros,
+      kept: null,
+    };
+  const forkLines = linesOf(cell?.transcripts.arm ?? null);
+  const origLines = linesOf(cell?.transcripts.original ?? null);
+  const baseLines = cell?.transcripts.baseline ? linesOf(cell.transcripts.baseline) : undefined;
+  const divergence = cell?.first_divergence ?? cell?.compare?.first_difference;
+  return {
+    asOf: instant,
+    head,
+    probe: {
+      ...baseProbe,
+      ...(grades && grades.length > 0 ? { grades } : {}),
+    },
+    ...(cell?.replay.session ? { replaySession: cell.replay.session } : {}),
+    ...(divergence !== undefined ? { divergence } : {}),
+    transcripts: {
+      original: origLines,
+      ...(baseLines && baseLines.length > 0 ? { baseline: baseLines } : {}),
+      fork: forkLines,
+    },
+  };
 }
 
 export async function sessionQuality(app: string, id: string): Promise<SessionQualityView> {

@@ -23,6 +23,7 @@ import { sessionOverview } from './session';
 import { argsPreviewOf, previewOf } from '../ledgerPreview';
 import type { SessionOverviewView } from '../views';
 import { codingExchange, codingLedger, codingStepDetail, isCodingSession } from './ledgerCoding';
+import { enrichSupportStepDetail, supportExchangeOf } from './ledgerSupportExchanges';
 import { isTeamSession, teamLedger, teamStepDetail } from './ledgerTeam';
 import { storyOf, withActivity } from './activityStories';
 import type {
@@ -577,7 +578,12 @@ export async function ledgerPageStep(id: string, step: number, now: number = Dat
     if (!d) throw noStep(step);
     return d;
   }
-  if (!isCodingSession(id)) return ledgerStep(id, step, now, rnd);
+  if (!isCodingSession(id)) {
+    const v = await sessionLedger(id, now, rnd);
+    const d = stepDetailOf(v, step, storeOf(id));
+    if (!d) throw noStep(step);
+    return enrichSupportStepDetail(v, d, stepTraceOf(v, step, storeOf(id))) as LedgerStepDetail;
+  }
   const d = codingStepDetail(codingLedger(id, await sessionOverview(id, now, rnd)), step);
   if (!d) throw noStep(step);
   return d;
@@ -592,9 +598,16 @@ export async function ledgerPageTrace(id: string, step: number, now: number = Da
   return t;
 }
 
-/** A model call's exchange, either story: the coding session keeps them; the support session's node has them off. */
+/** A model call's exchange, either story: coding and support steps 5+ keep them; support steps 1–4 have them off. */
 export async function ledgerExchange(id: string, ref: string, now: number = Date.now(), rnd: () => number = Math.random): Promise<ModelExchange> {
-  const x = isCodingSession(id) ? codingExchange(codingLedger(id, await sessionOverview(id, now, rnd)), ref) : undefined;
-  if (!x) throw new ViewError({ code: 'not_found.exchange', reason: `the session keeps no exchange ${ref}` });
-  return x;
+  if (isCodingSession(id)) {
+    const x = codingExchange(codingLedger(id, await sessionOverview(id, now, rnd)), ref);
+    if (x) return x;
+  } else if (!isTeamSession(id)) {
+    const v = await sessionLedger(id, now, rnd);
+    const store = storeOf(id);
+    const x = supportExchangeOf(v, ref, (s) => stepDetailOf(v, s, store), (s) => stepTraceOf(v, s, store));
+    if (x) return x;
+  }
+  throw new ViewError({ code: 'not_found.exchange', reason: `the session keeps no exchange ${ref}` });
 }

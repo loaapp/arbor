@@ -121,7 +121,7 @@ function Fact({ children }: { children: ReactNode }) {
 
 /** A value's parts on one line with a middot between them; a part that starts a line has its middot clipped. */
 function Parts({ children }: { children: ReactNode }) {
-  return <span className={s.parts}><span className={s.partsIn}>{children}</span></span>;
+  return <span className={s.parts}><span className={s.partsIn} data-slot="parts">{children}</span></span>;
 }
 
 /* Needs me: the sessions' items and the attention items, as one count; the environment's own as the list. */
@@ -194,12 +194,12 @@ function Band({ home, attention, needs }: { home: EnvHomeView; attention: EnvAtt
   const n = needs.length;
   const oldest = needs[0];
   return (
-    <section className={s.band} aria-label="Status">
+    <section className={s.band} data-slot="band" aria-label="Status">
       <Panel surface="none" label="Apps">
         <AppsCard home={home} attention={attention} />
       </Panel>
       <div className={s.metrics}>
-        <CardGrid label="Metrics">
+        <CardGrid label="Metrics" columns={4}>
           <Card cols={2} rows={2}>
             <Panel surface="panel" padding="md" label="Spend today">
               <div className={cn(s.stat, s.cost)}>
@@ -262,14 +262,28 @@ function oldestWhere(n: Need): string {
 function Hours({ hourly }: { hourly: readonly number[] }) {
   const peak = Math.max(...hourly, 1);
   const now = hourly.length - 1;
+  const caps = hourly.map((v, i) => {
+    const y = (48 - Math.max(0.5, (v / peak) * 46)).toFixed(2);
+    return `M${(i * 10 + 1.5).toFixed(1)} ${y}H${(i * 10 + 8.5).toFixed(1)}`;
+  }).join(' ');
+  const curve = hourly.map((v, i) => {
+    const x = (i * 10 + 5).toFixed(1);
+    const y = (48 - Math.max(0.5, (v / peak) * 46)).toFixed(2);
+    return `${i === 0 ? 'M' : 'L'}${x} ${y}`;
+  }).join(' ');
   return (
-    <div className={s.hours}>
-      <svg className={s.bars} viewBox="0 0 240 48" preserveAspectRatio="none" role="img" aria-label={`spend by the hour across apps, ${hourly.length} hours so far today`}>
+    <div className={s.hours} data-slot="hours-wrap">
+      <svg className={s.bars} data-slot="hours" viewBox="0 0 240 48" preserveAspectRatio="none" role="img" aria-label={`spend by the hour across apps, ${hourly.length} hours so far today`}>
+        <line data-slot="hours-grid" x1="0" x2="240" y1="16" y2="16" vectorEffect="non-scaling-stroke" />
+        <line data-slot="hours-grid" x1="0" x2="240" y1="32" y2="32" vectorEffect="non-scaling-stroke" />
+        <line data-slot="hours-peak" x1="0" x2="240" y1="2" y2="2" vectorEffect="non-scaling-stroke" />
         {hourly.map((v, i) => {
           const h = Math.max(0.5, (v / peak) * 46);
           return <rect key={i} x={i * 10 + 1.5} y={48 - h} width={7} height={h} data-now={i === now || undefined} />;
         })}
-        <line x1="0" x2="240" y1="47.75" y2="47.75" vectorEffect="non-scaling-stroke" />
+        <path data-slot="hours-curve" d={curve} fill="none" vectorEffect="non-scaling-stroke" />
+        <path data-slot="hours-caps" d={caps} fill="none" vectorEffect="non-scaling-stroke" />
+        <line data-slot="hours-axis" x1="0" x2="240" y1="47.75" y2="47.75" vectorEffect="non-scaling-stroke" />
       </svg>
       <span className={s.axis} aria-hidden="true">
         <Text size="2xs" tone="tertiary" tnum>00:00</Text>
@@ -312,8 +326,8 @@ function AppsCard({ home, attention }: { home: EnvHomeView; attention: EnvAttent
   const rows = all.slice(0, APPS_SHOWN);
   const rest = all.length - rows.length;
   return (
-    <div className={s.appsCard}>
-      <span className={s.cardHead}>
+    <div className={s.appsCard} data-slot="roster-card">
+      <span className={s.cardHead} data-slot="card-head">
         <Label as="h2">Apps</Label>
         <a className={s.link} href={href(routes.envPage('apps'))}>All apps</a>
       </span>
@@ -360,8 +374,8 @@ function NeedsMe({ needs, inApps, now }: { needs: AttentionItem[]; inApps: numbe
   // nothing waits anywhere: no heading and no "nothing" line (the band's count already says 0)
   if (n === 0 && inApps === 0) return null;
   return (
-    <section className={cn(s.needs, n > 0 && s.waiting)} aria-labelledby="env-needs" data-waiting={n > 0 || undefined}>
-      <div className={s.blockHeadStart}>
+    <section className={cn(s.needs, n > 0 && s.waiting)} data-slot={n > 0 ? 'needs-deck' : undefined} aria-labelledby="env-needs" data-waiting={n > 0 || undefined}>
+      <div className={s.blockHeadStart} data-slot="needs-head">
         <Title level="section" id="env-needs">Needs me</Title>
         <Text size="sm" weight={n > 0 ? 'medium' : 'normal'} tone={n > 0 ? 'warn' : 'tertiary'} tnum>
           {n === 0 ? 'nothing in the environment' : `${n} in the environment`}

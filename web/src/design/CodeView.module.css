@@ -1,0 +1,26 @@
+/* Read-only code viewer fallback while Monaco lazy-loads (and in headless tests). */
+.plain {
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--paper);
+  border: var(--border-1) solid var(--row-edge);
+  border-radius: var(--radius-surface);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-sm);
+  color: var(--ink);
+  overflow-x: auto;
+  white-space: pre;
+  min-width: 0;
+}
+
+.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.frameless {
+  border: 0;
+  border-radius: 0;
+}

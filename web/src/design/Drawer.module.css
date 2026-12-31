@@ -18,6 +18,15 @@
   box-shadow: var(--shadow-modal);
   outline: none;
 }
+:global([data-edition]) .panel {
+  width: min(100%, calc(var(--width-form) + var(--space-16)));
+  margin: var(--space-2);
+  height: calc(100% - var(--space-4));
+  background: var(--paper-float);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-canvas);
+  backdrop-filter: var(--drawer-backdrop);
+}
 
 /* The head: the eyebrow line (the kind; Open page and the close at the right), the title row, the tabs. */
 .head {
@@ -65,21 +74,55 @@
   min-height: 0;
   overflow: auto;
   box-sizing: border-box;
-  padding: var(--space-5);
+  padding: var(--space-4) var(--space-5);
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 .section { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.sectionHead { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.sectionHead { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 
-/* the facts: label · value rows, the quiet definition list */
-.facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); align-items: baseline; }
+/* the facts: label · value rows, ruled cleanly with hairlines */
+.facts { margin: 0; display: grid; grid-template-columns: var(--space-20) minmax(0, 1fr); column-gap: var(--space-3); align-items: baseline; }
 .facts > dd, .fact > dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.fact { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
+.fact {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  padding-block: var(--space-15);
+  border-bottom: var(--border-1) solid var(--row-edge);
+}
+.fact:first-child { padding-top: 0; }
 
-/* the figures: small Figures in a row, unboxed */
-.figures { display: flex; flex-wrap: wrap; gap: var(--space-5) var(--space-10); }
+/* the figures: unboxed 2-column hairline matrix (never individual card boxes, no orphan holes) */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: var(--border-1) solid var(--row-edge);
+  border-bottom: var(--border-1) solid var(--row-edge);
+}
+.figures > * {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-1) solid var(--row-edge);
+}
+.figures > *:nth-child(odd) {
+  padding-inline-start: 0;
+}
+.figures > *:nth-child(even) {
+  padding-inline-end: 0;
+  border-inline-start: var(--border-1) solid var(--row-edge);
+}
+.figures > *:last-child,
+.figures > *:nth-last-child(2):nth-child(odd) {
+  border-bottom: 0;
+}
+.figures > *:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  padding-inline-end: 0;
+}
 
 /* a list: rows ruled between them, never above the first or under the last */
 .list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }

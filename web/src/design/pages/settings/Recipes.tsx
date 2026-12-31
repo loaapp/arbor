@@ -21,7 +21,7 @@
  * a client id when one was registered by hand, else the node discovers and
  * registers; a refusal (503 unavailable.connection_recipe) shows its reason.
  */
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import {
   Button, CodeList, Drawer, DrawerBody, DrawerFoot, DrawerForm, DrawerHead, DrawerSection, Field, Label, Segmented, Status, Tag, Text, TextInput, Time, Tooltip, type StatusTone,
 } from '../..';
@@ -188,7 +188,7 @@ export function recipeRefusals(name: string, p: RecipePut): Record<string, strin
   return out;
 }
 
-function RecipeForm({ recipe, onDone }: { recipe?: Recipe; onDone: () => void }) {
+export function RecipeForm({ recipe, onDone, footerStart }: { recipe?: Recipe; onDone: () => void; footerStart?: ReactNode }) {
   const [source] = useSource();
   const refresh = useRefresh(KEY);
   const [name, setName] = useState(recipe?.name ?? '');
@@ -261,6 +261,7 @@ function RecipeForm({ recipe, onDone }: { recipe?: Recipe; onDone: () => void })
       </DrawerBody>
       <DrawerFoot label="Recipe actions" note={recipe?.shipped ? 'A put replaces the shipped template; the node will not load it over yours.' : undefined}>
         <Button type="submit" variant="primary" disabled={busy || Object.keys(refusals).length > 0}>Put the recipe</Button>
+        {footerStart}
       </DrawerFoot>
     </DrawerForm>
   );

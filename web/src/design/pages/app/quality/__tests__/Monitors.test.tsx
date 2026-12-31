@@ -73,29 +73,30 @@ describe('the monitor', () => {
     expect(title.parentElement!.previousElementSibling!.textContent).toBe('App · Quality · Monitor');
     fireEvent.click(within(within(header).getByRole('group', { name: 'Monitor actions' })).getByRole('button', { name: 'Turn off' }));
     expect(log.mock.calls[0]![0]).toBe('[console] turn the monitor off → quality.monitor.off');
-    const parts = screen.getByRole('heading', { name: 'The policy, in four parts' }).parentElement!;
-    expect(Array.from(parts.querySelectorAll('dt'), (d) => d.textContent)).toEqual(['Which sessions', 'How many', 'Which evals', 'When']);
+    const parts = screen.getByRole('heading', { name: 'Sampling policy' }).parentElement!;
+    expect(Array.from(parts.querySelectorAll('dt'), (d) => d.textContent)).toEqual(['Session filter', 'Sample rate & cap', 'Evaluations', 'Trigger timing']);
     expect(within(parts).getByText('24h after the match, or at close')).toBeTruthy();
   });
 
-  it('its evals this week, its days (7, then 30), its due list soonest first, its grades, the recipe', async () => {
+  it('eval scores, daily volume (7, then 30), pending queue soonest first, grades, the recipe', async () => {
     renderAt('/apps/support/quality/monitors/live-sample?source=mock', <AppMonitor name="support" id="live-sample" />);
-    const evals = (await screen.findByRole('heading', { name: 'Its evals this week' })).parentElement!;
+    const evals = (await screen.findByRole('heading', { name: 'Eval scores (7 days)' })).parentElement!;
     expect(within(evals).getAllByRole('link').map((a) => a.textContent)).toEqual(['triage-handoff', 'first-reply']);
     expect(screen.getByRole('img', { name: 'graded, clipped and due by day over 7 days' })).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: '30 days' }));
     expect(screen.getByRole('img', { name: 'graded, clipped and due by day over 13 days' })).toBeTruthy();
-    expect(screen.getByText('13 days: the monitor is that old.')).toBeTruthy();
+    expect(screen.getByText('13 days recorded since monitor creation.')).toBeTruthy();
     expect(screen.getByText('6 waiting')).toBeTruthy();
     expect(screen.getAllByText(/^matched at \d\d:\d\d$/).length).toBe(6);
     const grades = screen.getByRole('table', { name: "live-sample's recent grades" });
     expect(within(grades).getAllByRole('row').length).toBe(13);
+    fireEvent.click(screen.getByRole('button', { name: 'Guide & CLI…' }));
     expect(screen.getByText('arbor quality monitor set live-sample --app support --sample 0.1 --ceiling 3 --trigger after:24h --evals triage-handoff,first-reply')).toBeTruthy();
   });
 
-  it('an on-match monitor has nothing due; the reasons in words', async () => {
+  it('an on-match monitor has nothing pending; the reasons in words', async () => {
     renderAt('/apps/support/quality/monitors/every-lookup?source=mock', <AppMonitor name="support" id="every-lookup" />);
-    expect(await screen.findByText(/Nothing waits: this monitor grades as soon as a match is made/)).toBeTruthy();
+    expect(await screen.findByText(/Nothing pending: this monitor grades immediately on match/)).toBeTruthy();
     const s = { id: 'x', label: 'x' };
     expect(dueWords({ session: s, eval: 'e', reason: { kind: 'at_close' } })).toBe('waits for the session to close');
     expect(dueWords({ session: s, eval: 'e', reason: { kind: 'quiet', since: new Date(2026, 10, 7, 15, 24).toISOString() } })).toBe('quiet since 15:24');

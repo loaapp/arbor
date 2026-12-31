@@ -8,7 +8,8 @@
   box-sizing: border-box;
   width: var(--rail-width);
   min-width: 0;
-  border-inline-end: var(--border-1) solid var(--rule);
+  background: var(--rail-surface);
+  border-inline-end: var(--border-1) solid var(--rail-edge);
 }
 
 .head {
@@ -72,8 +73,43 @@
   background: var(--accent);
 }
 
-/* The foot: the global context at the bottom (the theme switch; the signed-in identity later), aligned with the nav's text. */
-.foot { margin-top: auto; padding: var(--space-4); }
+:global([data-edition]) .head {
+  border-bottom-color: transparent;
+  padding-bottom: 0;
+}
+:global([data-edition]) .list {
+  padding: var(--space-2);
+  gap: var(--space-05);
+}
+:global([data-edition]) .item {
+  min-height: calc(var(--control-md) + var(--space-1));
+  padding-inline: var(--space-3);
+  border: var(--border-1) solid transparent;
+  border-radius: var(--radius-control);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+:global([data-edition]) .current,
+:global([data-edition]) .current:hover {
+  color: var(--ink);
+  border-color: var(--current-edge);
+  box-shadow: var(--shadow-raise);
+  font-weight: var(--weight-heavy);
+}
+:global([data-edition]) .current::before {
+  display: none;
+}
+
+/* The foot: the global context at the bottom (the theme and edition switches; the signed-in identity later), aligned with the nav's text. */
+.foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-15);
+  padding: var(--space-3) var(--space-4);
+}
 
 /* More of the level under the nav, set apart by space, not a rule. */
 .extra { padding: var(--space-6) var(--space-4) var(--space-4); min-width: 0; }
@@ -115,7 +151,8 @@
   .rail, .collapsed { width: var(--rail-width); align-items: stretch; border-inline-end: 0; overflow-y: auto; }
   .collapsed .head { justify-content: flex-start; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-bottom: var(--border-1) solid var(--rule); }
   .collapsed .headText, .collapsed .nav { display: block; }
-  .collapsed .extra, .collapsed .foot { display: block; }
+  .collapsed .extra { display: block; }
+  .collapsed .foot { display: flex; }
   .toggle, .grip { display: none; }
 }
 

@@ -2,60 +2,30 @@
  * A revision's page (docs/2026-11-07-design-console-pages.md §3.7.4: `…/revisions/rN`, and
  * `…/revisions/draft`, the same page in two states). It reads
  * view/revisions/{rN} (docs/2026-11-08-design-console-views.md §4; data/revisionsViews.ts).
- *
- *   head      the eyebrow `App · Revision` (`App · Draft`), the title `r2`
- *             with the release it pins as a tag and the labels and ingresses
- *             pointing at it, one fact line (published when and by whom, the
- *             parent, the build's digest short, the sessions pinned, the
- *             release as a link to its drawer, Releases with its count), the
- *             publisher's note, the intro (what a revision is; the draft's,
- *             what the draft is); the draft's head carries Publish and Discard
- *   warnings  what it was published with (the draft: what publishing warns
- *             of, and what refuses it)
- *   the tree  the dominant: the configuration's flat keys grouped by their
- *             first segment into collapsible groups, each folded into a tree
- *             (pages/app/configTree.ts); `role.*` is the Access group, each
- *             role read as a sentence beside what the release declares. A
- *             key's row: the key in the mono, its value short (a long or
- *             object value behind the row's chevron, in a read-only
- *             JsonInput), the document its value comes from as a quiet tag
- *             (default, environment, override), and a mark where it differs
- *             from the parent (the draft: staged). The chevron opens the
- *             key's facts: its sentence, the default beside an override, the
- *             parent's value, Settings for a key this environment sets, the
- *             prompt's text for a `prompt.<id>`, and how to change it: a
- *             prompt for a coding agent with its `arbor settings set` line
- *             (the kit's AgentPrompt). The tree's head carries *How do I
- *             change this?* (ChangeGuide, ?peek=change:config).
- *             *Only changes* keeps the rows that differ. `?key=` highlights a
- *             key and opens it (the search over keys lands here)
- *   foot      Releases, the child list, with its count
- *
- * Drawers (?peek=): release:<v> (depth three: the release's head and files,
- * Open page), prompt:<id> (the text), publish and discard (the draft's).
- *
- * What a source leaves out (the API's view/configuration carries no publish
- * facts, build, labels, ingresses, sessions, warnings, roles or prompts, and
- * no key's origin or sentence) the page leaves out rather than drawing blank.
- *
- * Responsive: at 768 the origin tag moves under the value; at 390 a key's
- * row keeps its key and value on the first line and the tags under them.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AgentPrompt, ChangeGuide, Drawer, DrawerBody, DrawerHead, EntityRef, Icon, IdTag, JsonInput, Label, Switch, Tag, Text, Title, TreeBranch, type TagTone,
+  AgentPrompt, Button, ChangeGuide, Drawer, DrawerBody, DrawerHead, EntityRef,
+  Icon, JsonInput, Label, Switch, Tag, Text, TextInput, Title, TreeBranch,
+  type TagTone,
 } from '../..';
-import { Alert, ChevronDown, ChevronRight } from '../../icons';
+import { Alert, ChevronDown, ChevronRight, Search } from '../../icons';
 import { cn } from '../../cn';
 import { formatRelative } from '../../values/format';
 import { useQueryState } from '../../console/query';
 import { useView } from '../../data/useView';
 import { revisionLoaders } from '../../data/revisions';
 import type { ConfigKey, KeyValue, RevisionView, SettingsOrigin } from '../../data/revisionsViews';
-import { routes } from '../../console/paths';
+import { href, routes } from '../../console/paths';
 import { ViewFailed, ViewLoading } from '../../console/ViewState';
-import { accessSentence, groupsOf, isLong, jsonOf, placed, shortValue, type ConfigGroup, type TreeItem } from './configTree';
-import { DiscardForm, DraftVerbs, Fact, PEEK, PageHead, Parts, PublishForm, RouteLink, VIA_CLI, revisionsRoutes, stageSteps } from './RevisionsCommon';
+import {
+  accessSentence, groupsOf, isLong, jsonOf, placed, shortValue,
+  type ConfigGroup, type TreeItem,
+} from './configTree';
+import {
+  DiscardForm, DraftVerbs, Fact, PEEK, PageHead, Parts, PublishForm, RouteLink,
+  VIA_CLI, revisionsRoutes, stageSteps,
+} from './RevisionsCommon';
 import { ReleaseDrawer } from './Releases';
 import s from './Revisions.module.css';
 
@@ -84,7 +54,37 @@ export function RevisionBody({ view }: { view: RevisionView }) {
   const changed = view.keys.filter((k) => k.change).length;
   const release = /^release:(.+)$/.exec(peek)?.[1];
   const prompt = /^prompt:(.+)$/.exec(peek)?.[1];
-  const groups = useMemo(() => groupsOf(view.keys, { onlyChanges }), [view.keys, onlyChanges]);
+
+  const [filter, setFilter] = useState('');
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+
+  const needle = filter.trim().toLowerCase();
+  const filteredKeys = useMemo(() => {
+    if (!needle) return view.keys;
+    return view.keys.filter((k) => (
+      k.key.toLowerCase().includes(needle)
+      || shortValue(k.effective).toLowerCase().includes(needle)
+      || (k.description ?? '').toLowerCase().includes(needle)
+    ));
+  }, [view.keys, needle]);
+
+  const groups = useMemo(() => groupsOf(filteredKeys, { onlyChanges }), [filteredKeys, onlyChanges]);
+  const allClosed = groups.length > 0 && groups.every((g) => closed.has(g.name));
+
+  const toggleGroup = (name: string) => {
+    setClosed((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    if (allClosed) setClosed(new Set());
+    else setClosed(new Set(groups.map((g) => g.name)));
+  };
+
   return (
     <div className={s.page}>
       <PageHead
@@ -104,7 +104,7 @@ export function RevisionBody({ view }: { view: RevisionView }) {
             ? <span>{draft ? 'based on' : 'parent'} <EntityRef kind="revision" app={app} id={h.parent} weight="medium" /></span>
             : <span>the first revision</span>}
           <span>release <EntityRef kind="release" app={app} id={h.release} weight="medium" peek={() => q.set({ [PEEK]: `release:${h.release}` })} /></span>
-          {h.build && <span className={s.factTag}>build <IdTag id={h.build.replace(/^sha256:/, '')} copy={false} /></span>}
+          {h.build && <span>build <Text mono size="xs" tone="secondary">{h.build.replace(/^sha256:/, '').slice(0, 8)}</Text></span>}
           {!draft && h.sessions && <span><Fact>{h.sessions.pinned}</Fact> sessions pinned, <Fact>{h.sessions.running}</Fact> running</span>}
           {draft && h.next && <span>publishes as <Fact>{h.next}</Fact></span>}
           <span><RouteLink to={revisionsRoutes.releases(app)}>{h.releases !== undefined ? `Releases (${h.releases})` : 'Releases'}</RouteLink></span>
@@ -114,36 +114,114 @@ export function RevisionBody({ view }: { view: RevisionView }) {
         actionsLabel="Draft actions"
         actions={draft && h.next ? <DraftVerbs next={h.next} blocked={(h.blocks ?? []).length > 0} onPublish={() => q.set({ [PEEK]: 'publish' })} onDiscard={() => q.set({ [PEEK]: 'discard' })} /> : undefined}
       />
+
       {((h.warnings ?? []).length > 0 || (h.blocks ?? []).length > 0) && (
         <ul className={s.notes} aria-label={draft ? 'Before publishing' : 'Published with'}>
-          {(h.blocks ?? []).map((b) => <li key={b} className={s.blockNote}><Text size="sm" tone="bad">Refuses to publish: {b}</Text></li>)}
-          {(h.warnings ?? []).map((w) => <li key={w} className={s.warnNote}><span className={s.warnIcon}><Icon icon={Alert} size="sm" /></span><Text size="sm" tone="secondary">{draft ? w : `Published with a warning: ${w}`}</Text></li>)}
+          {(h.blocks ?? []).map((b) => (
+            <li key={b} className={cn(s.statusRibbon, s.badRibbon)}>
+              <span className={s.badIcon}><Icon icon={Alert} size="sm" /></span>
+              <Text size="sm" tone="bad">Refuses to publish: {b}</Text>
+            </li>
+          ))}
+          {(h.warnings ?? []).map((w) => (
+            <li key={w} className={cn(s.statusRibbon, s.warnRibbon)}>
+              <span className={s.warnIcon}><Icon icon={Alert} size="sm" /></span>
+              <Text size="sm" tone="secondary">{draft ? w : `Published with a warning: ${w}`}</Text>
+            </li>
+          ))}
         </ul>
       )}
+
       <section className={s.block} aria-labelledby="rev-config">
-        <div className={s.blockHead}>
-          <div className={s.blockHeadStart}>
-            <Title level="section" id="rev-config">Configuration</Title>
-            <Text size="sm" tone="tertiary" tnum>
-              {view.keys.filter((k) => k.change !== 'removed').length} keys{h.parent ? ` · ${changed} ${draft ? 'staged' : 'changed'} against ${h.parent}` : ''}
-            </Text>
+        <div className={s.configToolbar}>
+          <div className={s.blockHead}>
+            <div className={s.blockHeadStart}>
+              <Title level="section" id="rev-config">Configuration</Title>
+              <Text size="sm" tone="tertiary" tnum>
+                {view.keys.filter((k) => k.change !== 'removed').length} keys{h.parent ? ` · ${changed} ${draft ? 'staged' : 'changed'} against ${h.parent}` : ''}
+              </Text>
+              <a className={s.ghostLinkBtn} href={href(revisionsRoutes.release(app, h.release))}>
+                Code {h.release} →
+              </a>
+            </div>
+            <span className={s.blockHeadEnd}>
+              <span className={s.configFilterWrap}>
+                <TextInput
+                  size="sm"
+                  icon={Search}
+                  placeholder="Filter keys or values…"
+                  aria-label="Filter configuration keys"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                />
+              </span>
+              {groups.length > 1 && (
+                <Button size="sm" variant="tertiary" onClick={toggleAll}>
+                  {allClosed ? 'Expand all' : 'Collapse all'}
+                </Button>
+              )}
+              {h.parent && <Switch checked={onlyChanges} onChange={(on) => q.set({ [ONLY]: on ? 'changes' : null }, { replace: true })} label={<Text size="sm">Only changes</Text>} />}
+              <ChangeGuide
+                title={`Change ${app}'s configuration`}
+                how={<>A key is changed by staging it into the draft with the Arbor CLI, then publishing the draft as the next revision; your coding agent can do both. A key this environment sets is changed on <RouteLink to={routes.appPage(app, 'settings')}>Settings</RouteLink> instead.</>}
+                steps={stageSteps(app, view.app.environment)}
+                open={peek === 'change:config'}
+                onOpen={() => q.set({ [PEEK]: 'change:config' })}
+                onClose={close}
+              />
+            </span>
           </div>
-          <span className={s.blockHeadEnd}>
-            {h.parent && <Switch checked={onlyChanges} onChange={(on) => q.set({ [ONLY]: on ? 'changes' : null }, { replace: true })} label={<Text size="sm">Only changes</Text>} />}
-            <ChangeGuide
-              title={`Change ${app}'s configuration`}
-              how={<>A key is changed by staging it into the draft with the Arbor CLI, then publishing the draft as the next revision; your coding agent can do both. A key this environment sets is changed on <RouteLink to={routes.appPage(app, 'settings')}>Settings</RouteLink> instead.</>}
-              steps={stageSteps(app, view.app.environment)}
-              open={peek === 'change:config'}
-              onOpen={() => q.set({ [PEEK]: 'change:config' })}
-              onClose={close}
-            />
-          </span>
+
+          {groups.length > 1 && (
+            <div className={s.groupPills}>
+              {groups.map((g) => (
+                <a
+                  key={g.name}
+                  href={`#sec-group-${g.name}`}
+                  className={cn(s.groupPill, g.changed > 0 && s.groupPillChanged)}
+                  onClick={() => {
+                    if (closed.has(g.name)) toggleGroup(g.name);
+                  }}
+                >
+                  <span>{g.title}</span>
+                  <span className={s.groupPillCount}>
+                    {g.count}{g.changed > 0 ? ` · ${g.changed}Δ` : ''}
+                  </span>
+                </a>
+              ))}
+            </div>
+          )}
         </div>
+
         {groups.length === 0
-          ? <Text tone="tertiary">{onlyChanges ? 'no key differs from the parent' : 'no keys'}</Text>
-          : <div className={s.groups}>{groups.map((g) => <Group key={g.name} group={g} view={view} highlight={highlight} onPrompt={(id) => q.set({ [PEEK]: `prompt:${id}` })} />)}</div>}
+          ? (
+            <div className={s.revCard}>
+              <div className={s.emptyBox}>
+                <Text tone="tertiary">
+                  {needle
+                    ? `no key matches “${filter.trim()}”`
+                    : onlyChanges ? 'no key differs from the parent' : 'no keys'}
+                </Text>
+              </div>
+            </div>
+          )
+          : (
+            <div className={s.groups}>
+              {groups.map((g) => (
+                <Group
+                  key={g.name}
+                  group={g}
+                  view={view}
+                  open={!closed.has(g.name) || needle.length > 0}
+                  onToggle={() => toggleGroup(g.name)}
+                  highlight={highlight}
+                  onPrompt={(id) => q.set({ [PEEK]: `prompt:${id}` })}
+                />
+              ))}
+            </div>
+          )}
       </section>
+
       <section className={s.foot} aria-label="Releases">
         <Text as="p" tone="secondary">
           <Label>Releases</Label>{' '}
@@ -151,6 +229,7 @@ export function RevisionBody({ view }: { view: RevisionView }) {
           {' '}· this {draft ? 'draft' : 'revision'} pins <EntityRef kind="release" app={app} id={h.release} weight="medium" />
         </Text>
       </section>
+
       <ReleaseDrawer app={app} version={release} onClose={close} />
       <Drawer open={!!prompt} onClose={close}>
         <DrawerHead kind="Prompt" title={prompt ?? ''} />
@@ -172,13 +251,18 @@ export function RevisionBody({ view }: { view: RevisionView }) {
   );
 }
 
-/* A group: its head (a disclosure) and its tree. */
+/* A group: its framed surface card, disclosure header, and tight ledger tree. */
 
-/** Whether a group holds a key. */
 const holds = (items: readonly TreeItem[], key: string): boolean => items.some((i) => (i.kind === 'leaf' ? i.key.key === key : holds(i.children, key)));
 
-function Group({ group: g, view, highlight, onPrompt }: { group: ConfigGroup; view: RevisionView; highlight?: string; onPrompt: (id: string) => void }) {
-  const [open, setOpen] = useState(true);
+function Group({ group: g, view, open, onToggle, highlight, onPrompt }: {
+  group: ConfigGroup;
+  view: RevisionView;
+  open: boolean;
+  onToggle: () => void;
+  highlight?: string;
+  onPrompt: (id: string) => void;
+}) {
   const shown = open || (highlight !== undefined && holds(g.items, highlight));
   const id = `group-${g.name}`;
   const draft = view.head.state === 'draft';
@@ -186,25 +270,25 @@ function Group({ group: g, view, highlight, onPrompt }: { group: ConfigGroup; vi
   const mapped = new Set(view.keys.filter((k) => k.key.startsWith('role.')).map((k) => k.key.slice('role.'.length)));
   const unmapped = access && view.roles ? view.roles.filter((r) => r.declared && !mapped.has(r.name)) : [];
   return (
-    <section className={s.group} aria-labelledby={id} data-group={g.name}>
-      <button type="button" className={s.groupHead} aria-expanded={shown} onClick={() => setOpen((o) => !o)}>
+    <section id={`sec-group-${g.name}`} className={cn(s.group, g.changed > 0 && s.groupChanged)} aria-labelledby={id} data-group={g.name}>
+      <button type="button" className={s.groupHead} aria-expanded={shown} onClick={onToggle}>
         <Icon icon={shown ? ChevronDown : ChevronRight} size="sm" />
         <span id={id} className={s.groupTitle}><Text weight="medium">{g.title}</Text></span>
         <Text mono size="xs" tone="tertiary">{g.name}.*</Text>
         <span className={s.groupCount}>
           <Text size="xs" tone="tertiary" tnum>{g.count} {g.count === 1 ? 'key' : 'keys'}</Text>
-          {g.changed > 0 && <Text size="xs" tone="accent" weight="medium" tnum>{g.changed} {draft ? 'staged' : 'changed'}</Text>}
+          {g.changed > 0 && <Tag tone="accent">{g.changed} {draft ? 'staged' : 'changed'}</Tag>}
         </span>
       </button>
       {shown && (
         <ul className={s.tree}>
-          {placed(g.items).map(({ item, ancestors, last }) => (
+          {placed(g.items).map(({ item, ancestors, last }, idx) => (
             item.kind === 'node'
               ? (
-                <li key={`node:${ancestors.length}:${item.label}:${item.children.length}`} className={s.treeRow}>
-                  <span className={s.treeLine}>
+                <li key={`node:${idx}:${ancestors.length}:${item.label}`} className={s.treeRow}>
+                  <span className={s.treeNodeLine}>
                     <TreeBranch ancestors={ancestors} last={last} />
-                    <span className={s.nodeLabel}><Text mono size="sm" tone="secondary">{item.label}</Text></span>
+                    <span className={s.nodeLabel}><Text mono size="xs" tone="tertiary">{item.label}</Text></span>
                   </span>
                 </li>
               )
@@ -213,7 +297,9 @@ function Group({ group: g, view, highlight, onPrompt }: { group: ConfigGroup; vi
         </ul>
       )}
       {shown && unmapped.length > 0 && (
-        <Text as="p" size="xs" tone="warn">Declared by the release, not in the role map: {unmapped.map((r) => r.name).join(', ')}</Text>
+        <div className={s.groupFootWarn}>
+          <Text as="p" size="xs" tone="warn">Declared by the release, not in the role map: {unmapped.map((r) => r.name).join(', ')}</Text>
+        </div>
       )}
     </section>
   );
@@ -227,7 +313,6 @@ const CHANGE: Record<NonNullable<ConfigKey['change']>, { tone: TagTone; word: st
   removed: { tone: 'bad', word: 'removed', draftWord: 'removed' },
 };
 
-/** A value as the recipe writes it: a string bare, anything else as compact JSON, quoted for the shell where it has to be. */
 function recipeValue(v: KeyValue | undefined): string {
   const raw = typeof v === 'string' ? v : JSON.stringify(v ?? null);
   return /^[\w.:@/${}-]+$/.test(raw) ? raw : `'${raw.replace(/'/g, `'\\''`)}'`;
@@ -251,26 +336,26 @@ function KeyRow({ label, k, ancestors, last, view, highlighted, onPrompt }: {
   return (
     <li ref={row} className={s.treeRow} data-changed={k.change} data-highlight={highlighted || undefined}>
       <span className={s.treeLine}>
-        <TreeBranch ancestors={ancestors} last={last} />
-        <span className={s.keyCells}>
+        <span className={s.keyLead}>
+          <TreeBranch ancestors={ancestors} last={last} />
           <button type="button" className={s.keyToggle} aria-expanded={open} aria-controls={open ? detailId : undefined} aria-label={k.key} title={k.description} onClick={() => setOpen((o) => !o)}>
             <Icon icon={open ? ChevronDown : ChevronRight} size="xs" />
-            <span className={cn(s.keyName, removed && s.struck)}><Text mono size="sm">{label}</Text></span>
+            <span className={cn(s.keyName, removed && s.struck)}><Text mono size="xs">{label}</Text></span>
           </button>
-          <span className={s.keyValue}><Text mono size="xs" tone={removed ? 'tertiary' : 'primary'} truncate>{removed ? shortValue(k.before) : shortValue(k.effective)}</Text></span>
-          <span className={s.keyTags}>
-            {k.origin && <Tag>{ORIGIN[k.origin]}</Tag>}
-            {k.change && <Tag tone={CHANGE[k.change].tone}>{draft ? CHANGE[k.change].draftWord : CHANGE[k.change].word}</Tag>}
-          </span>
-          {role !== undefined && !removed && (
-            <span className={s.sentence}>
-              <Text size="xs" tone="secondary">{accessSentence(role, k.effective)}</Text>
-              {view.roles && (declared?.declared
-                ? <Text size="xs" tone="tertiary">· declared by the release{declared.note ? `, ${declared.note}` : ''}</Text>
-                : <Text size="xs" tone="warn">· the release declares no such role</Text>)}
-            </span>
-          )}
         </span>
+        <span className={s.keyValue}><Text mono size="xs" tone={removed ? 'tertiary' : 'primary'} truncate>{removed ? shortValue(k.before) : shortValue(k.effective)}</Text></span>
+        <span className={s.keyTags}>
+          {k.origin && <Tag>{ORIGIN[k.origin]}</Tag>}
+          {k.change && <Tag tone={CHANGE[k.change].tone}>{draft ? CHANGE[k.change].draftWord : CHANGE[k.change].word}</Tag>}
+        </span>
+        {role !== undefined && !removed && (
+          <span className={s.sentence}>
+            <Text size="xs" tone="secondary">{accessSentence(role, k.effective)}</Text>
+            {view.roles && (declared?.declared
+              ? <Text size="xs" tone="tertiary">· declared by the release{declared.note ? `, ${declared.note}` : ''}</Text>
+              : <Text size="xs" tone="warn">· the release declares no such role</Text>)}
+          </span>
+        )}
       </span>
       {open && <KeyDetail id={detailId} k={k} view={view} depth={ancestors.length + 1} onPrompt={onPrompt} />}
     </li>

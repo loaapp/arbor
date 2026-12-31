@@ -25,10 +25,16 @@ import { formatMoney } from '../../values/format';
 import type { SpendChart as Chart, SpendSeries, SpendWindow, WindowTotal } from '../../data/spendViews';
 import s from './Spend.module.css';
 
-/** The windows as the cards write them (docs/2026-11-07-design-console-pages.md §3.3). */
-export const WINDOW_WORD: Record<SpendWindow, string> = { '24h': '1 d', '72h': '72 h', '7d': '7 d', '14d': '14 d', '1m': '1 m' };
+/** The windows spelled out in plain words (`1 day`, `72 hours`, `7 days`, `14 days`, `1 month`). */
+export const WINDOW_WORD: Record<SpendWindow, string> = {
+  '24h': '1 day',
+  '72h': '72 hours',
+  '7d': '7 days',
+  '14d': '14 days',
+  '1m': '1 month',
+};
 
-/** The window's prior span in words, for a change's foot: `the 7 d before`. */
+/** The window's prior span in words, for a change's foot: `the 7 days before`. */
 export const priorWords = (w: SpendWindow) => `the ${WINDOW_WORD[w]} before`;
 
 /** A change past this is an anomaly the strip marks (the card: "a window whose change is large"). */
@@ -122,21 +128,25 @@ export function SpendChart({ chart, window, label, linkFor }: SpendChartProps) {
   const plotW = Math.max(40, width - m.left - m.right);
   const plotH = height - m.top - m.bottom;
   const start = Date.parse(chart.start);
-  const top = niceMax(Math.max(1, ...series.flatMap((x) => [...x.buckets, ...x.prior])));
+  const peak = Math.max(0, ...series.flatMap((x) => [...x.buckets, ...x.prior]));
+  // Floor at 200 micros ($0.0002) so the 0.5 and 1.0 axis ticks never both round to "<$0.0001" when spend is zero.
+  const top = niceMax(Math.max(200, peak));
   const x = (i: number) => m.left + ((i + 0.5) * plotW) / Math.max(1, n);
   const y = (v: number) => m.top + plotH - (v / top) * plotH;
   const path = (vs: readonly number[]) => vs.map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
   const ticks = Math.max(1, Math.ceil(n / (width < 600 ? 4 : 6)));
 
   // the direct labels at the lines' ends, nudged apart, kept in the plot's height
-  const labels = direct ? endLabels(series.map((x0) => ({ key: x0.key, at: y(x0.buckets[n - 1] ?? 0) })), m.top + plotH) : [];
+  const labels = direct && n > 0 ? endLabels(series.map((x0) => ({ key: x0.key, at: y(x0.buckets[n - 1] ?? 0) })), m.top + plotH) : [];
 
   const pick = (e: PointerEvent<SVGRectElement>) => {
+    if (n === 0) return;
     const r = e.currentTarget.getBoundingClientRect();
     const i = Math.floor(((e.clientX - r.left) / Math.max(1, r.width)) * n);
     setAt(Math.min(n - 1, Math.max(0, i)));
   };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (n === 0) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
       const step = e.key === 'ArrowRight' ? 1 : -1;
@@ -167,9 +177,11 @@ export function SpendChart({ chart, window, label, linkFor }: SpendChartProps) {
         </li>
       </ul>
       <div className={s.readout} aria-live="polite">
-        {at === undefined
-          ? <Text size="xs" tone="tertiary">{n} {bucketNoun(chart.bucketMs)} · hover or use the arrow keys for a {bucketNoun(chart.bucketMs, 1)}'s money</Text>
-          : (
+        {n === 0
+          ? <Text size="xs" tone="tertiary">No spend recorded in the last {WINDOW_WORD[window]}</Text>
+          : at === undefined
+            ? <Text size="xs" tone="tertiary">{n} {bucketNoun(chart.bucketMs)} · hover or use the arrow keys for a {bucketNoun(chart.bucketMs, 1)}'s money</Text>
+            : (
             <>
               <Text size="xs" weight="medium" tnum>{bucketWords(start + at * chart.bucketMs, chart.bucketMs, true)}{at === n - 1 ? ' (filling)' : ''}</Text>
               {series.map((x0) => (
@@ -196,20 +208,20 @@ export function SpendChart({ chart, window, label, linkFor }: SpendChartProps) {
           ))}
           {series.map((x0) => <path key={`p-${x0.key}`} className={s.ghost} data-lane={x0.lane ?? 'rest'} d={path(x0.prior)} />)}
           {series.map((x0) => <path key={`c-${x0.key}`} className={s.line} data-lane={x0.lane ?? 'rest'} d={path(x0.buckets)} />)}
-          {series.map((x0) => (
+          {n > 0 && series.map((x0) => (
             <circle key={`f-${x0.key}`} className={s.filling} data-lane={x0.lane ?? 'rest'} cx={x(n - 1)} cy={y(x0.buckets[n - 1] ?? 0)} r={4} />
           ))}
           {labels.map((l) => {
             const x0 = series.find((q) => q.key === l.key)!;
             return <text key={`l-${l.key}`} className={s.endLabel} x={x(n - 1) + 10} y={l.at} dy="0.32em">{x0.label}</text>;
           })}
-          {at !== undefined && (
+          {n > 0 && at !== undefined && (
             <g>
               <line className={s.cross} x1={x(at)} x2={x(at)} y1={m.top} y2={m.top + plotH} />
               {series.map((x0) => <circle key={`h-${x0.key}`} className={s.mark} data-lane={x0.lane ?? 'rest'} cx={x(at)} cy={y(x0.buckets[at] ?? 0)} r={4} />)}
             </g>
           )}
-          <rect className={s.hit} x={m.left} y={m.top} width={plotW} height={plotH} onPointerMove={pick} onPointerLeave={() => setAt(undefined)} />
+          {n > 0 && <rect className={s.hit} x={m.left} y={m.top} width={plotW} height={plotH} onPointerMove={pick} onPointerLeave={() => setAt(undefined)} />}
         </svg>
       </div>
     </figure>

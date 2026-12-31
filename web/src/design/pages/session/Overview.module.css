@@ -8,7 +8,7 @@
   container: overview / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-10);
+  gap: var(--space-4);
   min-width: 0;
   max-width: var(--width-page);
 }
@@ -21,8 +21,8 @@
  */
 .band {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  align-items: start;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  align-items: stretch;
   gap: var(--space-4);
   min-width: 0;
 }
@@ -36,10 +36,20 @@
 /* a figure's card: the caption, the figure, then its line or its foot directly under; in a 2-row card the last pinned to the foot */
 .stat { display: flex; flex-direction: column; flex: 1; gap: var(--space-3); min-width: 0; }
 [data-rows="2"] .stat > :last-child { margin-top: auto; }
+:global([data-edition]) .stat > :last-child { margin-top: auto; }
 /* in a 2-row card the spend line is the chart: it takes the height the figure leaves (the stroke never scales, so it stays a hairline) */
 [data-rows="2"] .cost .spark { flex: 1 1 auto; height: auto; min-height: var(--space-6); margin-top: 0; }
 .spark { display: block; width: 100%; height: var(--space-6); overflow: visible; }
 .spark polyline { stroke: var(--ink-soft); stroke-width: var(--border-2); stroke-linejoin: round; stroke-linecap: round; }
+.spark [data-slot="spark-grid"],
+.spark [data-slot="spark-area"],
+.spark [data-slot="spark-dot"] {
+  display: none;
+}
+:global([data-edition]) .spark polyline {
+  stroke: var(--accent);
+  filter: var(--telemetry-glow);
+}
 .footLink {
   align-self: flex-start;
   font-family: var(--font-sans);
@@ -58,6 +68,28 @@
  * marks as empty rings overlapped by a quarter, each ringed in the paper so they read as a stack, and the count beyond the rows.
  */
 .peopleCard { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: 0 calc(var(--space-5) + var(--border-1)) calc(var(--space-5) + var(--border-1)) 0; }
+:global([data-edition]) .peopleCard {
+  position: relative;
+  box-sizing: border-box;
+  min-height: calc(var(--card-row) * 2 + var(--space-4));
+  padding: var(--space-4);
+  background: var(--panel-surface);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+}
+:global([data-edition]) .peopleCard::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--card-ornament);
+}
+:global([data-edition]) .crowd {
+  margin-top: auto;
+  padding-top: var(--space-1);
+}
 .peopleHead { display: flex; align-items: center; gap: var(--space-2); }
 /* one grid for the rows, each a subgrid of it, so the seats and the times line up as columns */
 .people {
@@ -70,9 +102,18 @@
   row-gap: var(--space-2);
 }
 .person { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; white-space: nowrap; }
-.personName { display: inline-flex; align-items: baseline; gap: var(--space-15); padding-inline-end: var(--space-2); }
-.personSeat { display: inline-flex; align-items: center; gap: var(--space-15); min-width: 0; padding-inline-start: var(--space-1); }
-.personWhen { justify-self: end; padding-inline-start: var(--space-3); }
+:global([data-edition]) .person {
+  padding: var(--space-05) var(--space-2);
+  margin-inline: calc(var(--space-2) * -1);
+  border-radius: var(--radius-control);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+:global([data-edition]) .person:hover {
+  background: var(--hover-surface);
+}
+.personName { display: inline-flex; align-items: baseline; gap: var(--space-1); }
+.personSeat { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.personWhen { justify-self: end; }
 /* a development node's View as, a column of its own at the row's end (data-dev: drawn only there) */
 .people[data-dev] { grid-template-columns: auto max-content minmax(0, 1fr) auto auto; }
 .personAct { justify-self: end; }
@@ -101,6 +142,20 @@
   border-radius: var(--radius-surface);
   border-inline-start: var(--border-2) solid var(--warn-ink);
   padding: var(--space-5);
+}
+:global([data-edition]) .waiting {
+  position: relative;
+  background: var(--warn-surface);
+  border: var(--border-1) solid var(--warn-edge);
+  box-shadow: var(--shadow-raise);
+}
+:global([data-edition]) .waiting::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--command-ornament);
 }
 .needsList {
   margin: 0;
@@ -158,9 +213,8 @@
   padding: 0;
   list-style: none;
   display: grid;
-  /* the name two shares; state, spend and last step one each, never narrower than their widest row */
-  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(max-content, 1fr));
-  column-gap: var(--space-6);
+  grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
+  column-gap: var(--space-3);
 }
 .node {
   grid-column: 1 / -1;
@@ -202,14 +256,77 @@
   line-height: var(--leading-sm);
 }
 .event + .event { border-top: var(--border-1) solid var(--row-edge); }
-.when { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.when { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; white-space: nowrap; }
 .what { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
 .stepLink { justify-self: end; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-soft); text-decoration: none; }
 .stepLink:hover { color: var(--ink); text-decoration: underline; }
 
-/* At or under 1100: the participants' card, then the metrics grid under it at the full width. */
-@container overview (max-width: 1100px) {
-  .band { grid-template-columns: minmax(0, 1fr); }
+/* At or under 900: the participants' card, then the metrics grid under it at the full width. */
+@container overview (max-width: 900px) {
+  .band, .foldGrid2 { grid-template-columns: minmax(0, 1fr); }
+  :global([data-edition]) .peopleCard { min-height: 0; }
+}
+@container overview (min-width: 901px) {
+  :global([data-edition]) .band {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  }
+  :global([data-edition]) .peopleCard {
+    min-height: calc(var(--card-row) * 2 + var(--space-4));
+  }
+}
+
+/* Framed surface cards and 2-column fold */
+.framedCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--panel-surface);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  min-width: 0;
+}
+
+.framedHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--border-1) solid var(--row-edge);
+}
+
+.framedBodyList {
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+.contextFoot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-top: auto;
+  padding: var(--space-2) var(--space-4);
+  border-top: var(--border-1) solid var(--row-edge);
+  background: var(--paper-soft);
+  border-bottom-left-radius: var(--radius-surface);
+  border-bottom-right-radius: var(--radius-surface);
+}
+
+.contextPill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-15);
+}
+
+.foldGrid2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: stretch;
+  min-width: 0;
 }
 
 /* 390: one column; the tree becomes its line of counts; the tail's rows on two lines. */

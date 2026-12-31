@@ -7,9 +7,14 @@
  * logs what it would call.
  */
 import type { ReactNode } from 'react';
-import { EntityRef, ActionBar, Cyanotype, Icon, IconButton, Label, Money, Status, Text, Time, Title, type StatusTone } from '../../..';
-import { Alert, Copy } from '../../../icons';
+import {
+  ActionBar, Button, Command, Cyanotype, Drawer, DrawerBody, DrawerHead,
+  DrawerSection, DrawerTabs, EntityRef, Icon, Label, Money,
+  PageHead as KitPageHead, PageIntro, Status, Text, Time, type StatusTone,
+} from '../../..';
+import { Alert } from '../../../icons';
 import { cn } from '../../../cn';
+import { useQueryState } from '../../../console/query';
 import { href, routes } from '../../../console/paths';
 import type { Grade, MeanN, QualityHead as Head } from '../../../data/qualityViews';
 import type { PageKey } from '../../../figure/plates';
@@ -37,35 +42,136 @@ export function AppState({ head }: { head: Head }) {
   return <Status tone={st.tone}>{st.word}</Status>;
 }
 
+export interface CliRecipeSet {
+  title: string;
+  note?: ReactNode;
+  lines: { what: string; line: string }[];
+}
+
 /**
- * The head: the eyebrow, the title row, the fact line, the action bar when the page has verbs; at its right the
- * page's cyanotype plate, as the kit's PageHead has its banner (as tall as the text, adding no height; gone at 768).
+ * The head: the eyebrow, the title row, the fact line, the action bar (plus
+ * Terminology / CLI recipes drawer triggers when guide or cli is supplied),
+ * and the banner.
  */
-export function QualityHead({ plate, eyebrow, title, marks, facts, actions, actionsLabel }: {
+export function QualityHead({ plate, eyebrow, title, marks, facts, intro, actions, actionsLabel, guide, guideTitle, cli }: {
   /** The page whose plate is the head's accent (figure/plates.ts). */
   plate: PageKey;
   eyebrow: string;
   title: ReactNode;
   marks?: ReactNode;
   facts: ReactNode;
+  intro?: ReactNode;
   actions?: ReactNode;
   actionsLabel?: string;
+  /** Optional terminology / reference body rendered inside the right-hand Guide drawer (?peek=guide). */
+  guide?: ReactNode;
+  guideTitle?: string;
+  /** Optional CLI commands rendered inside the right-hand CLI drawer (?peek=cli). */
+  cli?: CliRecipeSet;
 }) {
+  const qs = useQueryState();
+  const peek = qs.get(PEEK) ?? '';
+  const drawerMode = (peek === 'guide' && guide)
+    ? 'guide'
+    : (peek === 'cli' && cli)
+      ? 'cli'
+      : (peek === 'guide' && cli)
+        ? 'cli'
+        : (peek === 'cli' && guide)
+          ? 'guide'
+          : undefined;
+
+  const hasRef = Boolean(guide || cli);
+  const refButtons = hasRef ? (
+    actions ? (
+      <Button
+        size="sm"
+        variant="tertiary"
+        onClick={() => qs.set({ [PEEK]: cli ? 'cli' : 'guide' })}
+      >
+        {guide && cli ? 'Guide & CLI…' : cli ? 'CLI recipes…' : 'Terminology…'}
+      </Button>
+    ) : (
+      <>
+        {guide && (
+          <Button size="sm" variant="tertiary" onClick={() => qs.set({ [PEEK]: 'guide' })}>
+            Terminology…
+          </Button>
+        )}
+        {cli && (
+          <Button size="sm" onClick={() => qs.set({ [PEEK]: 'cli' })}>
+            CLI recipes…
+          </Button>
+        )}
+      </>
+    )
+  ) : null;
+
+  const mergedActions = (actions || refButtons) ? (
+    actions ? (
+      <span className={s.headActionCluster}>
+        {actions}
+        {refButtons}
+      </span>
+    ) : (
+      <ActionBar label={actionsLabel ?? 'Reference actions'}>{refButtons}</ActionBar>
+    )
+  ) : undefined;
+
   return (
-    <header className={s.headRow}>
-      <div className={s.head}>
-        <div className={s.titleBlock}>
-          <Label>{eyebrow}</Label>
-          <span className={s.title}>
-            <Title level="page">{title}</Title>
-            {marks}
-          </span>
-        </div>
-        <Text as="p" tone="secondary"><Parts>{facts}</Parts></Text>
-        {actions && <div className={s.actions}><ActionBar label={actionsLabel ?? 'Actions'}>{actions}</ActionBar></div>}
-      </div>
-      <div className={s.headPlate} aria-hidden="true"><Cyanotype page={plate} /></div>
-    </header>
+    <>
+      <KitPageHead
+        eyebrow={eyebrow}
+        title={title}
+        state={marks}
+        actions={mergedActions}
+        facts={<Text as="p" tone="secondary"><Parts>{facts}</Parts></Text>}
+        intro={intro !== undefined ? <PageIntro>{intro}</PageIntro> : undefined}
+        banner={<Cyanotype page={plate} />}
+      />
+      {hasRef && (
+        <Drawer open={drawerMode !== undefined} onClose={() => qs.close(PEEK)}>
+          <DrawerHead
+            kind="Quality Reference"
+            title={drawerMode === 'cli' ? (cli?.title ?? 'CLI recipes') : (guideTitle ?? 'Terminology & how it works')}
+          />
+          {guide && cli && drawerMode && (
+            <DrawerTabs
+              label="Reference section"
+              value={drawerMode}
+              onChange={(tab) => qs.set({ [PEEK]: tab }, { replace: true })}
+              options={[
+                { value: 'guide', label: 'Terminology' },
+                { value: 'cli', label: 'CLI recipes' },
+              ]}
+            />
+          )}
+          <DrawerBody>
+            {drawerMode === 'guide' && guide && (
+              <DrawerSection>
+                <div className={s.drawerTerms} role="note" aria-label="What this page shows">
+                  {guide}
+                </div>
+              </DrawerSection>
+            )}
+            {drawerMode === 'cli' && cli && (
+              <>
+                {cli.note && (
+                  <DrawerSection>
+                    <Text as="p" size="xs" tone="secondary">{cli.note}</Text>
+                  </DrawerSection>
+                )}
+                {cli.lines.map((l) => (
+                  <DrawerSection key={l.what} title={l.what}>
+                    <Command text={l.line} wrap label={`${l.what}: ${l.line}`} />
+                  </DrawerSection>
+                ))}
+              </>
+            )}
+          </DrawerBody>
+        </Drawer>
+      )}
+    </>
   );
 }
 
@@ -86,7 +192,7 @@ export function Fact({ children }: { children: ReactNode }) {
 
 /** A value's parts on one line with a middot between them; a part that starts a line has its middot clipped. */
 export function Parts({ children }: { children: ReactNode }) {
-  return <span className={s.parts}><span className={s.partsIn}>{children}</span></span>;
+  return <span className={s.parts}><span className={s.partsIn} data-slot="parts">{children}</span></span>;
 }
 
 /** An in-page link to a console route. */
@@ -94,38 +200,9 @@ export function RouteLink({ to, children, label }: { to: string; children: React
   return <a className={s.inlineLink} href={href(to)} aria-label={label}>{children}</a>;
 }
 
-/** The plain paragraph (the section's second explanation): prose width, the secondary ink, inline, never behind an icon. */
-export function Explain({ children, label }: { children: ReactNode; label?: string }) {
-  return <div className={s.explain} role="note" aria-label={label ?? 'What this page shows'}>{children}</div>;
-}
-
 /** A term's one-line explanation where it first appears: the term in the text's weight, the line after it. */
 export function Term({ term, children }: { term: string; children: ReactNode }) {
-  return <Text as="p" size="sm" tone="secondary"><Text size="sm" weight="medium">{term}.</Text> {children}</Text>;
-}
-
-/** The CLI's recipes: what the page does not do as a form, one line each with a copy button. */
-export function Recipes({ id, title, note, lines }: { id: string; title: string; note?: ReactNode; lines: { what: string; line: string }[] }) {
-  const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
-  return (
-    <section className={s.recipes} aria-labelledby={id}>
-      <div className={s.recipesHead}>
-        <Title level="section" id={id}>{title}</Title>
-        {note && <Text as="p" size="sm" tone="tertiary">{note}</Text>}
-      </div>
-      <ul className={s.recipeList}>
-        {lines.map((l) => (
-          <li key={l.what} className={s.recipe}>
-            <Text size="xs" tone="tertiary">{l.what}</Text>
-            <span className={s.recipeLine}>
-              <span className={s.recipeText}><Text size="xs" tone="secondary" mono>{l.line}</Text></span>
-              {clipboard && <IconButton size="sm" icon={Copy} label={`Copy the command: ${l.what}`} onClick={() => { void clipboard.writeText(l.line).catch(() => {}); }} />}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+  return <Text as="p" size="xs" tone="secondary"><Text size="xs" weight="medium">{term}.</Text> {children}</Text>;
 }
 
 const TONE_WORD: Record<CellTone, string> = {
@@ -189,7 +266,7 @@ export function GradesTable({ app, grades, asOf, label, thresholdOf, show = {} }
   if (grades.length === 0) return <Text as="p" tone="tertiary">No grades yet.</Text>;
   return (
     <div className={s.tableHost}>
-      <table className={s.table} aria-label={label}>
+      <table className={cn(s.table, s.ledgerTable)} aria-label={label}>
         <thead>
           <tr>
             <th scope="col" className={s.cWhen}><Label>When</Label></th>

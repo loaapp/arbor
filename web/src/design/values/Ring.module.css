@@ -1,6 +1,6 @@
 /* Ring: hairlines in the ink, an outline in the strong rule, a fraction's arc in the accent. Geometry is the SVG's; colour is here. */
 .ring { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; vertical-align: middle; color: var(--ink-soft); }
-.mark { flex: none; display: block; overflow: visible; }
+.mark { flex: none; display: block; overflow: visible; filter: var(--ring-glow); }
 .sm .mark { width: var(--icon-md); height: var(--icon-md); }
 .md .mark { width: var(--control-lg); height: var(--control-lg); }
 .md { gap: var(--space-3); }

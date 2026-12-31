@@ -20,8 +20,8 @@
 /* The filter column, then the strip and the list in the rest of the width. */
 .columns {
   display: grid;
-  grid-template-columns: calc(var(--space-8) * 6) minmax(0, 1fr);
-  gap: var(--space-6);
+  grid-template-columns: calc(var(--card-col) + var(--space-12)) minmax(0, 1fr);
+  gap: var(--space-5);
   align-items: start;
   min-width: 0;
 }
@@ -122,17 +122,19 @@
 .empty td { padding-block: var(--space-6); }
 .emptyIn { display: flex; align-items: center; gap: var(--space-3); }
 
-/* The list's columns drop by its own width (1440: about 930 beside the column): steps and opened go (the strip says when). */
-@container sessionslist (max-width: 960px) {
+/* The list's columns drop progressively by its own width so Last activity and Peek never clip off the right edge. */
+@container sessionslist (max-width: 1200px) {
   .cSteps, .cOpened { display: none; }
 }
-/* 768 (about 730, the column collapsed): participants, placement, partition and the id go. */
-@container sessionslist (max-width: 760px) {
-  .cPeople, .cPlacement, .cPartition, .cId { display: none; }
+@container sessionslist (max-width: 1020px) {
+  .cPartition, .cId { display: none; }
 }
-/* 1024 (about 520 beside the column): the external id, the ingress and the revision go. */
-@container sessionslist (max-width: 600px) {
-  .cExternal, .cIngress, .cRevision { display: none; }
+@container sessionslist (max-width: 920px) {
+  .cPeople, .cPlacement, .cRevision { display: none; }
+}
+/* 1024 (about 520 beside the column): the external id and the ingress go. */
+@container sessionslist (max-width: 640px) {
+  .cExternal, .cIngress { display: none; }
 }
 /* 390: spent and the kind go. */
 @container sessionslist (max-width: 420px) {

@@ -9,7 +9,7 @@
   container: spend / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-10);
+  gap: var(--space-5);
   min-width: 0;
   max-width: var(--width-page);
 }
@@ -26,6 +26,86 @@
 .blockHeadStart { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-3); min-width: 0; }
 .controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
 
+/* Environment Spend summary strip: Burn rate, Month projection, and Selected window total across 3 equal columns. */
+.summaryGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* App Spend summary strip: Burn rate, Window total, Per session, and Quality & caps across 4 equal columns. */
+.appSummaryGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+}
+.chartStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.callout {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--warn-surface);
+  border: var(--border-1) solid var(--warn-edge);
+  border-radius: var(--radius-control);
+}
+
+/* Two-column full-width breakdown grid below the chart (By app | By model provider and model). */
+.splitTables {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: stretch;
+  min-width: 0;
+}
+.tableCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  height: 100%;
+}
+.headRule {
+  padding-block: 0 var(--space-2);
+  border-bottom: var(--border-1) solid var(--rule-strong);
+}
+.headRule + .row {
+  border-top: 0;
+}
+.tEnvApps {
+  column-gap: var(--space-4);
+  grid-template-columns: minmax(0, 1.2fr) max-content minmax(var(--space-12), 1fr) max-content max-content max-content;
+}
+.tEnvModels {
+  column-gap: var(--space-4);
+  grid-template-columns: minmax(0, 1.5fr) max-content minmax(var(--space-12), 1fr) max-content;
+}
+.emptyRow {
+  padding-block: var(--space-4) var(--space-2);
+}
+
+@container spend (max-width: 860px) {
+  .splitTables {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .appSummaryGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container spend (max-width: 780px) {
+  .summaryGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* The strip's cards. */
 .window { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .windowLabel { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
@@ -39,14 +119,22 @@
   border: var(--border-1) solid var(--panel-edge);
   border-radius: var(--radius-surface);
   background: var(--panel-surface);
+  box-shadow: var(--shadow-raise);
   color: inherit;
   font: inherit;
   text-align: start;
   cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 .choice:hover { background: var(--hover-surface); }
 .choice:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
 .choice.chosen { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 var(--border-1) var(--accent); cursor: default; }
+:global([data-edition]) .choice:hover { background: var(--paper-soft); border-color: var(--rule-strong); }
+:global([data-edition]) .choice.chosen {
+  background: var(--current-surface);
+  border-color: var(--current-edge);
+  box-shadow: var(--shadow-raise);
+}
 .choice.chosen .windowLabel > :first-child { color: var(--accent-ink); font-weight: var(--weight-medium); }
 .chosenWord { font-family: var(--font-sans); font-size: var(--text-2xs); line-height: var(--leading-2xs); color: var(--accent-ink); }
 .windowFoot { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
@@ -136,8 +224,9 @@
 .link:hover, .inlineLink:hover { text-decoration: underline; }
 .link:focus-visible, .inlineLink:focus-visible, .inkLink:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
 
-/* The caps block: a limit a row, its words, then its Change… at the end; two columns where there is the room. */
+/* The caps block: a limit a row, its words, then its Change… at the end; two columns full-width, one column when paired beside Tools. */
 .limits { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-8); }
+.limitsSingle { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 .limit { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding-block: var(--space-15); border-top: var(--border-1) solid var(--row-edge); min-width: 0; }
 .change { font-size: var(--text-xs); line-height: var(--leading-xs); white-space: nowrap; }
 @container spend (max-width: 900px) {
@@ -152,12 +241,15 @@
 
 /* 390: the strip the chosen window's card and the rate; the chart gives way to the table; tables drop their causes. */
 @container spend (max-width: 520px) {
-  .page { gap: var(--space-8); }
+  .page { gap: var(--space-5); }
+  .appSummaryGrid { grid-template-columns: minmax(0, 1fr); }
   .wideOnly { display: none; }
   .narrowOnly { display: contents; }
   .table { column-gap: var(--space-3); }
   .tApps { grid-template-columns: minmax(0, 1fr) max-content max-content; }
   .tModels { grid-template-columns: minmax(0, 1fr) max-content max-content; }
+  .tEnvApps { grid-template-columns: minmax(0, 1fr) max-content max-content; }
+  .tEnvModels { grid-template-columns: minmax(0, 1fr) max-content max-content; }
   .tCut { grid-template-columns: minmax(0, 1fr) max-content max-content; }
   .tTop { grid-template-columns: minmax(0, 1fr) max-content max-content; }
   .cause { display: none; }

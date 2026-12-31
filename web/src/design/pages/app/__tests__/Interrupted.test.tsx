@@ -22,7 +22,7 @@ function renderApp(name: string) {
   return render(<QueryClientProvider client={new QueryClient()}><Router hook={hook} searchHook={searchHook}><AppOperationsBody view={appOverviewView(name)} /></Router></QueryClientProvider>);
 }
 
-const rowOf = (call: string) => within(screen.getByRole('region', { name: 'Needs me' })).getByText(call).closest('li')!;
+const rowOf = (call: string) => within(screen.getByRole('region', { name: 'Needs me' })).getByText(call).closest('tr, li') as HTMLElement;
 
 describe('an interrupted call on the app\'s needs me', () => {
   it('only an app that says restart holds one: support is as it was', () => {

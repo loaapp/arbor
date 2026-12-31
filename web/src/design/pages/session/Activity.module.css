@@ -9,27 +9,67 @@
   container: activity / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
   min-width: 0;
   max-width: var(--width-page);
+}
+
+.stripCard {
+  padding: var(--space-3) var(--space-4);
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  min-width: 0;
 }
 
 /* The band, then the table in the rest of the width. */
 .columns {
   display: grid;
-  grid-template-columns: calc(var(--space-8) * 6) minmax(0, 1fr);
-  gap: var(--space-5);
+  grid-template-columns: var(--width-rail) minmax(0, 1fr);
+  gap: var(--space-4);
   align-items: start;
   min-width: 0;
 }
 .band { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.bandIn { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+.bandIn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+}
 .disclose { display: none; }
-.main { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+}
 /* Above the table: Load earlier activities (or the session's start) at the left, Follow at the right. */
-.listBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-5); min-width: 0; }
+.listBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper-soft);
+  border-bottom: var(--border-1) solid var(--rule);
+  border-start-start-radius: var(--radius-surface);
+  border-start-end-radius: var(--radius-surface);
+}
 .follow { display: inline-flex; flex: none; margin-inline-start: auto; }
 .list { min-width: 0; }
+.list > p { margin: 0; padding: var(--space-3); }
 .earlier { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 
 /* The band's groups and options (the Sessions filter column's). */

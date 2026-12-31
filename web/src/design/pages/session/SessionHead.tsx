@@ -86,7 +86,7 @@ export interface SessionTitleProps {
 export function SessionTitle({ id, label, state, outcome, replayOf, page }: SessionTitleProps) {
   const st = stateOf(state, outcome);
   return (
-    <div className={s.block}>
+    <div className={s.block} data-slot="title-block">
       <Label>{page ? `Session · ${page}` : 'Session'}</Label>
       <span className={s.title}>
         <Title level="page">{sessionName({ id, label })}</Title>
@@ -132,10 +132,13 @@ export function SessionHead({ head: h, labels, page, actions, plate }: SessionHe
   const clock = clockWords(h.clockOffset);
   const ending = ended && h.outcome ? (h.outcome.summary ?? (h.outcome.reason ? `ended: ${reasonWords(h.outcome.reason)}` : undefined)) : undefined;
   return (
-    <header className={s.frame}>
-      <div className={s.head}>
-        <div className={s.titleBlock}><SessionTitle id={h.id} label={h.label} state={h.state} outcome={h.outcome} replayOf={replay} page={page} /></div>
-        <div className={s.headFacts}>
+    <header className={s.frame} data-slot="session-head">
+      <div className={s.head} data-slot="head-text">
+        <div className={s.titleRow} data-slot="title-row">
+          <div className={s.titleBlock}><SessionTitle id={h.id} label={h.label} state={h.state} outcome={h.outcome} replayOf={replay} page={page} /></div>
+          {actions !== undefined && <div className={s.actions} data-slot="head-actions">{actions}</div>}
+        </div>
+        <div className={s.headFacts} data-slot="facts">
           <Text as="p" tone="secondary">
             <Parts>
               {replay && (
@@ -158,10 +161,9 @@ export function SessionHead({ head: h, labels, page, actions, plate }: SessionHe
               {labels.map((l) => <Tag key={l.key} name={l.key}>{l.value}</Tag>)}
             </div>
           )}
-          {actions !== undefined && <div className={s.actions}>{actions}</div>}
         </div>
-        <div className={s.figure} aria-hidden="true"><Cyanotype page={plate} /></div>
       </div>
+      <div className={s.figure} aria-hidden="true"><Cyanotype page={plate} /></div>
     </header>
   );
 }
@@ -176,7 +178,7 @@ function Fact({ children }: { children: ReactNode }) {
  * a part that starts a line has its middot clipped, so no line starts with one.
  */
 function Parts({ children }: { children: ReactNode }) {
-  return <span className={s.parts}><span className={s.partsIn}>{children}</span></span>;
+  return <span className={s.parts}><span className={s.partsIn} data-slot="parts">{children}</span></span>;
 }
 
 /**

@@ -164,31 +164,38 @@ export function CasesTable({ cases, onOpen, label, asOf }: { cases: readonly Cas
   if (cases.length === 0) return <Text as="p" tone="tertiary">No cases yet.</Text>;
   return (
     <div className={s.tableHost}>
-      <table className={cn(s.table, s.casesTable)} aria-label={label}>
+      <table className={cn(s.table, s.ledgerTable, s.casesTable)} aria-label={label}>
         <thead>
           <tr>
             <th scope="col" className={s.num}><Label>#</Label></th>
             <th scope="col" className={s.cWhen}><Label>Kept</Label></th>
             <th scope="col" className={s.cCase}><Label>Session · steps</Label></th>
-            <th scope="col" className={s.cFound}><Label>Found by</Label></th>
-            <th scope="col"><Label>Role</Label></th>
+            <th scope="col" className={cn(s.cFound, s.flexCol)}><Label>Found by</Label></th>
+            <th scope="col" className={s.cVerb}><Label>Role</Label></th>
           </tr>
         </thead>
         <tbody>
-          {cases.map((c) => (
-            <tr key={c.id}>
-              <td className={s.num}><Text size="sm" tone="tertiary" tnum>{c.number ?? ''}</Text></td>
-              <td className={s.cWhen}>{c.at ? <Time form="relative" at={c.at} now={asOf} size="xs" /> : null}</td>
-              <td className={s.cCase}>
-                <button type="button" className={s.rowButton} onClick={() => onOpen(c.id)} aria-label={`${c.number !== undefined ? `Case #${c.number}` : c.name ?? c.id}${c.session ? `, ${c.session.label}` : ''}${c.slice ? `, steps ${c.slice.from} to ${c.slice.to}` : ''}`}>
-                  <Text size="sm" weight="medium">{c.name ?? c.session?.label ?? c.id}</Text>
-                  {c.slice ? <Text size="xs" tone="tertiary" tnum>{c.slice.from}–{c.slice.to}</Text> : c.name && c.session ? <Text size="xs" tone="tertiary">{c.session.label}</Text> : null}
-                </button>
-              </td>
-              <td className={s.cFound}><Text size="xs" tone="secondary">{c.foundBy ? provenanceWords({ foundBy: c.foundBy, ...(c.copiedFrom ? { copiedFrom: c.copiedFrom } : {}) }) : ''}</Text></td>
-              <td>{c.role !== undefined && <RoleTags c={{ role: c.role, regression: c.regression ?? false }} />}</td>
-            </tr>
-          ))}
+          {cases.map((c) => {
+            const prov = c.foundBy ? provenanceWords({ foundBy: c.foundBy, ...(c.copiedFrom ? { copiedFrom: c.copiedFrom } : {}) }) : '';
+            return (
+              <tr key={c.id}>
+                <td className={s.num}><Text size="xs" tone="tertiary" tnum>{c.number ?? ''}</Text></td>
+                <td className={s.cWhen}>{c.at ? <Time form="relative" at={c.at} now={asOf} size="xs" /> : null}</td>
+                <td className={s.cCase}>
+                  <button type="button" className={s.rowButton} onClick={() => onOpen(c.id)} aria-label={`${c.number !== undefined ? `Case #${c.number}` : c.name ?? c.id}${c.session ? `, ${c.session.label}` : ''}${c.slice ? `, steps ${c.slice.from} to ${c.slice.to}` : ''}`}>
+                    <Text size="xs" weight="medium">{c.name ?? c.session?.label ?? c.id}</Text>
+                    {c.slice ? <Text size="xs" tone="tertiary" tnum>{c.slice.from}–{c.slice.to}</Text> : c.name && c.session ? <Text size="xs" tone="tertiary">{c.session.label}</Text> : null}
+                  </button>
+                </td>
+                <td className={cn(s.cFound, s.flexCol)}>
+                  <span className={s.truncateLine} title={prov || undefined}>
+                    <Text size="xs" tone="secondary">{prov}</Text>
+                  </span>
+                </td>
+                <td className={s.cVerb}>{c.role !== undefined && <RoleTags c={{ role: c.role, regression: c.regression ?? false }} />}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -346,8 +353,8 @@ export function RunPeek({ app, run, onCell }: { app: string; run: string; onCell
           {r.evalVersions ? `Graded by ${r.evalVersions.map((e) => `${e.eval} ${e.version}`).join(', ')}${r.versionsChanged ? ' (changed since the run before: a jump may be the ruler moving)' : ''}. ` : ''}The evals fired on {v.fired.fired} of {v.fired.of} replays where they fired on the original.
         </Text>
       </DrawerSection>
-      <DrawerSection title="The result"><RunFooter view={v} /></DrawerSection>
-      <DrawerSection title="The grid"><RunGrid view={v} onCell={onCell} limit={6} /></DrawerSection>
+      <DrawerSection title="Summary"><RunFooter view={v} /></DrawerSection>
+      <DrawerSection title="Case × arm matrix"><RunGrid view={v} onCell={onCell} limit={6} /></DrawerSection>
     </DrawerBody>
   );
 }
@@ -370,7 +377,7 @@ export function CellPeek({ app, run, kase, arm }: { app: string; run: string; ka
           {c.number !== undefined ? `Case #${c.number}` : `The case “${c.name ?? c.id}”`}{c.session ? ` from ${c.session.label}` : ''}{c.slice ? ` at step ${c.slice.from}` : ''}, under {isBase ? `the baseline ${v.arm}` : `${v.arm} against the baseline ${v.baseline}`}; {v.grades.length} {v.grades.length === 1 ? 'grade' : 'grades'}{lined ? `, ${failed} under the line` : ''}; {formatMoney(v.cost)}.{v.divergence !== undefined ? ` The first difference is at step ${v.divergence}.` : ''}
         </Text>
       </DrawerSection>
-      <DrawerSection title="The replays" aside={<Segmented size="sm" label="Left column" value={left} onChange={(x) => setLeft(x as 'baseline' | 'original')} options={[{ value: 'baseline', label: 'Baseline' }, { value: 'original', label: 'Original' }]} />}>
+      <DrawerSection title="Transcript comparison" aside={<Segmented size="sm" label="Left column" value={left} onChange={(x) => setLeft(x as 'baseline' | 'original')} options={[{ value: 'baseline', label: 'Baseline' }, { value: 'original', label: 'Original' }]} />}>
         <div className={s.columns}>
           <section className={s.column} aria-label={left === 'baseline' ? `The baseline, ${v.baseline}` : 'The original conversation'}>
             <Label>{left === 'baseline' ? `Baseline · ${v.baseline}` : 'Original'}</Label>
@@ -382,7 +389,7 @@ export function CellPeek({ app, run, kase, arm }: { app: string; run: string; ka
           </section>
         </div>
       </DrawerSection>
-      <DrawerSection title="The grades">
+      <DrawerSection title="Evaluation grades">
         <ul className={s.gradeList}>
           {v.grades.map((g, i) => (
             <li key={`${g.eval}:${i}`} className={s.gradeItem}>
@@ -420,13 +427,13 @@ export function CasePeek({ app, c }: { app: string; c: CaseRow }) {
         <span className={s.tags}>{c.role !== undefined && <RoleTags c={{ role: c.role, regression: c.regression ?? false }} />}<Tag tone="neutral">{c.owner.kind === 'experiment' ? 'experiment' : 'benchmark'}: {c.owner.name}</Tag></span>
       </DrawerSection>
       {c.lines && (
-        <DrawerSection title="The situation, and what happened">
+        <DrawerSection title="Transcript window">
           <Text as="p" size="xs" tone="tertiary">The marked lines are the window, the part the evals judge; a replay starts at its first step.</Text>
           <CaseLines lines={c.lines} label="The prefix's last steps and the original outcome" />
         </DrawerSection>
       )}
       {c.matches && (
-        <DrawerSection title="Which evals match it">
+        <DrawerSection title="Matching evals">
           <Text as="p" size="sm" tone="secondary">
             {listWords(c.matches)} {c.matches.length === 1 ? 'fires' : 'fire'} on this case: every replay of it is graded by {c.matches.length === 1 ? 'it' : 'them'}. A case has no checks of its own; what good looks like is the evals’.
           </Text>

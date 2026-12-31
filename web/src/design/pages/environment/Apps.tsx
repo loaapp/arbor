@@ -1,65 +1,36 @@
 /*
  * The environment's Apps (docs/2026-11-07-design-console-pages.md §3.2): Find on the
- * environment, the way down. Question: what apps do I have, and what does each
- * do? It reads one view, views/apps (docs/2026-11-08-design-console-views.md §3;
- * data/envViews.ts), from the current source; an app's drawer reads the same
- * view for that one app, with the items behind its tally.
+ * environment, the way down. Questions: what apps do I have, what does each
+ * do, and which ones are the most active? It reads one view, views/apps
+ * (docs/2026-11-08-design-console-views.md §3; data/envViews.ts), from the current
+ * source; an app's drawer reads the same view for that one app, with its
+ * deployment details (ingresses, revisions, exposed roots) and the items
+ * behind its tally.
  *
  * The page template (the kit's PageHead):
  *
- *   head        the eyebrow `Environment`, the title `Apps` (the page's name;
- *               the environment's name and health are the breadcrumb's first
- *               crumb, so the title carries no state), the card's one verb at its
- *               right, *Create app*, which opens the recipe (a prompt to
- *               hand a coding agent first, the kit's AgentPrompt, then the
- *               CLI's commands with this environment filled in, to copy: apps
- *               are made in a project with the CLI, not here); the app's summary
- *               on a row is its plain text (views/apps summary); the fact line (how many apps, how
- *               many serving); the page's intro (what an app is: what you
- *               publish from a project, released as versions, reached through
- *               ingresses).
- *   search      only past ten apps (the card's threshold, the breadcrumb's app
- *               switcher's): by name and by the summary.
- *   the list    the dominant: one table at the full width, rows ruled with a
- *               hairline, in the view's order (by name; the card: the list
- *               does not reorder for trouble, so it stays scannable). Per app
- *               its state; the name, a link to the app (the way down), with
- *               the hazard mark and its tally beside it when anything waits
- *               (`1 held · 1 parked · 1 failed · 1 webhook`, never a list),
- *               over the summary; Latest, the newest revision
- *               published (the `latest` label: `latest → r2`, over when it was
- *               published); the other ingresses with the revisions they
- *               resolve to, two named and the rest a count whose tooltip names
- *               them all, the kinds as a code list; the roots the latest release
- *               exposes with their kind marks, three named and the rest a
- *               count likewise; live sessions, steps per second, spend today
- *               and the error rate. A row opens the app's drawer
- *               (?peek=app:<name>). States are steady dots (serving is the
- *               healthy steady state; motion is kept for an exception).
- *   the drawer  the app Overview's above the fold: its name and state, the
- *               summary, the fact line, the figures, needs me (the
- *               sessions' items with their one-choice verbs, the failures
- *               outside them with the way to the page that owns each), Open
- *               page to the app.
- *
- * No vitals block and no totals row: the card's vitals are the environment's
- * (the shell's), and it refuses aggregates (the hub has the live totals).
- *
- * Responsive (a container query on the page's root):
- *   1440  every column
- *   1100  the roots and the error rate go
- *   860   (the card's 768) the summary and the ingresses fold under the
- *         name; steps per second goes
- *   520   (390) a row on two lines: the name (and its tally) and the state;
- *         what is live, sessions, steps per second and spend
+ *   head        the eyebrow `Environment`, the title `Apps`, the one verb at
+ *               its right (*Create app*, opening the CLI + coding-agent
+ *               recipe), the fact line (how many apps, how many serving), and
+ *               the page's intro.
+ *   toolbar     search (past ten apps: by name and description) on the left;
+ *               sort (*Most active* | *Name*, ?sort=activity|name, Most active
+ *               by default) on the right when there is more than one app.
+ *   the list    one single-line-per-row table at the full width: State, App
+ *               (name link + hazard tally when anything waits), Description
+ *               (its own wide reading column), Latest (when it was last
+ *               published), Activity (proportional optical bar + turns today,
+ *               or Idle), Sessions, and Spend today (zeros muted so active
+ *               apps stand out). Clicking anywhere on a row other than the app
+ *               link opens the app's peek drawer (?peek=app:<name>).
  */
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useId, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import {
-  AgentPrompt, Button, CodeList, Command, Drawer, DrawerBody, DrawerFigures, DrawerHead, DrawerSection, EntityRef, Figure, HazardTag, Icon, KindMark, Label, Money, PageHead, Cyanotype, PageIntro, Status, Text, TextInput, Time, Tooltip, type IconGlyph,
+  AgentPrompt, Button, Command, Drawer, DrawerBody, DrawerFigures, DrawerHead, DrawerSection, EntityRef, Figure, HazardTag, Icon, Label, Money, PageHead, Cyanotype, PageIntro, Segmented, Status, Text, TextInput, Time, Tooltip, type IconGlyph,
 } from '../..';
 import { ArrowRight, Coin, Plus, Schedule, Search, Webhook } from '../../icons';
 import { cn } from '../../cn';
-import { formatMoney, formatPercent, formatRelative } from '../../values/format';
+import { formatMoney, formatNum, formatPercent, formatRelative } from '../../values/format';
 import { useQueryState } from '../../console/query';
 import { envAppsLoaders } from '../../data/env';
 import { useView } from '../../data/useView';
@@ -71,6 +42,15 @@ import { APP_STATE } from './Overview';
 import s from './Apps.module.css';
 
 const PEEK = 'peek';
+export const SORT_QUERY = 'sort';
+export type AppSort = 'activity' | 'name';
+
+const SORT_OPTIONS = [
+  { value: 'activity', label: 'Most active' },
+  { value: 'name', label: 'Name' },
+];
+
+const LATEST_TIP = 'When the latest revision was published.';
 
 /** Past how many apps the search appears (the card's: the breadcrumb's app switcher's threshold). */
 export const SEARCH_FROM = 10;
@@ -82,13 +62,37 @@ export function EnvApps() {
   return <EnvAppsBody view={q.data} />;
 }
 
+/** Composite activity signal for ranking and the proportional activity bar. */
+export function activityScore(r: EnvAppsRow): number {
+  return r.sessions.live * 20 + r.stepsPerSecond * 25 + r.turnsToday.turns + r.sessions.openedToday * 3 + (r.spentToday > 0 ? 1 : 0);
+}
+
+/** Apps ordered by live/daily activity first (ties broken by name), or alphabetically by name. */
+export function sortApps(rows: readonly EnvAppsRow[], sort: AppSort): EnvAppsRow[] {
+  const copy = [...rows];
+  if (sort === 'name') return copy.sort((a, b) => a.name.localeCompare(b.name));
+  return copy.sort((a, b) => (
+    b.sessions.live - a.sessions.live
+    || b.stepsPerSecond - a.stepsPerSecond
+    || b.turnsToday.turns - a.turnsToday.turns
+    || b.sessions.openedToday - a.sessions.openedToday
+    || b.spentToday - a.spentToday
+    || a.name.localeCompare(b.name)
+  ));
+}
+
 export function EnvAppsBody({ view }: { view: EnvAppsView }) {
   const q = useQueryState();
   const peek = q.get(PEEK);
+  const sort: AppSort = q.get(SORT_QUERY) === 'name' ? 'name' : 'activity';
   const opening = peek?.startsWith('app:') ? peek.slice('app:'.length) : undefined;
   const [text, setText] = useState('');
-  const rows = matching(view.apps, text);
+  const peak = useMemo(() => Math.max(...view.apps.map(activityScore), 0), [view.apps]);
+  const rows = useMemo(() => sortApps(matching(view.apps, text), sort), [view.apps, text, sort]);
   const create = () => q.set({ [PEEK]: 'create' });
+  const showSearch = view.apps.length > SEARCH_FROM;
+  const showSort = view.apps.length > 1;
+
   return (
     <div className={s.page}>
       <Head view={view} onCreate={create} />
@@ -104,10 +108,25 @@ export function EnvAppsBody({ view }: { view: EnvAppsView }) {
         </section>
       ) : (
         <>
-          {view.apps.length > SEARCH_FROM && (
-            <span className={s.search}>
-              <TextInput size="sm" icon={Search} type="search" aria-label="Search apps" placeholder="Name or what it does" value={text} onChange={(e) => setText(e.target.value)} />
-            </span>
+          {(showSearch || showSort) && (
+            <div className={s.toolbar}>
+              {showSearch && (
+                <span className={s.search}>
+                  <TextInput size="sm" icon={Search} type="search" aria-label="Search apps" placeholder="Name or what it does" value={text} onChange={(e) => setText(e.target.value)} />
+                </span>
+              )}
+              {showSort && (
+                <span className={s.sort}>
+                  <Segmented
+                    size="sm"
+                    label="Sort apps"
+                    options={SORT_OPTIONS}
+                    value={sort}
+                    onChange={(v) => q.set({ [SORT_QUERY]: v === 'activity' ? null : v }, { replace: true })}
+                  />
+                </span>
+              )}
+            </div>
           )}
           <section className={s.list} aria-label="Apps list">
             <table className={s.table} aria-label="Apps">
@@ -115,13 +134,11 @@ export function EnvAppsBody({ view }: { view: EnvAppsView }) {
                 <tr>
                   <th className={s.cState} scope="col"><Label>State</Label></th>
                   <th className={s.cApp} scope="col"><Label>App</Label></th>
+                  <th className={s.cDesc} scope="col"><Label>Description</Label></th>
                   <th className={s.cLive} scope="col"><Tooltip label={LATEST_TIP}><span tabIndex={0}><Label>Latest</Label></span></Tooltip></th>
-                  <th className={s.cIngress} scope="col"><Tooltip label={INGRESSES_TIP}><span tabIndex={0}><Label>Other ingresses</Label></span></Tooltip></th>
-                  <th className={s.cRoots} scope="col"><Tooltip label={ROOTS_TIP}><span tabIndex={0}><Label>Roots</Label></span></Tooltip></th>
+                  <th className={s.cActivity} scope="col"><Label>Activity</Label></th>
                   <th className={cn(s.cSessions, s.num)} scope="col"><Label>Sessions</Label></th>
-                  <th className={cn(s.cSteps, s.num)} scope="col"><Label>Steps/s</Label></th>
                   <th className={cn(s.cSpent, s.num)} scope="col"><Label>Spend today</Label></th>
-                  <th className={cn(s.cErrors, s.num)} scope="col"><Label>Errors</Label></th>
                 </tr>
               </thead>
               <tbody>
@@ -134,7 +151,15 @@ export function EnvAppsBody({ view }: { view: EnvAppsView }) {
                       </span>
                     </td>
                   </tr>
-                ) : rows.map((r) => <AppRow key={r.name} row={r} asOf={view.asOf} onOpen={() => q.set({ [PEEK]: `app:${r.name}` })} />)}
+                ) : rows.map((r) => (
+                  <AppRow
+                    key={r.name}
+                    row={r}
+                    asOf={view.asOf}
+                    share={peak > 0 ? activityScore(r) / peak : 0}
+                    onOpen={() => q.set({ [PEEK]: `app:${r.name}` })}
+                  />
+                ))}
               </tbody>
             </table>
           </section>
@@ -180,13 +205,8 @@ export function matching(rows: readonly EnvAppsRow[], text: string): EnvAppsRow[
 
 /* The head: the page's name, the environment's health, the card's one verb, the intro. */
 
-
 /** The page's intro (docs/2026-11-07-design-console-pages.md §2, owner review 2026-11-10). */
 export const INTRO = 'An app is built in a project with the Arbor CLI and published here, each publish a new revision; its ingresses choose which revision new sessions run. An app with the warning mark has something waiting on someone.';
-
-const LATEST_TIP = 'The newest revision published (the latest label), and when. New sessions on the latest ingress run it; other ingresses may point at older revisions.';
-const INGRESSES_TIP = 'The app\'s other ingresses (the named ways in) and the revision each sends sessions to; the kinds (http, a2a) are the protocols they speak.';
-const ROOTS_TIP = 'The roots the latest release exposes: the actors a session can start at. The mark is the kind (an actor, an agent, a relay, an A2A root).';
 
 function Head({ view, onCreate }: { view: EnvAppsView; onCreate: () => void }) {
   const n = view.apps.length;
@@ -268,9 +288,9 @@ function AgentNote({ env }: { env: string }) {
 
 /* The list. */
 
-const COLS = 9;
+const COLS = 7;
 
-/** The hazard tally in words, the kinds with a count only: `1 awaiting approval · 1 stopped · 1 failed · 1 webhook failing`. */
+/** The hazard tally in words, the kinds with a count only: `1 call held · 1 stopped · 1 failed · 1 webhook failing`. */
 export function tallyWords(t: Omit<EnvAppsRow['needsMe'], 'sessions'>): string[] {
   const parts: [number, string][] = [
     [t.held, t.held === 1 ? 'call held' : 'calls held'], [t.parked, 'stopped'], [t.failed, 'failed'],
@@ -282,7 +302,7 @@ export function tallyWords(t: Omit<EnvAppsRow['needsMe'], 'sessions'>): string[]
 /** The tally's words with the runtime's own terms, for its tooltip. */
 const TALLY_GLOSS = 'held: a tool call waiting for a person to approve or answer it · stopped: an actor parked by a cap or by its retries running out, waiting for a person · failed: a turn that ended in an error';
 
-/** Past how many the ingresses and the roots on a row are a count with a tooltip. */
+/** Past how many the ingresses and the roots are condensed to a count. */
 export const NAMED = { ingresses: 2, roots: 3 } as const;
 
 /** How many wait on a human in an app, inside its sessions and outside them. */
@@ -294,74 +314,6 @@ const arrow = (name: string, revision: string | undefined) => (revision ? `${nam
 /** The ingress kinds an app has, each once, in the order its ingresses list them. */
 export const kindsOf = (r: EnvAppsRow) => [...new Set(r.ingresses.map((g) => g.kind))];
 
-function AppRow({ row: r, asOf, onOpen }: { row: EnvAppsRow; asOf: string; onOpen: () => void }) {
-  const st = APP_STATE[r.state];
-  const tally = tallyWords(r.needsMe);
-  const others = r.ingresses.filter((g) => g.name !== r.live?.ingress);
-  const errors = r.turnsToday.turns > 0 ? r.turnsToday.failed / r.turnsToday.turns : undefined;
-  // the name is the way down; anywhere else on the row peeks
-  const stop = (e: MouseEvent) => e.stopPropagation();
-  return (
-    <tr className={s.row} onClick={onOpen} data-needs={tally.length > 0 || undefined}>
-      <td className={s.cState}><Status tone={st.tone} size="sm">{st.word}</Status></td>
-      <td className={s.cApp}>
-        <span className={s.appIn}>
-          <span className={s.nameLine}>
-            <a className={s.name} href={href(routes.app(r.name))} onClick={stop}><Text weight="medium" truncate>{r.name}</Text></a>
-            {/* trouble is a tally on the row, never a reorder of the list */}
-            {tally.length > 0 && (
-              <span className={s.tally} title={`${tallyOf(r.needsMe)} waiting on someone${r.needsMe.sessions > 0 ? `, in ${r.needsMe.sessions} ${r.needsMe.sessions === 1 ? 'session' : 'sessions'}` : ''}. ${TALLY_GLOSS}`}>
-                <span className={s.hazard}><Icon icon={HazardTag} size="sm" /></span>
-                <Text size="xs" tone="warn" weight="medium" tnum>{tally.join(' · ')}</Text>
-              </span>
-            )}
-          </span>
-          {r.summary && <span className={s.sheet}><Text size="xs" tone="tertiary" truncate title={r.summary}>{r.summary}</Text></span>}
-          {/* the ingresses, folded under the name at the card's 768 */}
-          <span className={s.ingressFolded}><Text size="xs" tone="tertiary">{namedOf(others.map((g) => arrow(g.name, g.revision)), NAMED.ingresses, 'ingress', 'ingresses').shown}</Text></span>
-        </span>
-      </td>
-      <td className={s.cLive}>
-        {r.live ? (
-          <span className={s.stack}>
-            <Text size="sm">{arrow(r.live.ingress, r.live.revision)}</Text>
-            <span className={s.second}><Text size="xs" tone="tertiary">published <Time form="relative" at={r.live.publishedAt} now={asOf} size="xs" /></Text></span>
-          </span>
-        ) : <Text size="xs" tone="tertiary">nothing published</Text>}
-      </td>
-      <td className={s.cIngress}>
-        <span className={s.stack}>
-          {others.length > 0
-            ? <Named items={others.map((g) => arrow(g.name, g.revision))} max={NAMED.ingresses} one="ingress" many="ingresses" />
-            : r.live && <Text size="xs" tone="tertiary">none: {r.live.ingress} only</Text>}
-          {kindsOf(r).length > 0 && <CodeList items={kindsOf(r)} label="Kinds" size="xs" tone="tertiary" />}
-        </span>
-      </td>
-      <td className={s.cRoots}>
-        <span className={s.roots}>
-          {r.roots.slice(0, r.roots.length > NAMED.roots ? NAMED.roots - 1 : NAMED.roots).map((root) => (
-            <span key={root.name} className={s.root}>
-              <KindMark kind={root.kind} instanced={root.instanced} />
-              <Text size="sm" tone="secondary">{root.name}</Text>
-            </span>
-          ))}
-          {r.roots.length > NAMED.roots && (
-            <Tooltip label={r.roots.map((x) => x.name).join(', ')}>
-              <span tabIndex={0} className={s.more}><Text size="sm" tone="tertiary">+{r.roots.length - NAMED.roots + 1} more</Text></span>
-            </Tooltip>
-          )}
-        </span>
-      </td>
-      <td className={cn(s.cSessions, s.num)}><Text size="sm" tnum>{r.sessions.live}</Text><span className={s.unit}><Text size="xs" tone="tertiary"> live</Text></span></td>
-      <td className={cn(s.cSteps, s.num)}><Text size="sm" tnum>{r.stepsPerSecond.toFixed(1)}</Text><span className={s.unit}><Text size="xs" tone="tertiary">/s</Text></span></td>
-      <td className={cn(s.cSpent, s.num)}><Money micros={r.spentToday} /></td>
-      <td className={cn(s.cErrors, s.num)}>
-        <Text size="sm" tone={errors !== undefined && errors > 0.05 ? 'bad' : 'secondary'} tnum>{errors !== undefined ? formatPercent(errors) : '—'}</Text>
-      </td>
-    </tr>
-  );
-}
-
 /** A list named up to `max`, the rest a count: `canary → r1 · stable → r2`, or `canary → r1 · +3 more`. */
 export function namedOf(items: readonly string[], max: number, one: string, many: string): { shown: string; rest: number } {
   if (items.length <= max) return { shown: items.join(' · '), rest: 0 };
@@ -370,14 +322,91 @@ export function namedOf(items: readonly string[], max: number, one: string, many
   return { shown: `${head.join(' · ')} · +${rest} more ${rest === 1 ? one : many}`, rest };
 }
 
-/** The list as namedOf words it, the whole list on the count's tooltip. */
-function Named({ items, max, one, many }: { items: readonly string[]; max: number; one: string; many: string }) {
-  const n = namedOf(items, max, one, many);
-  if (n.rest === 0) return <Text size="sm" tone="secondary">{n.shown}</Text>;
+function ActivityMeter({ share }: { share: number }) {
+  const grad = useId();
+  const w = share > 0 ? Math.max(6, Math.round(share * 56)) : 0;
   return (
-    <Tooltip label={items.join(' · ')}>
-      <span tabIndex={0}><Text size="sm" tone="secondary">{n.shown}</Text></span>
-    </Tooltip>
+    <svg className={s.meter} viewBox="0 0 56 6" aria-hidden="true">
+      <defs>
+        <linearGradient id={grad} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="var(--accent)" />
+          <stop offset="100%" stopColor="var(--lane-4)" />
+        </linearGradient>
+      </defs>
+      <rect className={s.meterTrack} x="0" y="1" width="56" height="4" rx="2" />
+      {w > 0 && <rect className={s.meterFill} x="0" y="1" width={w} height="4" rx="2" fill={`url(#${grad})`} />}
+    </svg>
+  );
+}
+
+function AppRow({ row: r, asOf, share, onOpen }: { row: EnvAppsRow; asOf: string; share: number; onOpen: () => void }) {
+  const st = APP_STATE[r.state];
+  const tally = tallyWords(r.needsMe);
+  const turns = r.turnsToday.turns;
+  const active = turns > 0 || r.stepsPerSecond > 0 || r.sessions.live > 0 || r.sessions.openedToday > 0;
+  // the name is the way down; anywhere else on the row peeks
+  const stop = (e: MouseEvent) => e.stopPropagation();
+  return (
+    <tr className={s.row} onClick={onOpen} data-needs={tally.length > 0 || undefined} data-active={active || undefined}>
+      <td className={s.cState}><Status tone={st.tone} size="sm">{st.word}</Status></td>
+      <td className={s.cApp}>
+        <span className={s.nameLine}>
+          <a className={s.name} href={href(routes.app(r.name))} onClick={stop}>
+            <Text weight="medium">{r.name}</Text>
+          </a>
+          {tally.length > 0 && (
+            <span className={s.tally} title={`${tallyOf(r.needsMe)} waiting on someone${r.needsMe.sessions > 0 ? `, in ${r.needsMe.sessions} ${r.needsMe.sessions === 1 ? 'session' : 'sessions'}` : ''}. ${TALLY_GLOSS}`}>
+              <span className={s.hazard}><Icon icon={HazardTag} size="sm" /></span>
+              <Text size="xs" tone="warn" weight="medium" tnum>{tally.join(' · ')}</Text>
+            </span>
+          )}
+        </span>
+      </td>
+      <td className={s.cDesc}>
+        {r.summary ? (
+          <span className={s.desc}>
+            <Text size="sm" tone="secondary" truncate title={r.summary}>{r.summary}</Text>
+          </span>
+        ) : (
+          <Text size="sm" tone="tertiary">—</Text>
+        )}
+      </td>
+      <td className={s.cLive}>
+        {r.live ? (
+          <span title={`${arrow(r.live.ingress, r.live.revision)} · release ${r.live.release}`}>
+            <Time form="relative" at={r.live.publishedAt} now={asOf} size="sm" tone="secondary" />
+          </span>
+        ) : (
+          <Text size="xs" tone="tertiary">unpublished</Text>
+        )}
+      </td>
+      <td className={s.cActivity}>
+        <span className={s.activityCell}>
+          {share > 0 && <ActivityMeter share={share} />}
+          <span className={s.activityWords}>
+            {turns > 0 || r.stepsPerSecond > 0 ? (
+              <>
+                <Text size="sm" tnum>{formatNum(turns)} {turns === 1 ? 'turn' : 'turns'}</Text>
+                {r.stepsPerSecond > 0 && <Text size="xs" tone="tertiary" tnum> · {r.stepsPerSecond.toFixed(1)}/s</Text>}
+              </>
+            ) : r.sessions.live > 0 || r.sessions.openedToday > 0 ? (
+              <Text size="xs" tone="secondary">active</Text>
+            ) : (
+              <Text size="xs" tone="tertiary">Idle</Text>
+            )}
+          </span>
+        </span>
+      </td>
+      <td className={cn(s.cSessions, s.num)}>
+        <Text size="sm" tone={r.sessions.live > 0 ? 'primary' : 'tertiary'} weight={r.sessions.live > 0 ? 'medium' : 'normal'} tnum>
+          {formatNum(r.sessions.live)}
+        </Text>
+        <span className={s.unit}><Text size="xs" tone="tertiary"> live</Text></span>
+      </td>
+      <td className={cn(s.cSpent, s.num)}>
+        <Money micros={r.spentToday} tone={r.spentToday > 0 ? 'primary' : 'tertiary'} />
+      </td>
+    </tr>
   );
 }
 
@@ -481,5 +510,5 @@ function Fact({ children }: { children: ReactNode }) {
 
 /** A value's parts on one line with a middot between them; a part that starts a line has its middot clipped. */
 function Parts({ children }: { children: ReactNode }) {
-  return <span className={s.parts}><span className={s.partsIn}>{children}</span></span>;
+  return <span className={s.parts}><span className={s.partsIn} data-slot="parts">{children}</span></span>;
 }

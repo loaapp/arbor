@@ -38,7 +38,7 @@ import { experimentLoaders } from '../../../data/quality';
 import { useView } from '../../../data/useView';
 import { QUALITY_ROUTES, type Candidate, type ExperimentView } from '../../../data/qualityViews';
 import { CaseFoot, CasePeek, CasesTable, Changes, Delta, Terms, casePath, pageHref, peekOf } from './Offline';
-import { Explain, Fact, PEEK, QualityHead, Recipes, RouteLink, would } from './QualityCommon';
+import { Fact, PEEK, QualityHead, RouteLink, would } from './QualityCommon';
 import { EXPLAIN, recipes } from './words';
 import { GatherLine } from './Experiment';
 import s from './Quality.module.css';
@@ -86,14 +86,21 @@ export function CandidatesBody({ view }: { view: ExperimentView }) {
             <span><RouteLink to={routes.quality(app, `experiments/${x.id}`)}>the experiment</RouteLink></span>
           </>
         )}
+        guideTitle="How candidates work"
+        guide={<Terms items={[['Candidate', EXPLAIN.candidate], ['Dropped', 'A dropped candidate did not work out: it is hidden from the experiment’s scorecard but kept here and in the run history, and Restore brings it back.'], ['Best delta', 'The most its objective score beat the base by, over the runs it was in: one number for “did it ever help”.']]} />}
+        cli={{
+          title: 'A new candidate',
+          note: "A candidate is the keys it changes on the base: written with the CLI. It is never edited; a tweak is a new one.",
+          lines: [{ what: 'Add a candidate', line: recipes.newCandidate(app, x.id) }, ...view.candidates.slice(0, 1).map((c) => ({ what: c.status === 'dropped' ? `Restore ${c.id}` : `Drop ${c.id}`, line: recipes.dropCandidate(app, x.id, c.id, c.status === 'dropped') }))],
+        }}
       />
-      <Explain>
-        <Terms items={[['Candidate', EXPLAIN.candidate], ['Dropped', 'A dropped candidate did not work out: it is hidden from the experiment’s scorecard but kept here and in the run history, and Restore brings it back.'], ['Best delta', 'The most its objective score beat the base by, over the runs it was in: one number for “did it ever help”.']]} />
-      </Explain>
-      <section className={s.block} aria-labelledby="cand-list">
-        <Title level="section" id="cand-list">Every candidate</Title>
-        <div className={s.tableHost}>
-          <table className={cn(s.table, s.candidates)} aria-labelledby="cand-list">
+      <section className={s.qCard} aria-labelledby="cand-list">
+        <div className={s.qCardHead}>
+          <Title level="section" id="cand-list">Candidates</Title>
+          <Text size="xs" tone="tertiary" tnum>{live} live · {view.candidates.length - live} dropped</Text>
+        </div>
+        <div className={s.qTableWrap}>
+          <table className={cn(s.table, s.ledgerTable, s.candidates)} aria-labelledby="cand-list">
             <thead>
               <tr>
                 <th scope="col"><Label>Candidate</Label></th>
@@ -130,12 +137,6 @@ export function CandidatesBody({ view }: { view: ExperimentView }) {
           </table>
         </div>
       </section>
-      <Recipes
-        id="cand-recipes"
-        title="A new candidate"
-        note="A candidate is the keys it changes on the base: written with the CLI (the probe's change form is the other way in). It is never edited; a tweak is a new one."
-        lines={[{ what: 'Add a candidate', line: recipes.newCandidate(app, x.id) }, ...view.candidates.slice(0, 1).map((c) => ({ what: c.status === 'dropped' ? `Restore ${c.id}` : `Drop ${c.id}`, line: recipes.dropCandidate(app, x.id, c.id, c.status === 'dropped') }))]}
-      />
     </div>
   );
 }
@@ -159,47 +160,53 @@ export function CasesBody({ view }: { view: ExperimentView }) {
             <span><RouteLink to={routes.quality(app, `experiments/${x.id}`)}>the experiment</RouteLink></span>
           </>
         )}
+        guideTitle="How experiment cases & gather work"
+        guide={<Terms items={[['Case', EXPLAIN.case], ['Gather', EXPLAIN.gather], ['Confirmation cases', EXPLAIN.confirmation]]} />}
+        cli={{
+          title: 'Gather, as the CLI says it',
+          lines: [{ what: 'Gather', line: recipes.gather(app, x.id) }],
+        }}
       />
-      <Explain>
-        <Terms items={[['Case', EXPLAIN.case], ['Gather', EXPLAIN.gather], ['Confirmation cases', EXPLAIN.confirmation]]} />
-      </Explain>
-      <section className={s.block} aria-labelledby="cases-gather">
-        <div className={s.blockHead}>
-          <Title level="section" id="cases-gather">New matches</Title>
+      <section className={s.qCard} aria-labelledby="cases-gather">
+        <div className={s.qCardHead}>
+          <Title level="section" id="cases-gather">Unreviewed matches</Title>
           <Button size="sm" onClick={() => {
             // TODO: quality.experiment.gather (the evals module's route: re-runs the saved find-matches query)
             would(QUALITY_ROUTES.experimentGather, 'gather again', { app, experiment: x.id });
           }}>Gather</Button>
         </div>
-        <GatherLine x={x} asOf={view.asOf} />
-        {view.matches.length === 0
-          ? <Text as="p" tone="tertiary">Nothing new since the last gather.</Text>
-          : (
-            <ul className={s.matchList} aria-label="New matches">
-              {view.matches.map((m) => (
-                <li key={m.id} className={s.matchItem}>
-                  <RouteLink to={routes.step(app, m.session.id, m.slice.from)}>{m.session.label}</RouteLink>
-                  <Text size="xs" tone="tertiary" tnum>{m.slice.to !== undefined ? `steps ${m.slice.from}–${m.slice.to}` : `at ${m.slice.from}`}</Text>
-                  <Text size="xs" tone="secondary">{m.preview ?? ''}</Text>
-                  {m.at ? <Time form="relative" at={m.at} now={view.asOf} size="xs" /> : <span />}
-                  <span className={s.askButtons}>
-                    <Button size="sm" onClick={() => would(QUALITY_ROUTES.matchKeep, 'keep the match as a case', { app, experiment: x.id, match: m.id })}>Keep</Button>
-                    <Button size="sm" variant="tertiary" onClick={() => would(QUALITY_ROUTES.matchSkip, 'skip the match', { app, experiment: x.id, match: m.id })}>Skip</Button>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+        <div className={s.qCardBody}>
+          <GatherLine x={x} asOf={view.asOf} />
+          {view.matches.length === 0
+            ? <Text as="p" tone="tertiary">Nothing new since the last gather.</Text>
+            : (
+              <ul className={s.matchList} aria-label="New matches">
+                {view.matches.map((m) => (
+                  <li key={m.id} className={s.matchItem}>
+                    <RouteLink to={routes.step(app, m.session.id, m.slice.from)}>{m.session.label}</RouteLink>
+                    <Text size="xs" tone="tertiary" tnum>{m.slice.to !== undefined ? `steps ${m.slice.from}–${m.slice.to}` : `at ${m.slice.from}`}</Text>
+                    <Text size="xs" tone="secondary">{m.preview ?? ''}</Text>
+                    {m.at ? <Time form="relative" at={m.at} now={view.asOf} size="xs" /> : <span />}
+                    <span className={s.askButtons}>
+                      <Button size="sm" onClick={() => would(QUALITY_ROUTES.matchKeep, 'keep the match as a case', { app, experiment: x.id, match: m.id })}>Keep</Button>
+                      <Button size="sm" variant="tertiary" onClick={() => would(QUALITY_ROUTES.matchSkip, 'skip the match', { app, experiment: x.id, match: m.id })}>Skip</Button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </div>
       </section>
-      <section className={s.block} aria-labelledby="cases-list">
-        <div className={s.blockHead}>
-          <Title level="section" id="cases-list">The cases</Title>
+      <section className={s.qCard} aria-labelledby="cases-list">
+        <div className={s.qCardHead}>
+          <Title level="section" id="cases-list">Test cases</Title>
           <Text size="xs" tone="tertiary">a row opens the case</Text>
         </div>
-        {view.cases === undefined && <Text as="p" tone="tertiary">The experiment’s view does not list its cases; the module’s cases view names them without the numbers and provenance this table draws.</Text>}
-        <CasesTable cases={view.cases ?? []} onOpen={(id) => qs.set({ [PEEK]: `case:${id}` })} label="The experiment's cases" asOf={view.asOf} />
+        <div className={s.qTableWrap}>
+          {view.cases === undefined && <Text as="p" tone="tertiary">The experiment’s view does not list its cases; the module’s cases view names them without the numbers and provenance this table draws.</Text>}
+          <CasesTable cases={view.cases ?? []} onOpen={(id) => qs.set({ [PEEK]: `case:${id}` })} label="The experiment's cases" asOf={view.asOf} />
+        </div>
       </section>
-      <Recipes id="cases-recipes" title="Gather, as the CLI says it" lines={[{ what: 'Gather', line: recipes.gather(app, x.id) }]} />
       <Drawer open={openCase !== undefined} onClose={() => qs.close(PEEK)}>
         {openCase && (
           <>

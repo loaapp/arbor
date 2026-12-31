@@ -1,40 +1,30 @@
 /*
- * An app's Overview (docs/2026-11-07-design-console-pages.md §3.7.1): Watch the app. Question: what is this app, what
- * is it made of, and how is it set up? It reads one view, the app's view/overview (docs/2026-11-08-design-console-views.md
- * §4; data/appViews.ts), from the current source. How it is running right now (what needs a person, the live sessions,
- * spend) is the Operations page's (Operations.tsx); the Overview carries only a bar that sums it up and links there.
+ * An app's Overview (docs/2026-11-07-design-console-pages.md §3.7.1): Watch the app.
+ * Question: what is this app, what is it made of, and how is it set up? It reads one
+ * view, the app's view/overview (data/appViews.ts), from the current source. How it is
+ * running right now (what needs a person, the live sessions, spend) is Operations.tsx;
+ * Overview carries only OpsBar.tsx summing it up and linking there.
  *
- *   intro band  a tinted surface across the content's width (the shell's padding taken back at its top and sides): the
- *               name large with its state as a steady dot and word (an app is named, so no id tag), Open a session at
- *               the row's right (the card's one verb, a light form in a drawer, ?peek=open), the fact line
- *               (AppFacts.tsx), then the summary the node serves (head.summary: the bundle's declared one, else the
- *               README's first sentence) in a larger face; a generic sentence where it has none.
- *   bar         OpsBar.tsx flush under the band: needs you, spend today with its hours, sessions, steps and errors,
- *               and the link to Operations. The whole bar is the link.
- *   left        the README (the capability sheet's About, rendered as Markdown with its headings under the page's, the
- *               sentence the band says cut from it), then Requirements, Configuration and Prompts, each a table whose
- *               rows keep their hairlines.
- *   right       parted from the left by one hairline, sections parted by space alone: Participants (a table of the
- *               roles and their access), Actors (a table: the name, the type in words with its mark, and what it is
- *               for), Sessions (the rules every session runs under, key and value, each key with a muted line saying
- *               what it is) and Recent deployments (ingress, revision, by, when, with a way to Deployments).
- *   help        a section's head may carry an info button that opens a reference drawer (console/Help.tsx, the topics
- *               in overviewHelp.ts; the open topic is in ?help=).
- *
- * An app nothing is published for says so where the columns would be; a sheet the node could not read draws none.
- *
- * Responsive (container `ov`, the page's root):
- *   1440  the band across the content; the two columns equal
- *   1024  as 1440, the columns narrower, tables keep their columns
- *   768   the two columns become one (the left, then the right, the hairline above it)
- *   390   as 768, the band's padding smaller, its name smaller; the bar shows needs you, spend and the link
+ *   intro     Unified PageHead across the content's width: the name large with its state
+ *             as a steady dot and word, Open a session at the row's right (?peek=open),
+ *             the fact line (AppFacts.tsx), and the summary the node serves.
+ *   bar       OpsBar.tsx flush under the head: needs you, spend today with its hours,
+ *             sessions, steps and errors, and the link to Operations.
+ *   left      Framed bundle README / Runbook (Markdown with headings under the page's,
+ *             with the intro sentence and redundant app-name title stripped so long
+ *             READMEs read cleanly without repetition).
+ *   specRail  Compact right specification sidebar: Ingresses (with Deployments link),
+ *             Actors (chips with KindMark, ?peek=actor:<name>), Participants
+ *             (?peek=role:<name>), and Guardrails & Config (budget, partitioning,
+ *             requirements status, overrides & store prompts, ?peek=setup).
+ *   help      Section info buttons open the reference drawer (?help=).
  */
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  Button, Drawer, DrawerBody, DrawerFoot, DrawerForm, DrawerHead, DrawerSection, EntityRef, KindMark, kindWords, Label, Markdown, Segmented, Status, Text, Time, Title,
+  Button, Drawer, DrawerBody, DrawerFact, DrawerFacts, DrawerFoot, DrawerForm, DrawerHead,
+  DrawerSection, EntityRef, KatakanaMark, KindMark, kindWords, Label, Markdown, PageHead,
+  PageIntro, Segmented, Status, Tag, Text,
 } from '../..';
-import { actorKind } from '../../data/api/words';
-import type { SheetRow, SheetSection } from '../../data/sheet';
 import { Plus } from '../../icons';
 import { useQueryState } from '../../console/query';
 import { appOverviewLoaders } from '../../data/app';
@@ -44,7 +34,8 @@ import { href, routes } from '../../console/paths';
 import { ViewFailed, ViewLoading } from '../../console/ViewState';
 import { HelpButton, HelpDrawer } from '../../console/Help';
 import { FactLine, STATE } from './AppFacts';
-import { actorLine, useAboutParts } from './aboutParts';
+import { useAboutParts } from './aboutParts';
+import { parseBundle, type ParsedActor, type ParsedBundle, type ParsedRole } from './bundleSpec';
 import { OpsBar } from './OpsBar';
 import { OVERVIEW_HELP } from './overviewHelp';
 import s from './Overview.module.css';
@@ -61,7 +52,7 @@ function would(route: string, what: string, args: Record<string, unknown> = {}) 
   console.info(`[console] ${what} → ${route}`, args);
 }
 
-/** The query key of the Open a session drawer. */
+/** The query key of Overview's drawers (`open`, `actor:<name>`, `role:<name>`, `setup`). */
 export const PEEK = 'peek';
 
 /** The intro where the node serves no summary for the app. */
@@ -69,191 +60,408 @@ export const INTRO = 'What this app is, what its sessions are doing now and what
 
 export function AppOverviewBody({ view }: { view: AppOverviewView }) {
   const q = useQueryState();
-  const opening = q.get(PEEK) === 'open';
+  const parts = useAboutParts(view);
+  const bundle = useMemo(() => (parts ? parseBundle(view, parts) : undefined), [view, parts]);
+
+  const peek = q.get(PEEK) ?? '';
+  const opening = peek === 'open';
+  const actorName = peek.startsWith('actor:') ? peek.slice('actor:'.length) : undefined;
+  const roleName = peek.startsWith('role:') ? peek.slice('role:'.length) : undefined;
+  const setupOpen = peek === 'setup';
+
+  const activeActor = actorName ? bundle?.actors.find((a) => a.name === actorName) : undefined;
+  const activeRole = roleName ? bundle?.roles.find((r) => r.name === roleName) : undefined;
+
   return (
     <div className={s.page}>
       <div className={s.top}>
         <Intro view={view} onOpen={() => q.set({ [PEEK]: 'open' })} />
         <OpsBar view={view} />
       </div>
-      <Columns view={view} />
+
+      {view.sheetUnread ? null : !bundle ? (
+        <Text as="p" tone="tertiary">Nothing is published yet, so there is nothing to describe.</Text>
+      ) : (
+        <SpecRailBody
+          view={view}
+          bundle={bundle}
+          onActor={(name) => q.set({ [PEEK]: `actor:${name}` })}
+          onRole={(name) => q.set({ [PEEK]: `role:${name}` })}
+          onSetup={() => q.set({ [PEEK]: 'setup' })}
+        />
+      )}
+
       <HelpDrawer topics={OVERVIEW_HELP} />
+
       <Drawer open={opening} onClose={() => q.close(PEEK)}>
         <DrawerHead kind="Session" title={`Open a session in ${view.head.name}`} />
         {opening && <OpenForm view={view} onDone={() => q.close(PEEK)} />}
       </Drawer>
+
+      <ActorPeekDrawer
+        actor={activeActor}
+        onClose={() => q.close(PEEK)}
+        onSelectActor={(next) => q.set({ [PEEK]: `actor:${next}` })}
+      />
+      <RolePeekDrawer role={activeRole} onClose={() => q.close(PEEK)} />
+      {bundle && <SetupPeekDrawer open={setupOpen} bundle={bundle} onClose={() => q.close(PEEK)} />}
     </div>
   );
 }
-
-/* The introduction. */
 
 function Intro({ view, onOpen }: { view: AppOverviewView; onOpen: () => void }) {
   const h = view.head;
   const st = STATE[h.state];
   return (
-    <section className={s.band} aria-label="Introduction">
-      <div className={s.titleRow}>
-        <span className={s.title}>
-          <span className={s.name}><Title level="page">{h.name}</Title></span>
-          <Status tone={st.tone}>{st.word}</Status>
-        </span>
-        <Button size="sm" icon={Plus} onClick={onOpen}>Open a session</Button>
-      </div>
-      <FactLine view={view} />
-      <p className={s.summary}><Text size="lg">{h.summary ?? INTRO}</Text></p>
+    <section className={s.introSection} aria-label="Introduction">
+      <PageHead
+        banner={<KatakanaMark />}
+        eyebrow="App"
+        title={h.name}
+        state={<Status tone={st.tone}>{st.word}</Status>}
+        actions={<Button size="sm" icon={Plus} onClick={onOpen}>Open a session</Button>}
+        facts={<FactLine view={view} />}
+        intro={<PageIntro>{h.summary ?? INTRO}</PageIntro>}
+      />
     </section>
   );
 }
 
-/* The two columns. */
-
-function Columns({ view }: { view: AppOverviewView }) {
-  const parts = useAboutParts(view);
-  if (view.sheetUnread) return null;
-  if (!parts) return <Text as="p" tone="tertiary">Nothing is published yet, so there is nothing to describe.</Text>;
-  // what the app is set up with stays under the README (so a short README does not leave the column empty); who and what runs is the right column
-  const SETUP = ['Needs', 'Configuration', 'Prompts'];
-  const left = SETUP.flatMap((t) => parts.under.filter((x) => x.title === t));
-  const side = parts.under.filter((x) => !SETUP.includes(x.title));
+function SpecRailBody({
+  view,
+  bundle,
+  onActor,
+  onRole,
+  onSetup,
+}: {
+  view: AppOverviewView;
+  bundle: ParsedBundle;
+  onActor: (name: string) => void;
+  onRole: (name: string) => void;
+  onSetup: () => void;
+}) {
   return (
-    <div className={s.cols}>
-      <div className={s.left}>
-        {parts.rest && <div className={s.prose}><Markdown source={parts.rest} from={3} /></div>}
-        {left.map((sec) => <Part key={sec.title} section={sec} />)}
+    <div className={s.mainGrid}>
+      <div className={s.mainCol}>
+        <section className={s.docCard} data-slot="setting-card" aria-label="About">
+          <div className={s.cardHeader}>
+            <Label>About &amp; Runbook</Label>
+            <Text size="2xs" tone="tertiary">from bundle README</Text>
+          </div>
+          {bundle.readme ? (
+            <div className={s.prose}><Markdown source={bundle.readme} from={3} /></div>
+          ) : (
+            <Text size="sm" tone="tertiary">This release ships no additional README documentation.</Text>
+          )}
+        </section>
       </div>
-      <div className={s.facts}>
-        {parts.people && <Part section={parts.people} />}
-        {parts.actors.length > 0 && <ActorTable rows={parts.actors} described={parts.described} />}
-        {side.map((sec) => <Part key={sec.title} section={sec} />)}
-        <DeployTable view={view} />
-      </div>
-    </div>
-  );
-}
 
-/*
- * The sections of the right column and the setup under the README. A list is a table; a fixed set of keys is key and value with a muted line saying what the
- * key is. Sections are parted by space, never a rule; a table's rows keep their hairlines.
- */
-
-/** How each section of the sheet reads: its plain title, and its table's column heads or, for known keys, their meaning. */
-const PART: Record<string, { title: string; cols?: [string, string]; keys?: Record<string, string> }> = {
-  People: { title: 'Participants', cols: ['Participant', 'Access'] },
-  'A session': {
-    title: 'Sessions',
-    keys: {
-      partition: 'How the app divides its sessions, for example a set per tenant.',
-      budget: 'The most one session may spend before it parks.',
-    },
-  },
-  Prompts: { title: 'Prompts', cols: ['Prompt', 'Source'] },
-  Needs: { title: 'Requirements', cols: ['Requirement', 'Provided by'] },
-  Configuration: { title: 'Configuration', cols: ['Setting', 'Value'] },
-};
-
-function PartHead({ id, title, count, aside, help }: { id: string; title: string; count?: number; aside?: ReactNode; help?: string }) {
-  return (
-    <div className={s.partHead}>
-      <span className={s.partName}>
-        <h3 id={id} className={s.partTitle}>{title}{count !== undefined && <> <span className={s.count}>{count}</span></>}</h3>
-        {help && OVERVIEW_HELP[help] && <HelpButton topic={help} title={title} />}
-      </span>
-      {aside}
-    </div>
-  );
-}
-
-function Part({ section }: { section: SheetSection }) {
-  const how = PART[section.title] ?? { title: section.title, cols: ['Name', 'Value'] as [string, string] };
-  const id = `ov-part-${how.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-  return (
-    <div className={s.part} role="group" aria-labelledby={id}>
-      <PartHead id={id} title={how.title} help={how.title.toLowerCase()} />
-      {section.prose && <div className={s.prose}><Markdown source={section.prose} from={4} /></div>}
-      {section.rows.length > 0 && (how.keys ? (
-        <dl className={s.kv}>
-          {section.rows.map((r) => (
-            <div key={r.label} className={s.kvRow}>
-              <dt><Text size="sm" weight="medium"><Markdown source={r.label} inline /></Text></dt>
-              <dd className={s.stack}>
-                <Text size="sm"><Markdown source={r.text} inline /></Text>
-                {how.keys![r.label] && <Text size="xs" tone="tertiary">{how.keys![r.label]}</Text>}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <table className={s.table}>
-          <thead><tr><th scope="col"><Label>{how.cols![0]}</Label></th><th scope="col"><Label>{how.cols![1]}</Label></th></tr></thead>
-          <tbody>
-            {section.rows.map((r) => (
-              <tr key={r.label}>
-                <th scope="row" className={s.key}><Text size="sm" weight="medium"><Markdown source={r.label} inline /></Text></th>
-                <td>
-                  <Text size="sm" tone="secondary"><Markdown source={r.text} inline /></Text>
-                  {r.ok === false && <> <Text size="xs" tone="warn" weight="medium">not met</Text></>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ))}
-    </div>
-  );
-}
-
-function ActorTable({ rows, described }: { rows: SheetRow[]; described: Map<string, string> }) {
-  return (
-    <div className={s.part} role="group" aria-labelledby="ov-part-actors">
-      <PartHead id="ov-part-actors" title="Actors" count={rows.length} help="actors" />
-      <table className={s.table}>
-        <thead><tr><th scope="col"><Label>Actor</Label></th><th scope="col"><Label>Type</Label></th><th scope="col"><Label>Role</Label></th></tr></thead>
-        <tbody>
-          {rows.map((r) => {
-            const kind = actorKind(r.cells.find((x) => x.key === 'kind')?.value ?? 'agent');
-            const instanced = r.cells.some((x) => x.key === 'instance' && x.value === 'key');
-            const description = described.get(r.label) ?? r.cells.find((x) => x.key === 'description')?.value;
-            return (
-              <tr key={r.label}>
-                <th scope="row" className={s.key}><Text size="sm" weight="medium" mono>{r.label}</Text></th>
-                <td className={s.key}><span className={s.kind}><KindMark kind={kind} instanced={instanced} /><Text size="sm" tone="secondary">{kindWords(kind, instanced)}</Text></span></td>
-                <td>
-                  <span className={s.stack}>
-                    {description && <Text size="sm">{description}</Text>}
-                    <Text size="xs" tone="tertiary">{actorLine(r)}</Text>
+      <aside className={s.specRail} data-slot="setting-card" aria-label="App specification">
+        <div className={s.railBlock} role="group" aria-label="Ingresses">
+          <span className={s.railHead}>
+            <span className={s.railTitle}>
+              <Label>Ingresses</Label>
+              <HelpButton topic="deployments" title="Recent deployments" />
+            </span>
+            <a className={s.link} href={href(routes.appPage(view.head.name, 'deployments'))}>Deployments →</a>
+          </span>
+          {view.ingresses.length === 0 ? (
+            <Text size="xs" tone="tertiary">Nothing deployed yet.</Text>
+          ) : (
+            <ul className={s.list}>
+              {view.ingresses.map((ing) => (
+                <li key={ing.name} className={s.listRow}>
+                  <span className={s.inlineGroup}>
+                    <EntityRef kind="ingress" app={view.head.name} id={ing.name} weight="medium" />
+                    <Tag mono>{ing.kind}</Tag>
                   </span>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  <Text size="xs" tone="secondary" mono>→ {ing.target}</Text>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {bundle.actors.length > 0 && (
+          <div className={s.railBlock} role="group" aria-label="Actors">
+            <span className={s.railHead}>
+              <span className={s.railTitle}>
+                <Label>Actors ({bundle.actors.length})</Label>
+                <HelpButton topic="actors" title="Actors" />
+              </span>
+              <Text size="2xs" tone="tertiary">click to inspect</Text>
+            </span>
+            <div className={s.chipWrap}>
+              {bundle.actors.map((a) => (
+                <button key={a.name} type="button" className={s.actorChip} onClick={() => onActor(a.name)}>
+                  <KindMark kind={a.kind} instanced={a.instanced} />
+                  <span>{a.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {bundle.roles.length > 0 && (
+          <div className={s.railBlock} role="group" aria-label="Participants">
+            <span className={s.railHead}>
+              <span className={s.railTitle}>
+                <Label>Participants ({bundle.roles.length})</Label>
+                <HelpButton topic="participants" title="Participants" />
+              </span>
+            </span>
+            <ul className={s.list}>
+              {bundle.roles.map((r) => (
+                <li key={r.name} className={s.listRow}>
+                  <button type="button" className={s.roleBtn} onClick={() => onRole(r.name)}>
+                    <Text size="sm" weight="medium">{r.name}</Text>
+                    <Text size="xs" tone="tertiary">{r.summary}</Text>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className={s.railBlock} role="group" aria-label="Guardrails and configuration">
+          <span className={s.railHead}>
+            <span className={s.railTitle}>
+              <Label>Guardrails &amp; Config</Label>
+              <HelpButton topic="configuration" title="Configuration" />
+            </span>
+            <Button size="sm" variant="tertiary" onClick={onSetup}>Inspect…</Button>
+          </span>
+          <ul className={s.list}>
+            <li className={s.listRow}>
+              <Text size="xs" tone="secondary">Session budget</Text>
+              <Text size="xs" weight="medium" tnum>{bundle.budget}</Text>
+            </li>
+            <li className={s.listRow}>
+              <Text size="xs" tone="secondary">Partitioning</Text>
+              <Text size="xs" tone="tertiary">{bundle.partition}</Text>
+            </li>
+            <li className={s.listRow}>
+              <Text size="xs" tone="secondary">Requirements</Text>
+              {bundle.requirementsMet ? (
+                <Status tone="ok" size="sm">All met</Status>
+              ) : (
+                <Status tone="warn" size="sm">{bundle.unmetCount} unmet</Status>
+              )}
+            </li>
+            <li className={s.listRow}>
+              <Text size="xs" tone="secondary">Overrides &amp; prompts</Text>
+              <Text size="xs" tone="tertiary" tnum>
+                {bundle.configOverrides.length} {bundle.configOverrides.length === 1 ? 'key' : 'keys'} · {bundle.prompts.length} {bundle.prompts.length === 1 ? 'prompt' : 'prompts'}
+              </Text>
+            </li>
+          </ul>
+        </div>
+      </aside>
     </div>
   );
 }
 
-function DeployTable({ view }: { view: AppOverviewView }) {
-  const app = view.head.name;
+/* ============================================================================
+ * INSPECTOR DRAWERS (?peek=actor:<name> | role:<name> | setup | open)
+ * ============================================================================ */
+
+function ActorPeekDrawer({
+  actor,
+  onClose,
+  onSelectActor,
+}: {
+  actor: ParsedActor | undefined;
+  onClose: () => void;
+  onSelectActor: (name: string) => void;
+}) {
   return (
-    <div className={s.part} role="group" aria-labelledby="ov-part-deployments">
-      <PartHead id="ov-part-deployments" title="Recent deployments" help="deployments" aside={<a className={s.link} href={href(routes.appPage(app, 'deployments'))}>Deployments</a>} />
-      {view.deployments.length === 0 ? <Text size="sm" tone="tertiary">nothing deployed yet</Text> : (
-        <table className={s.table}>
-          <thead><tr><th scope="col"><Label>Ingress</Label></th><th scope="col"><Label>Revision</Label></th><th scope="col"><Label>By</Label></th><th scope="col" className={s.end}><Label>When</Label></th></tr></thead>
-          <tbody>
-            {view.deployments.map((d) => (
-              <tr key={`${d.ingress}:${d.at}`}>
-                <th scope="row" className={s.key}><Text size="sm" weight="medium"><EntityRef kind="ingress" app={app} id={d.ingress} weight="medium" /></Text></th>
-                <td><Text size="sm"><EntityRef kind="revision" app={app} id={d.revision} /></Text></td>
-                <td><Text size="sm" tone="secondary">{d.by ?? '—'}</Text></td>
-                <td className={s.end}><Time form="relative" at={d.at} now={view.asOf} size="sm" /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <Drawer open={actor !== undefined} onClose={onClose}>
+      {actor && (
+        <>
+          <DrawerHead
+            kind="Actor"
+            title={actor.name}
+            mark={<KindMark kind={actor.kind} instanced={actor.instanced} />}
+            state={<Tag>{kindWords(actor.kind, actor.instanced)}</Tag>}
+          />
+          <DrawerBody>
+            {actor.description && (
+              <DrawerSection>
+                <Text as="p" size="sm">{actor.description}</Text>
+              </DrawerSection>
+            )}
+            <DrawerSection>
+              <DrawerFacts>
+                <DrawerFact name="Placement"><Text size="sm" tone="secondary">{actor.place}</Text></DrawerFact>
+                {actor.spawnedBy && (
+                  <DrawerFact name="Spawned by">
+                    <span className={s.chipWrap}>
+                      <button type="button" className={s.actorChip} onClick={() => onSelectActor(actor.spawnedBy!)}>
+                        ↖ {actor.spawnedBy}
+                      </button>
+                    </span>
+                  </DrawerFact>
+                )}
+                {actor.children.length > 0 && (
+                  <DrawerFact name="Spawns">
+                    <span className={s.chipWrap}>
+                      {actor.children.map((ch) => (
+                        <button key={ch.name} type="button" className={s.actorChip} onClick={() => onSelectActor(ch.name)}>
+                          ↘ {ch.name}
+                        </button>
+                      ))}
+                    </span>
+                  </DrawerFact>
+                )}
+                {actor.model && <DrawerFact name="Model"><Text size="sm" mono tone="secondary">{actor.model}</Text></DrawerFact>}
+                {actor.participants && <DrawerFact name="Participants"><Text size="sm" tone="secondary">{actor.participants}</Text></DrawerFact>}
+                {actor.peers.length > 0 && (
+                  <DrawerFact name="May send to">
+                    <span className={s.chipWrap}>
+                      {actor.peers.map((peer) => (
+                        <button key={peer} type="button" className={s.actorChip} onClick={() => onSelectActor(peer)}>
+                          ⇢ {peer}
+                        </button>
+                      ))}
+                    </span>
+                  </DrawerFact>
+                )}
+              </DrawerFacts>
+            </DrawerSection>
+
+            {actor.approvers.length > 0 && (
+              <DrawerSection title="Human approval gates">
+                <ul className={s.list}>
+                  {actor.approvers.map((ap) => (
+                    <li key={ap.role} className={s.listRow}>
+                      <Text size="sm" weight="medium">{ap.role}</Text>
+                      <Text size="xs" tone="warn" mono>approves {ap.tools.join(', ')}</Text>
+                    </li>
+                  ))}
+                </ul>
+              </DrawerSection>
+            )}
+
+            {actor.prompts.length > 0 && (
+              <DrawerSection title="Bound prompts">
+                <ul className={s.list}>
+                  {actor.prompts.map((pr) => (
+                    <li key={pr.name} className={s.listRow}>
+                      <Text size="sm" mono weight="medium">{pr.name}</Text>
+                      <Text size="xs" tone="secondary">{pr.source}</Text>
+                    </li>
+                  ))}
+                </ul>
+              </DrawerSection>
+            )}
+
+            {actor.instructions && (
+              <DrawerSection title="Declared instructions">
+                <Text as="p" size="sm" tone="secondary">{actor.instructions}</Text>
+              </DrawerSection>
+            )}
+          </DrawerBody>
+        </>
       )}
-    </div>
+    </Drawer>
+  );
+}
+
+function RolePeekDrawer({ role, onClose }: { role: ParsedRole | undefined; onClose: () => void }) {
+  return (
+    <Drawer open={role !== undefined} onClose={onClose}>
+      {role && (
+        <>
+          <DrawerHead
+            kind="Participant role"
+            title={role.name}
+            state={role.principal ? <Tag tone="accent">principal</Tag> : undefined}
+          />
+          <DrawerBody>
+            <DrawerSection>
+              <DrawerFacts>
+                <DrawerFact name="Join rule">
+                  <Text size="sm" tone="secondary">
+                    {role.selfJoin ? 'Self-join (opens or joins directly)' : role.joinsAt ? `Joins existing session at ${role.joinsAt}` : 'Admitted by session policy'}
+                  </Text>
+                </DrawerFact>
+                {role.admits && <DrawerFact name="Admits"><Text size="sm" mono tone="secondary">{role.admits}</Text></DrawerFact>}
+                {role.approves.length > 0 && (
+                  <DrawerFact name="Approves"><Text size="sm" mono tone="warn">{role.approves.join(', ')}</Text></DrawerFact>
+                )}
+                <DrawerFact name="Access rule"><Text size="xs" tone="tertiary">{role.raw}</Text></DrawerFact>
+              </DrawerFacts>
+            </DrawerSection>
+          </DrawerBody>
+        </>
+      )}
+    </Drawer>
+  );
+}
+
+function SetupPeekDrawer({ open, bundle, onClose }: { open: boolean; bundle: ParsedBundle; onClose: () => void }) {
+  return (
+    <Drawer open={open} onClose={onClose}>
+      <DrawerHead
+        kind="App setup"
+        title="Guardrails, config & prompts"
+        state={bundle.requirementsMet ? <Status tone="ok">All met</Status> : <Status tone="warn">{bundle.unmetCount} unmet</Status>}
+      />
+      <DrawerBody>
+        <DrawerSection title="Session policy">
+          <DrawerFacts>
+            <DrawerFact name="Budget"><Text size="sm" weight="medium" tnum>{bundle.budget}</Text></DrawerFact>
+            <DrawerFact name="Partition"><Text size="sm" tone="secondary">{bundle.partition}</Text></DrawerFact>
+            {bundle.labels.length > 0 && (
+              <DrawerFact name="Labels">
+                <Text size="sm" mono tone="secondary">{bundle.labels.map((l) => `${l.name} (${l.type})`).join(', ')}</Text>
+              </DrawerFact>
+            )}
+          </DrawerFacts>
+        </DrawerSection>
+
+        <DrawerSection title="Requirements">
+          {bundle.requirementsRows.length === 0 ? (
+            <Text size="sm" tone="secondary">{bundle.requirementsProse || 'No external requirements declared.'}</Text>
+          ) : (
+            <ul className={s.list}>
+              {bundle.requirementsRows.map((r) => (
+                <li key={r.label} className={s.listRow}>
+                  <Text size="sm" weight="medium" mono>{r.label}</Text>
+                  <Status tone={r.ok === false ? 'warn' : 'ok'} size="sm">{r.ok === false ? 'not met' : r.text}</Status>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DrawerSection>
+
+        {bundle.configOverrides.length > 0 && (
+          <DrawerSection title="Configuration overrides">
+            <ul className={s.list}>
+              {bundle.configOverrides.map((r) => (
+                <li key={r.label} className={s.listRow}>
+                  <Text size="xs" mono weight="medium">{r.label}</Text>
+                  <Text size="xs" tone="secondary"><Markdown source={r.text} inline /></Text>
+                </li>
+              ))}
+            </ul>
+          </DrawerSection>
+        )}
+
+        {bundle.prompts.length > 0 && (
+          <DrawerSection title="Store prompts">
+            <ul className={s.list}>
+              {bundle.prompts.map((p) => (
+                <li key={p.label} className={s.listRow}>
+                  <Text size="xs" mono weight="medium">{p.label}</Text>
+                  <Text size="xs" tone="secondary">{p.text}</Text>
+                </li>
+              ))}
+            </ul>
+          </DrawerSection>
+        )}
+      </DrawerBody>
+    </Drawer>
   );
 }
 

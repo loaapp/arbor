@@ -739,6 +739,24 @@ export interface ProbesView {
   owners?: QualityOwner[];
 }
 
+export interface ProbeDetailView {
+  asOf: Iso;
+  head: QualityHead;
+  probe: ProbeRow;
+  /** Retained replay session ID when the node still holds the forked session's ledger. */
+  replaySession?: string;
+  /** First step where the forked replay diverged from the original/baseline. */
+  divergence?: number;
+  /** Transcript lines before (`window: false`) and after (`window: true`) the fork point. */
+  transcripts: {
+    original: CaseLine[];
+    baseline?: CaseLine[];
+    fork: CaseLine[];
+  };
+  /** Benchmarks and open experiments the fork can be kept into as a case. */
+  owners?: QualityOwner[];
+}
+
 /* The session's Quality (view/quality on the session). */
 
 /** A match that was not graded, so its silence reads as policy: sampled out, clipped by a ceiling, or due on a trigger. */

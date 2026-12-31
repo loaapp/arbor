@@ -7,7 +7,8 @@
  * parked, a cap, acted for), each an icon with its words.
  */
 import { ActorName, Icon, Text, Tooltip } from '../..';
-import { ActsFor } from '../../icons';
+import { ActsFor, Bound, Called, Check, Consumed, KindAgent, Remembered, Send, X } from '../../icons';
+import type { IconGlyph } from '../../icons';
 import { href, routes } from '../../console/paths';
 import type { LedgerActor, LedgerStepRead as LedgerStep, SessionLedgerRead as SessionLedgerView } from '../../data/ledgerViews';
 import { MARK } from './LedgerWords';
@@ -34,6 +35,17 @@ function Parts({ parts, view }: { parts: RecordPart[]; view: SessionLedgerView }
   );
 }
 
+const SLOT_ICON: Record<string, IconGlyph> = {
+  consumed: Consumed,
+  model: KindAgent,
+  called: Called,
+  result: Check,
+  sent: Send,
+  withdrew: X,
+  state: Bound,
+  notes: Remembered,
+};
+
 /** What a step recorded, a line a slot; a step that recorded nothing says so. */
 export function Record({ row, view }: { row: LedgerStep; view: SessionLedgerView }) {
   const lines = recordOf(row);
@@ -42,7 +54,10 @@ export function Record({ row, view }: { row: LedgerStep; view: SessionLedgerView
     <span className={s.record}>
       {lines.map((l, i) => (
         <span key={i} className={s.recordLine} data-slot={l.slot} data-tone={l.tone}>
-          <span className={s.slot}>{l.slot}</span>
+          <span className={s.slot}>
+            <span className={s.slotIcon}><Icon icon={SLOT_ICON[l.slot] ?? Remembered} size="xs" /></span>
+            {l.slot}
+          </span>
           <span className={s.recordText}><Parts parts={l.parts} view={view} /></span>
         </span>
       ))}
@@ -54,9 +69,13 @@ export function Record({ row, view }: { row: LedgerStep; view: SessionLedgerView
 export function ActivityLink({ row, app, session }: { row: LedgerStep; app: string; session: string }) {
   if (!row.activity) return null;
   return (
-    <a className={s.activityLink} href={href(routes.activity(app, session, { activity: row.activity.id, ...(row.activity.key !== undefined ? { act: row.activity.key } : {}) }))}
-      title={row.activity.key !== undefined ? 'The act that tells this step, on the Activity page' : 'The activity this quiet step belongs to'}>
-      in Activity
+    <a
+      className={s.activityLink}
+      aria-label="in Activity"
+      href={href(routes.activity(app, session, { activity: row.activity.id, ...(row.activity.key !== undefined ? { act: row.activity.key } : {}) }))}
+      title={row.activity.key !== undefined ? 'The act that tells this step, on the Activity page' : 'The activity this quiet step belongs to'}
+    >
+      In Activity →
     </a>
   );
 }

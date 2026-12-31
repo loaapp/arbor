@@ -113,7 +113,7 @@ describe('Recipes on the environment\'s Settings', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={qc}><Router hook={hook} searchHook={searchHook}><Route path="/:page"><EnvSettings /></Route></Router></QueryClientProvider>);
     await screen.findByRole('list', { name: 'Recipes' });
-    expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Connections');
+    expect(screen.getByRole('tab', { selected: true }).firstChild!.textContent).toBe('Connections');
     expect(screen.getByText(/^A connection recipe tells Arbor how an outside service/)).toBeTruthy();
     expect(screen.getByText(/^\d+ recipes?$/)).toBeTruthy();
     const callback = screen.getByRole('group', { name: 'Callback URL' });

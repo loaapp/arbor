@@ -309,8 +309,8 @@ export function Lineage({ evalName, points, threshold }: { evalName: string; poi
   const { ref, width } = useWidth(320);
   const [at, setAt] = useState<number | undefined>(undefined);
   const n = points.length;
-  const height = 150;
-  const m = { left: 30, right: 34, top: 14, bottom: 22 };
+  const height = 156;
+  const m = { left: 30, right: 44, top: 16, bottom: 24 };
   const plotW = Math.max(40, width - m.left - m.right);
   const plotH = height - m.top - m.bottom;
   // the floor the tenth under the lowest value or the line (not held to 0.5 like the trend's: a small multiple wants its room)
@@ -346,13 +346,17 @@ export function Lineage({ evalName, points, threshold }: { evalName: string; poi
             </g>
           ))}
           {threshold !== undefined && <line className={s.threshold} x1={m.left} x2={m.left + plotW} y1={y(threshold)} y2={y(threshold)} />}
-          {threshold !== undefined && <text className={s.axisText} x={m.left + plotW + 4} y={y(threshold)} dy="0.32em">line</text>}
+          {threshold !== undefined && <text className={s.axisText} x={m.left + plotW + 10} y={y(threshold)} dy="0.32em">line</text>}
           {points.map((q, i) => <text key={q.run} className={s.axisText} x={x(i)} y={height - 6} textAnchor="middle">run {q.run}</text>)}
           <path className={s.lineageBase} d={path('baseline')} />
           <path className={s.lineageBest} d={path('best')} />
           {points.map((q, i) => <circle key={`b-${q.run}`} className={s.lineageBaseMark} cx={x(i)} cy={y(q.baseline)} r={3} />)}
           {points.map((q, i) => <circle key={`c-${q.run}`} className={s.lineageBestMark} cx={x(i)} cy={y(q.best)} r={4} />)}
-          {points.map((q, i) => <text key={`l-${q.run}`} className={s.endLabel} x={x(i)} y={y(q.best) - 9} textAnchor="middle">{q.candidate}</text>)}
+          {points.map((q, i) => {
+            const belowBase = q.best < q.baseline && (y(q.best) - y(q.baseline)) < 22;
+            const labelY = belowBase ? Math.min(m.top + plotH - 3, y(q.best) + 14) : y(q.best) - 9;
+            return <text key={`l-${q.run}`} className={s.endLabel} x={x(i)} y={labelY} textAnchor="middle">{q.candidate}</text>;
+          })}
           {at !== undefined && <line className={s.cross} x1={x(at)} x2={x(at)} y1={m.top} y2={m.top + plotH} />}
           <rect className={s.hit} x={m.left - 8} y={m.top} width={plotW + 16} height={plotH} onPointerMove={pick} onPointerLeave={() => setAt(undefined)} />
         </svg>

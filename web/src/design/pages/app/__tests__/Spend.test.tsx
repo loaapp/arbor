@@ -59,25 +59,35 @@ describe('the app Spend on the mock', () => {
     expect(within(container.querySelector('header')!).queryByRole('img')).toBeNull();
   });
 
-  it('the strip and the tuning cards: the five windows and the rate; a session\'s median and p95, a turn, quality, the cap tally', () => {
+  it('the summary strip: burn rate & projection, selected window total, per-session unit economics, and quality & cap tally in one row without redundant per-window cards', () => {
     const { view } = renderView('7d', 'actor');
-    expect(within(screen.getByRole('region', { name: 'Totals' })).getAllByRole('region').map((r) => r.getAttribute('aria-label')))
-      .toEqual(['Spend over 1 d', 'Spend over 72 h', 'Spend over 7 d', 'Spend over 14 d', 'Spend over 1 m', 'Burn rate']);
-    const tuning = screen.getByRole('region', { name: 'Tuning' });
-    expect(within(tuning).getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Per session', 'Per turn', 'Quality spend', 'Cap tally']);
-    const session = within(tuning).getByRole('region', { name: 'Per session' });
-    expect(session.textContent).toContain(`${formatMoney(view.unit.median.value)}median`);
-    expect(session.textContent).toContain(`${formatMoney(view.unit.p95.value)}p95`);
-    expect(session.textContent).toContain(`over ${view.unit.sessions.value} sessions ended`);
-    expect(within(tuning).getByRole('region', { name: 'Quality spend' }).textContent).toContain(formatMoney(view.quality.spent));
-    const cap = within(tuning).getByRole('region', { name: 'Cap tally' });
-    expect(within(cap).getByText('1').className).toMatch(/warnInk/);
-    expect(within(cap).getByRole('link').getAttribute('href')).toBe('#spend-limits');
+    const summary = screen.getByRole('region', { name: 'Burn rate and unit economics' });
+    expect(within(summary).getAllByRole('region').map((r) => r.getAttribute('aria-label')))
+      .toEqual(['Burn rate', 'Window total (7 days)', 'Per session', 'Quality spend']);
+    expect(summary.querySelectorAll('button')).toHaveLength(0);
+
+    const rate = within(summary).getByRole('region', { name: 'Burn rate' });
+    expect(rate.textContent).toContain(formatMoney(view.rate.perHour));
+    expect(rate.textContent).toContain(`projected ${formatMoney(view.rate.monthProjected)}/mo`);
+
+    const chosen = view.strip.find((t) => t.window === '7d')!;
+    const win = within(summary).getByRole('region', { name: 'Window total (7 days)' });
+    expect(win.textContent).toContain(formatMoney(chosen.spent));
+
+    const session = within(summary).getByRole('region', { name: 'Per session' });
+    expect(session.textContent).toContain(formatMoney(view.unit.median.value));
+    expect(session.textContent).toContain(`p95 ${formatMoney(view.unit.p95.value)}`);
+    expect(session.textContent).toContain(`${view.unit.sessions.value} sessions`);
+
+    const qual = within(summary).getByRole('region', { name: 'Quality spend' });
+    expect(qual.textContent).toContain(formatMoney(view.quality.spent));
+    expect(within(qual).getByText('1 capped').className).toMatch(/warnInk/);
+    expect(within(qual).getByRole('link').getAttribute('href')).toBe('#spend-limits');
   });
 
   it('the chart by actor: a line and a ghost per actor, named at their ends; the money to models and to tools under it', () => {
     const { view } = renderView('7d', 'actor');
-    const fig = screen.getByRole('figure', { name: 'spend by actor over the last 7 d' });
+    const fig = screen.getByRole('figure', { name: 'spend by actor over the last 7 days' });
     const svg = within(fig).getByRole('img', { name: /spend by actor, 5 lines/ });
     expect(svg.querySelectorAll('path[data-lane]')).toHaveLength(10);
     expect(Array.from(svg.querySelectorAll('text'), (t) => t.textContent)).toEqual(expect.arrayContaining(['front', 'triage', 'lookup-order', 'draft-reply', 'archivist']));
@@ -88,7 +98,7 @@ describe('the app Spend on the mock', () => {
   it('the switches ask for the cut and the window; the query picks the cut, actor when none', () => {
     const { asked } = renderView('7d', 'actor');
     fireEvent.click(within(screen.getAllByRole('radiogroup', { name: 'Cut' })[0]!).getByRole('radio', { name: 'revision' }));
-    fireEvent.click(within(screen.getAllByRole('radiogroup', { name: 'Window' })[0]!).getByRole('radio', { name: '1 d' }));
+    fireEvent.click(within(screen.getAllByRole('radiogroup', { name: 'Window' })[0]!).getByRole('radio', { name: '1 day' }));
     expect(asked).toEqual(['cut:revision', 'window:24h']);
     expect(cutOf(null)).toBe('actor');
     expect(cutOf('quality')).toBe('quality');
@@ -97,12 +107,12 @@ describe('the app Spend on the mock', () => {
 
   it('the page reads the cut from the query and writes it back; the quality cut folds past four lines', async () => {
     const { history } = renderAt('?source=mock&cut=quality');
-    const fig = await screen.findByRole('figure', { name: 'spend by quality over the last 7 d' });
+    const fig = await screen.findByRole('figure', { name: 'spend by quality over the last 7 days' });
     expect(within(fig).getByRole('img', { name: /5 lines/ })).toBeTruthy();
     expect(within(within(fig).getByRole('list', { name: 'Legend' })).getByText('2 others')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'By quality component' })).toBeTruthy();
     fireEvent.click(within(screen.getAllByRole('radiogroup', { name: 'Cut' })[0]!).getByRole('radio', { name: 'model' }));
-    expect(await screen.findByRole('figure', { name: 'spend by model over the last 7 d' })).toBeTruthy();
+    expect(await screen.findByRole('figure', { name: 'spend by model over the last 7 days' })).toBeTruthy();
     expect(history.at(-1)).toMatch(/cut=model/);
   });
 
@@ -195,7 +205,7 @@ describe('the app Spend on the API source', () => {
     const total = careSpend.strip.find((t) => t.window === '24h')!.spent_micros;
     const beside = careSpend.quality.beside_micros;
     expect(card.textContent).toContain(formatMoney(beside));
-    expect(card.textContent).toContain(`${formatPercent(beside / (total + beside))} of 1 d with it, beside the total`);
+    expect(card.textContent).toContain(`${formatPercent(beside / (total + beside))} of 1 day with it, beside the total`);
     expect(card.textContent).not.toMatch(/in it/);
   });
 });

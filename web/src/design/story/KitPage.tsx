@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import {
   ActionBar, ActorName, Avatar, Button, Card, CardGrid, Bytes, Core, Count, Drawer, DrawerBody, DrawerDocument, DrawerFact, DrawerFacts, DrawerFigures, DrawerFoot, DrawerHead, DrawerList, DrawerSection, DrawerTabs, Duration, EntityRef, Field, JsonInput, Figure, IconButton, Id, IdTag, Label, Tooltip, TreeBranch, Money, Num, Panel, Participant, Ref, Ring, RingsGround, Row, Segmented, Stack,
   Status, Switch, Tag, Text, TextInput, Time, Title, Tokens,
+  EditionSwitch, useEdition,
   KindMark, kindWords, type ActorKind, type StatusTone, type TagTone,
 } from '..';
 import { Archive, Copy, Dots, GitFork, LayoutGrid, Plus, Refresh, Search, Send, Stop, Trash, X } from '../icons';
@@ -24,6 +25,7 @@ import { Bench } from '../figure/Bench';
 import type { CoreStep } from '../figure/coreSampleFigure';
 import type { Level } from './shells/fixture';
 import s from './story.module.css';
+import '../variants.css';
 
 type Scheme = 'day' | 'night';
 
@@ -75,14 +77,16 @@ export default function KitPage() {
   const q = useQueryState();
   const scheme: Scheme = q.get('scheme') === 'night' ? 'night' : 'day';
   const ground = q.get('ground') === 'none' ? 'none' : 'rings';
+  const [edition] = useEdition();
   return (
-    <div data-scheme={scheme === 'night' ? 'dark' : 'light'} data-ground={ground} className={cn(s.page, 'ground')}>
+    <div data-scheme={scheme === 'night' ? 'dark' : 'light'} data-ground={ground} data-edition={edition} className={cn(s.page, 'ground')}>
       <header className={s.toolbar}>
         <Row gap="3" align="baseline">
           <span className={s.brand}>Arbor</span>
           <Label>Kit</Label>
         </Row>
         <Row gap="3" wrap>
+          <EditionSwitch />
           <Segmented size="sm" label="Scheme" options={SCHEME_OPTIONS} value={scheme} onChange={(v) => q.set({ scheme: v === 'day' ? null : v }, { replace: true })} />
           <Segmented size="sm" label="Ground" options={GROUND_OPTIONS} value={ground} onChange={(v) => q.set({ ground: v === 'rings' ? null : v }, { replace: true })} />
           <nav aria-label="Sections" className={s.anchors}>
