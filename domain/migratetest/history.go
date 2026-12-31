@@ -130,3 +130,11 @@ func (c *stepClock) Now() time.Time {
 	c.t = c.t.Add(time.Second)
 	return c.t
 }
+
+// SynthHead is the synthetic store's head DDL, what a fresh database of
+// Synth()'s last version is made of, the same text on both drivers: the
+// baseline's table with version 2's column and version 3's index folded in.
+func SynthHead() string {
+	return `CREATE TABLE synth_item (id TEXT PRIMARY KEY, body TEXT NOT NULL, note TEXT);
+CREATE INDEX synth_item_note_idx ON synth_item (note);`
+}

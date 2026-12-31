@@ -14,18 +14,23 @@ cmd/arbor/            main: cli.Main(os.Args[1:], arbor.WithDocs(docs.FS())) (th
 domain/               entities, abstractions, validation, identity/authz, contract suites (coordtest, ephemeraltest, artifacttest). Imports nothing of ours,
                       reads nothing of the process (no os) and has no exported package variable (a default is a function);
                       domain/check.go is the consistency checker's vocabulary (CheckFinding, the checks of one session's rows);
-                      domain/migration.go is the production migration path's runner (docs/2026-12-29-design-migrations.md, waves M1 and M3):
+                      domain/migration.go is the production migration path's runner (docs/2026-12-29-design-migrations.md, waves M1, M3 and M4):
                       Migration (one numbered, up-only step of one store, per driver, a checksum), Migrator (Plan reads and writes
                       nothing; Apply takes the lock, runs the bootstrap hook, makes the version table and applies each store's missing
                       steps in order; Check), MigrationBackend (its database's side: Lock, Rows, State, Ensure, Apply; implemented by
                       store/memory, store/sqlite and store/postgres, each as MigrationBackend beside its store, the version table
                       arbor_migration and its state table in the database every store shares, no store's own), the refusals
-                      (schema_behind, schema_ahead, schema_unversioned, schema_diverged, migrate_running) and SplitStatements;
+                      (schema_behind, schema_ahead, schema_unversioned, schema_diverged, migrate_running), SplitStatements and
+                      StatementWords/TouchedTables (a statement read as words; the tables a step gave a column or an index, which the
+                      runner has a backend that keeps statistics, MigrationAnalyzer, ANALYZE after the step);
                       Migrator.Record is the bootstrap of an empty database (every migration recorded as applied under its own
                       checksum, none run); domain/migration_files.go reads a store's migrations from its embedded files
                       (MigrationFiles: migrations/NNNN_name.<driver>.sql, a header of `-- kind:` lines) and joins the two drivers'
                       lists (MergeMigrations); domain/migratetest is its contract suite (Run with a Harness) and the synthetic
-                      history it runs over, which proves the runner until the baseline (wave M8);
+                      history it runs over, which proves the runner until the baseline (wave M8), and, as pure functions of text
+                      (no os: the root's tests read the files), the proofs' pieces of wave M4: Shape (the document a store's
+                      version is pinned by) and DiffShapes, Lint (the migration linter and its `-- lint: allow <rule>: <reason>`
+                      lines, the sealed-column rule included), ParseLock, ReleasedLockChanges and ShapeChangesAgainstBase;
                       domain/coordtest/stress adds its checks to a sequential run by Budget.Consistency, off, set by no
                       environment variable
 usecase/              use cases (commands and queries); imports domain, catalog, directory, telemetry (the metric samples) and jsonmerge (the step drawer's state diff);
@@ -582,7 +587,14 @@ telemetry/fleet/      the fleet's read side on domain.EphemeralStore (Redis in a
                       (schema_version.go: checkVersions at the kernel's open, from arbor_migration, before the shape comparison;
                       an empty SQLite file is versioned there by Migrator.Record, an empty Postgres database refused
                       schema_behind, since only `arbor admin migrate` makes one; CheckStoreVersions is the same for stores an
-                      embedder hands a node)
+                      embedder hands a node); the proofs of docs/2026-12-29-design-migrations.md §4 (wave M4):
+                      schema_shape_test.go (a store's shape document, from the functions the check uses), schema_proofs_test.go
+                      (ProveHistory: proofs 1 and 2, every version's database against its golden shape in schema/shapes and the
+                      last against the head DDL, both drivers), schema_lint_test.go (proof 3 over every migration, with
+                      schema/large-tables.txt and the sealed columns of domain.SealedTable), schema_base_test.go (the pull
+                      request against the branch it goes to: scripts/migrations-against-base.sh), schema_proofs_data_test.go
+                      (proofs 4 and 6: a seeded node's database migrated and read back, sealed or not; Postgres's half in
+                      the integration run)
 ui/                   serves the operator UI at /ui/: go:embed of ui/dist (the built web/ app; only dist/README.md is
                       committed), a "not built" page when dist is empty (ui.Handler; ui.DevProxy for --ui-dev)
 web/                  the operator UI sources: React + Vite + TypeScript on its own design kit (src/design, which
@@ -687,7 +699,7 @@ created fresh; an old database is deleted, not migrated.
   the baseline exists; beside it a node first asks "is this database at my version?" of `arbor_migration`
   (`schema_version.go`, once at the kernel's open) and refuses with `conflict.schema_behind` (run `arbor admin
   migrate`), `schema_ahead` (a newer release), `schema_unversioned` or `schema_diverged`, before it compares any
-  shape (`docs/2026-12-29-design-migrations.md` §5, built through M3). Every store lists one migration, the
+  shape (`docs/2026-12-29-design-migrations.md` §5, built through M3; the CI proofs of §4 are M4's). Every store lists one migration, the
   baseline, whose text is a marker: before the baseline the store's own create (`Schema()`) is still what a database
   is made of, so a change to a table or a column of an existing store follows this section (change the DDL, delete
   the database) and adds no migration and moves no line of `schema.lock`. A **new store** lists its own baseline
@@ -697,6 +709,23 @@ created fresh; an old database is deleted, not migrated.
   until it does; a change to `schema.lock` or a `migrations/` directory needs the owner's review
   (`.github/CODEOWNERS`). A fresh SQLite file is versioned by the node's open (`Migrator.Record`); a fresh
   Postgres database by `arbor admin migrate` (a test that boots a node on a URL it made migrates it first).
+  **What a pull request that touches a schema must pass (wave M4).** Every migration is read by a linter
+  (`domain/migratetest.Lint`, `TestEveryMigrationPassesTheLinter`): an expand migration drops, renames, retypes,
+  tightens (`SET NOT NULL`, a constraint not `NOT VALID`, a NOT NULL column with no default) or rewrites (a volatile
+  default) nothing, an index on a table of `schema/large-tables.txt` is built `CONCURRENTLY` in a non-transactional
+  step, and no SQL step reads inside a sealed column of `domain.SealedTable` (a whole-value copy between two sealed
+  columns excepted). A finding is allowed by a line in the migration's own text for that driver, `-- lint: allow
+  <rule>: <reason>`, the reason required; the owner reads it. Each version of each store has a golden shape,
+  `schema/shapes/<store>-<driver>-v<N>.json`, made with `ARBOR_WRITE_SHAPES=1 go test -run TestMigrationsEqualBootstrap .`
+  (and `-tags integration -run TestMigrationsEqualBootstrapPostgres` for Postgres) and committed with the
+  migration that makes the version; the database made of the history up to N must equal its file, the last must equal
+  what the head DDL makes, and CI compares both `schema.lock` and `schema/shapes` with the branch the pull request
+  goes to (`scripts/migrations-against-base.sh`): a released line never changes, a golden shape moves only with its
+  migration's line. Until the baselines are cut (M8) a store's version 1 is a marker, so these hold for version 2 and
+  later and a store keeps no golden shape of version 1; the proofs of data and of sealed data (4 and 6) run in the
+  unit suite on SQLite and in the integration run on Postgres, and the plan survey runs on migrated databases too
+  (`ARBOR_SURVEY_DB=migrated scripts/plan-survey.sh 40m grid`; run it before the coordinator's word when a pull request
+  adds a migration to the kernel).
 - On Postgres a node never applies the kernel's schema or procedures when it opens a database (`serve`, `node`,
   `run` and `dev watch` only connect): `arbor admin migrate` is the one command that does, and a test's pool
   (`integtest.NewPool`) migrates for itself. After a change to `002_procs.sql`, an existing database is migrated

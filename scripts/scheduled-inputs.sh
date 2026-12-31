@@ -5,7 +5,7 @@
 #
 #   scheduled-inputs.sh [--rev REV] survey-id
 #       16 hex digits naming the plan survey's inputs at REV (default HEAD): the git tree hashes of
-#       store/postgres and store/plantest, the blob hashes of scripts/plan-survey.sh, go.mod and
+#       store/postgres, store/plantest and store/integtest, the blob hashes of scripts/plan-survey.sh, go.mod and
 #       go.sum (the Go and embedded-Postgres versions)
 #   scheduled-inputs.sh [--rev REV] mutation-ids
 #       one line per target of mutation/targets.tsv: target<TAB>identity, the identity naming the
@@ -65,7 +65,7 @@ obj() { git -C "$repo" rev-parse "$rev:$1"; }
 
 survey_id() {
 	local p
-	for p in store/postgres store/plantest scripts/plan-survey.sh go.mod go.sum; do
+	for p in store/postgres store/plantest store/integtest scripts/plan-survey.sh go.mod go.sum; do
 		printf '%s %s\n' "$p" "$(obj "$p")"
 	done | digest
 }

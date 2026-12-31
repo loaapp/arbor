@@ -190,6 +190,21 @@ func TestAReadFileReachesItsReaderAlone(t *testing.T) {
 	}
 }
 
+// The migrations' files of record are read by the root package's proofs: a
+// golden shape or large-tables.txt under schema/, and schema.lock at the root,
+// select the root package and what imports it, never everything.
+func TestTheMigrationFilesOfRecordSelectTheRootPackage(t *testing.T) {
+	for _, f := range []string{"schema/shapes/kernel-sqlite-v2.json", "schema/large-tables.txt", "schema.lock"} {
+		r := choose(module(), []string{f})
+		if r.whole != "" || r.picked == nil || r.why["m"] == "" {
+			t.Fatalf("%s: got whole=%q %q, want the root package alone (and the boundaries)", f, r.whole, r.picked)
+		}
+		if want := []string{"m", "m/internal/boundaries"}; !reflect.DeepEqual(r.picked, want) {
+			t.Fatalf("%s: got %q, want %q", f, r.picked, want)
+		}
+	}
+}
+
 // A Go file in a directory that holds no package (a new package, or a removed
 // one) cannot be placed in the graph, and runs everything; so does any file
 // in no package.

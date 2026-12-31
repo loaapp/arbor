@@ -17,6 +17,17 @@
 # ledger's page on every state of the statistics at 1,000, 10,000 and 30,000
 # rows, K-76; give it a timeout of 60m) or all (both).
 #
+# ARBOR_SURVEY_DB says how each test's database is made (docs/2026-12-29-design-
+# migrations.md §4, proof 5): bootstrapped (the default: the kernel's embedded SQL
+# alone, as a fresh install) or migrated (the runner of `arbor admin migrate`: the
+# baseline's SQL, then every migration the kernel's history has since, each followed
+# by its ANALYZE). The two can differ (an index built later, a column's place,
+# statistics) and a plan pin is about the plan on both: the nightly runs the grid
+# both ways (stress.yml), and a pull request that adds a migration to the kernel gets
+# the migrated grid before the coordinator's merge word:
+#
+#   ARBOR_SURVEY_DB=migrated scripts/plan-survey.sh 40m grid
+#
 # Its verdict is the tests': it exits with go test's code, then fails when a
 # test's own PASS line is absent (`go test -run` of a name that matches
 # nothing, or of a test that skips itself, exits 0, so a renamed test would
@@ -37,6 +48,12 @@ pump=(
 sqliteprev=TestAStreamsPrevIsTheDefinitionsOnEverySeedWholeMatrix
 # the actor ledger's page (store/postgres/plans/ledger)
 ledgerpage=TestAnActorLedgerPageIsReadFirstOnEveryStatisticsState
+db="${ARBOR_SURVEY_DB:-bootstrapped}"
+case "$db" in
+  bootstrapped|migrated) ;;
+  *) echo "plan-survey.sh: ARBOR_SURVEY_DB is bootstrapped or migrated, not ${db}" >&2; exit 2 ;;
+esac
+export ARBOR_SURVEY_DB="$db"
 part="${2:-grid}"
 case "$part" in
   none|grid) part=grid ;;
@@ -55,7 +72,8 @@ if [ "$part" = ledger ] || [ "$part" = all ]; then
 fi
 names=""
 for n in ${grid[@]+"${grid[@]}"} ${ledger[@]+"${ledger[@]}"}; do names="${names:+${names}|}${n}"; done
-log="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/plan-survey.log"
+log="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/plan-survey-${db}.log"
+echo "plan-survey.sh: ${part}, on databases ${db}"
 
 code=0
 ARBOR_PLAN_SURVEY=full go test -p 1 -tags integration -run "^(${names})\$" -count=1 -v \

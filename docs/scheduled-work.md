@@ -158,10 +158,10 @@ shuffled suites, whose input is a new order each run.
 "Unchanged" is by content, never by history, and is computed by `scripts/scheduled-inputs.sh` from git objects at
 the commit the run starts on:
 
-- **The plan survey**: the tree hashes of `store/postgres` and `store/plantest` and the blob hashes of
+- **The plan survey**: the tree hashes of `store/postgres`, `store/plantest` and `store/integtest` and the blob hashes of
   `scripts/plan-survey.sh`, `go.mod` and `go.sum` (the Go and embedded-Postgres versions), hashed together. The
   survey job saves a marker in the Actions cache, `plan-survey-green-<identity>`, as its last step and only when its
-  test passed. The plan job looks that exact key up without downloading it.
+  test passed (the grid on bootstrapped databases and again on databases the migration runner made, `ARBOR_SURVEY_DB=migrated`, since 2026-12-31). The plan job looks that exact key up without downloading it.
 - **The mutation sweep**, per target file of `mutation/targets.tsv`: the file's blob, the tree of its package
   directory (its tests live there), the tree of `mutation/`, `go.sum`'s blob and the target's test command. After a
   sweep whose report job succeeded, the report job saves one cache entry, `mutation-swept-<run>-<attempt>`, listing

@@ -213,6 +213,16 @@ jobs:
       - name: plan survey, whole grid and the ledger's page
         run: scripts/plan-survey.sh 80m all
 
+      # the grid again on databases the migration runner made (design §4, proof
+      # 5): the same cells, the same pins. Until the baseline is cut the kernel's
+      # history is its marker and the two databases are one, and the step costs
+      # the grid's about four and a half minutes (an AWS runner) for the proof
+      # that the path works; from the first real migration it is the proof that
+      # a migrated database plans as a bootstrapped one does. A failure is a
+      # changed plan on a migrated database, owner backend.
+      - name: plan survey, whole grid on migrated databases
+        run: ARBOR_SURVEY_DB=migrated scripts/plan-survey.sh 80m grid
+
       - uses: ./.github/actions/heavy-lane
         if: always()
         with:

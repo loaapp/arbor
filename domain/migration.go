@@ -560,6 +560,17 @@ func (m *Migrator) Apply(ctx context.Context, ms []Migration) (*MigrationReport,
 				row.AppliedAt = m.clock.Now()
 			}
 			report.Applied = append(report.Applied, row)
+			// a table that gained a column or an index has no statistics
+			// worth the name until it is analyzed (design §3); the step is
+			// applied and recorded either way, so a failure here is said as
+			// the analyze's own
+			if a, ok := m.backend.(MigrationAnalyzer); ok {
+				if tables := TouchedTables(text); len(tables) > 0 {
+					if err := a.Analyze(ctx, tables); err != nil {
+						return report, fmt.Errorf("migrate %s %d %s: the step is applied; analyzing %s failed: %w", mig.Store, mig.Version, mig.Name, strings.Join(tables, ", "), err)
+					}
+				}
+			}
 		}
 	}
 	for _, s := range p.Stores {

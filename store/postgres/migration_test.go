@@ -206,3 +206,50 @@ func TestMigrationNonTransactionalStepLeavesNoLimitsOnTheConnection(t *testing.T
 	require.NoError(t, pool.QueryRow(ctx, `SHOW lock_timeout`).Scan(&lock))
 	assert.Equal(t, "0", lock, "the one pooled connection was reset")
 }
+
+// The runner analyzes the tables a step gave a column or an index (design
+// §3, wave M4): the plan survey's pins are about plans on analyzed tables,
+// and a table nobody has analyzed reads reltuples -1 from Postgres 14. The
+// baseline made synth_item and left it so; version 2 touched it.
+func TestAStepThatTouchedATableLeavesItAnalyzed(t *testing.T) {
+	ctx := context.Background()
+	d := newPGDatabase(t)
+	reltuples := func() float64 {
+		var n float64
+		require.NoError(t, d.pool.QueryRow(ctx, `SELECT reltuples::float8 FROM pg_class WHERE oid = 'synth_item'::regclass`).Scan(&n))
+		return n
+	}
+	_, err := pgRunner(d.Backend(t), domain.MigrateOptions{}).Apply(ctx, migratetest.Synth()[:1])
+	require.NoError(t, err)
+	assert.Equal(t, float64(-1), reltuples(), "a table the baseline made is not analyzed")
+	_, err = pgRunner(d.Backend(t), domain.MigrateOptions{}).Apply(ctx, migratetest.Synth()[:2])
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, reltuples(), float64(0), "version 2 added a column: the table was analyzed")
+}
+
+// ARBOR_SURVEY_DB=migrated builds the plan tests' databases through the
+// runner (proof 5 of the design): the version rows are there, the kernel's
+// routines are too, and unset it is the bootstrap as it always was.
+func TestTheSurveyDatabaseIsMigratedWhenAsked(t *testing.T) {
+	ctx := context.Background()
+	versions := func(pool *pgxpool.Pool) int {
+		var n int
+		err := pool.QueryRow(ctx, `SELECT count(*) FROM arbor_migration WHERE store = 'kernel'`).Scan(&n)
+		if err != nil {
+			return -1 // no such table
+		}
+		return n
+	}
+	t.Run("unset: the bootstrap", func(t *testing.T) {
+		pool := integtest.NewPool(t, adminURL)
+		assert.Equal(t, -1, versions(pool), "a bootstrapped database holds no version table")
+	})
+	t.Run("migrated: the runner's", func(t *testing.T) {
+		t.Setenv(integtest.SurveyDB, "migrated")
+		pool := integtest.NewPool(t, adminURL)
+		assert.Equal(t, 1, versions(pool), "a row for each migration of the kernel's history: its baseline, until wave M8")
+		var routines int
+		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM pg_proc WHERE proname = '_fork_rekey'`).Scan(&routines))
+		assert.Positive(t, routines, "the kernel's procedures are made as the bootstrap makes them")
+	})
+}
