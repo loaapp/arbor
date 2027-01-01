@@ -149,7 +149,7 @@ describe('the actor\'s bar', () => {
 describe('the app\'s Operations', () => {
   const heldRow = (v: AppOverviewView) => {
     const item = heldOf(v.needsMe)[0]!;
-    return within(screen.getByRole('region', { name: 'Needs me' })).getByText(item.call).closest('li')!;
+    return within(screen.getByRole('region', { name: 'Needs me' })).getByText(item.call).closest('tr, li') as HTMLElement;
   };
   it('after an accepted answer the row says the words and has no buttons; a read that drops the call clears it', async () => {
     const v = appOverviewView();

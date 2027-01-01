@@ -104,6 +104,11 @@ still and the word carries the state.
   wrong reported through `onValidate` (`editor/jsonErrors.ts`) so a form holds
   its submit; a plain textarea, syntax checked, while Monaco loads or if it
   cannot. Read only for showing JSON.
+- **Code**: `CodeView`, wherever bundle source files, TypeScript, Markdown, YAML,
+  or config files are read: Monaco (`editor/MonacoCode.tsx`, loaded lazily),
+  themed across languages from the kit's roles (`editor/theme.ts`), with line
+  numbers and code folding, backed by a plain `<pre>` fallback while Monaco
+  loads or in workerless environments.
 - **Controls**: `Button`, `IconButton`, `TextInput`, `Switch`, `Segmented`,
   `Tabs` (a page's sections, with `TabPanel`: roving tabindex, the arrow keys,
   the choice the page's, kept in `?tab=`), `RefreshMark` (when the page was

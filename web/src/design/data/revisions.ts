@@ -2,7 +2,7 @@
 import * as api from './api/revisions';
 import * as mock from './mock/revisions';
 import type { Loaders } from './useView';
-import type { CompareView, ReleaseView, ReleasesView, RevisionView, RevisionsView } from './revisionsViews';
+import type { CompareView, ReleaseManifest, ReleaseSourcesView, ReleaseView, ReleasesView, RevisionView, RevisionsView } from './revisionsViews';
 
 export const revisionsLoaders = (app: string): Loaders<RevisionsView> => ({
   mock: () => mock.revisionsList(app),
@@ -27,4 +27,14 @@ export const releasesLoaders = (app: string): Loaders<ReleasesView> => ({
 export const releaseLoaders = (app: string, version: string): Loaders<ReleaseView> => ({
   mock: () => mock.release(app, version),
   api: () => api.release(app, version),
+});
+
+export const releaseSourcesLoaders = (app: string, version: string): Loaders<ReleaseSourcesView> => ({
+  mock: () => mock.releaseSources(app, version),
+  api: () => api.releaseSources(app, version),
+});
+
+export const releaseManifestLoaders = (app: string, version: string): Loaders<ReleaseManifest> => ({
+  mock: () => mock.releaseManifest(app, version),
+  api: () => api.releaseManifest(app, version),
 });

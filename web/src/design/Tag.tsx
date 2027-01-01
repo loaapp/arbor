@@ -20,7 +20,7 @@ export interface TagProps {
  */
 export function Tag({ name, tone = 'neutral', mono, children }: TagProps) {
   return (
-    <span className={cn(s.tag, s[tone], mono && s.mono)}>
+    <span className={cn(s.tag, s[tone], mono && s.mono)} data-slot="tag" data-tone={tone}>
       {/* the colon is the name's, in its quiet ink, so the value reads alone */}
       {name !== undefined && <span className={s.name}>{name}:</span>}
       <span>{children}</span>
@@ -36,5 +36,5 @@ export interface CountProps {
 
 /** An atom: a small number pill beside a tab or a heading (how many). */
 export function Count({ tone = 'neutral', children }: CountProps) {
-  return <span className={cn(s.count, tone === 'accent' && s['count-accent'], tone === 'warn' && s['count-warn'])}>{children}</span>;
+  return <span className={cn(s.count, tone === 'accent' && s['count-accent'], tone === 'warn' && s['count-warn'])} data-slot="count" data-tone={tone}>{children}</span>;
 }

@@ -55,7 +55,7 @@ export interface LabelProps {
  * keep the document's outline.
  */
 export function Label({ as: As = 'span', id, children }: LabelProps) {
-  return <As id={id} className={s.label}>{children}</As>;
+  return <As id={id} className={s.label} data-slot="label">{children}</As>;
 }
 
 export interface TitleProps {
@@ -68,7 +68,7 @@ export interface TitleProps {
 /** An atom: a title. A page has one `level="page"`; most sections use a Label instead. */
 export function Title({ level, id, children }: TitleProps) {
   const As = level === 'page' ? 'h1' : 'h2';
-  return <As id={id} className={cn(s.title, s[`title-${level}`])}>{children}</As>;
+  return <As id={id} className={cn(s.title, s[`title-${level}`])} data-slot="title" data-level={level}>{children}</As>;
 }
 
 export interface FigureProps {
@@ -87,11 +87,11 @@ export interface FigureProps {
 /** An atom: a number that is the point of a block (a spend, a count), with its label above. */
 export function Figure({ value, label, sub, size = 'md', tone }: FigureProps) {
   return (
-    <div className={s.figure} data-tone={tone}>
+    <div className={s.figure} data-slot="figure" data-size={size} data-tone={tone}>
       {label !== undefined && <Label>{label}</Label>}
-      <div className={s['figure-line']}>
-        <span className={cn(s['figure-value'], s[`figure-${size}`], tone && s[`figure-${tone}`])}>{value}</span>
-        {sub !== undefined && <span className={s['figure-sub']}>{sub}</span>}
+      <div className={s['figure-line']} data-slot="figure-line">
+        <span className={cn(s['figure-value'], s[`figure-${size}`], tone && s[`figure-${tone}`])} data-slot="figure-value">{value}</span>
+        {sub !== undefined && <span className={s['figure-sub']} data-slot="figure-sub">{sub}</span>}
       </div>
     </div>
   );

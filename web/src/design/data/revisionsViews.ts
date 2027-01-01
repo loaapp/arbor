@@ -261,6 +261,14 @@ export interface ReleaseView {
   files: { path: string; bytes: number; change?: FileChange['kind']; plus?: number; minus?: number; source?: string }[];
 }
 
+/** A release's stored source files (`GET /v1/admin/apps/{app}/releases/{version}/source`). */
+export interface ReleaseSourcesView {
+  entry?: string;
+  files: Record<string, string>;
+}
+
+export type ReleaseManifest = NonNullable<ReleaseView['manifest']>;
+
 /**
  * The routes the Revisions verbs call, by name:
  *   draft.publish  POST    …/apps/{app}/draft/publish  (settings:write): turns the draft into the next revision, with an optional note

@@ -298,7 +298,7 @@ export function ActivityBody({ view: liveView, pages, whole: liveWhole }: { view
     <div className={s.page}>
       <SessionHead head={view.head} labels={view.labels} page="Activity" plate="session.activity" />
       <PageIntro>{ACTIVITY_INTRO}</PageIntro>
-      <div {...listProps}>
+      <div className={s.stripCard} {...listProps}>
         <MarbleStrip
           lanes={stripLanesOf(view, mechanics)} start={span.start} end={span.end}
           {...(cursorAt ? { cursor: Date.parse(cursorAt) } : {})}

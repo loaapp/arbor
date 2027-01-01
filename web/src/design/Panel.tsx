@@ -30,9 +30,9 @@ export interface PanelProps {
  */
 export function Panel({ title, label, actions, surface = 'panel', padding = 'md', children }: PanelProps) {
   return (
-    <section className={cn(s.panel, s[`surface-${surface}`], s[`pad-${padding}`])} aria-label={label}>
+    <section className={cn(s.panel, s[`surface-${surface}`], s[`pad-${padding}`])} data-slot="panel" data-surface={surface} aria-label={label}>
       {(title !== undefined || actions !== undefined) && (
-        <div className={s.head}>
+        <div className={s.head} data-slot="panel-head">
           {title !== undefined ? <Label as="h2">{title}</Label> : <span />}
           {actions}
         </div>

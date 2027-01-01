@@ -21,8 +21,8 @@
 import type { TopoEdge, TopoGraph, TopoGroup, TopoNode } from './graph';
 
 export const NODE_W = 196;
-const LINE = 15;
-const PAD_Y = 9;
+const LINE = 18;
+const PAD_Y = 10;
 const H_GAP = 28;
 const V_GAP = 56;
 const RAIL_GAP = 96;

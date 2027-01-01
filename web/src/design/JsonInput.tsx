@@ -20,6 +20,8 @@ export interface JsonInputProps {
   /** The editor's height in lines (default 8). */
   lines?: number;
   readOnly?: boolean;
+  /** Visually omit the field heading when an enclosing card or disclosure already labels it; keeps aria-label. */
+  hideLabel?: boolean;
 }
 
 /**
@@ -29,7 +31,7 @@ export interface JsonInputProps {
  * if it fails to load, which checks syntax only. The value is text: the form
  * parses it when it submits.
  */
-export function JsonInput({ label, value, onChange, schema, onValidate, hint, lines = 8, readOnly }: JsonInputProps) {
+export function JsonInput({ label, value, onChange, schema, onValidate, hint, lines = 8, readOnly, hideLabel }: JsonInputProps) {
   const noteId = useId();
   const [errors, setErrors] = useState<JsonError[]>(() => parseErrors(value));
   const report = useRef(onValidate);
@@ -44,7 +46,7 @@ export function JsonInput({ label, value, onChange, schema, onValidate, hint, li
 
   return (
     <div className={s.field}>
-      <Label as="div">{label}</Label>
+      {!hideLabel && <Label as="div">{label}</Label>}
       <EditorBoundary fallback={plain}>
         <Suspense fallback={plain}>
           <MonacoJson label={label} value={value} onChange={onChange} schema={schema} onErrors={onErrors} lines={lines} readOnly={readOnly} />

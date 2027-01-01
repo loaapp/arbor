@@ -26,14 +26,14 @@
  * its stage; base and candidate; the verdict).
  */
 import { useState } from 'react';
-import { Label, Money, Status, Switch, Text, Time, Title, type StatusTone } from '../../..';
+import { Label, Money, Status, Switch, Tag, Text, Title, type StatusTone } from '../../..';
 import { cn } from '../../../cn';
 import { href, routes } from '../../../console/paths';
 import { ViewFailed, ViewLoading } from '../../../console/ViewState';
 import { experimentsLoaders } from '../../../data/quality';
 import { useView } from '../../../data/useView';
 import type { ExperimentRow, ExperimentStage, ExperimentsView } from '../../../data/qualityViews';
-import { AppFacts, AppState, Explain, Fact, QualityHead, Recipes } from './QualityCommon';
+import { AppFacts, AppState, Fact, QualityHead } from './QualityCommon';
 import { Delta, Terms } from './Offline';
 import { EXPLAIN, recipes } from './words';
 import s from './Quality.module.css';
@@ -72,79 +72,121 @@ export function AppExperimentsBody({ view }: { view: ExperimentsView }) {
             {t.concluded > 0 && <span><Fact>{t.concluded}</Fact> concluded</span>}
           </>
         )}
+        intro="Structured candidate comparisons against saved conversation cases before promoting changes into the draft."
+        guideTitle="How replay experiments work"
+        guide={(
+          <Terms items={[
+            ['Experiment', <>{EXPLAIN.experiment} It holds one question, the change being tried, the conversations it is tried on, and every run’s result.</>],
+            ['The steps', 'A probe answers one what-if on one conversation; formalize it and it becomes an experiment. The gather finds more conversations like it and keeps them as cases. A run replays every case with and without each candidate; the evals grade every replay. A candidate that does not help is dropped and tweaked into a new one; the winner is confirmed on cases it was never tuned on, then promoted into the draft.'],
+            ['Candidate', EXPLAIN.candidate],
+            ['Confirmation cases', EXPLAIN.confirmation],
+          ]} />
+        )}
+        cli={{
+          title: 'Start an experiment',
+          note: 'An experiment is a question, a base, the eval whose condition gathers its cases, and the evals that decide. The usual entrance is Formalize on a probe.',
+          lines: [
+            { what: 'Start an experiment', line: recipes.newExperiment(app) },
+            { what: 'Or probe first', line: recipes.probe(app) },
+          ],
+        }}
       />
-      <div className={s.totals} role="group" aria-label="Where they stand">
-        <div className={s.total}><Label>Open</Label><Text size="xl" tnum>{t.open}</Text><Text size="xs" tone="tertiary">being tried now</Text></div>
-        <div className={s.total}><Label>Awaiting a run</Label><Text size="xl" tnum>{t.awaitingRun}</Text><Text size="xs" tone="tertiary">a candidate never run</Text></div>
-        <div className={s.total}><Label>Ready</Label><Text size="xl" tnum tone={t.ready > 0 ? 'ok' : 'primary'}>{t.ready}</Text><Text size="xs" tone="tertiary">confirmed; promoting is still yours</Text></div>
+      <div className={s.qDeck3} role="group" aria-label="Where they stand">
+        <div className={s.hubKpi}>
+          <Label>Open</Label>
+          <span className={s.hubKpiNum}>{t.open}</span>
+          <Text size="xs" tone="tertiary">being tried now</Text>
+        </div>
+        <div className={s.hubKpi}>
+          <Label>Awaiting a run</Label>
+          <span className={s.hubKpiNum}>{t.awaitingRun}</span>
+          <Text size="xs" tone="tertiary">a candidate never run</Text>
+        </div>
+        <div className={s.hubKpi}>
+          <Label>Ready</Label>
+          <span className={s.hubKpiNum}><Text size="xl" tnum tone={t.ready > 0 ? 'ok' : 'primary'}>{t.ready}</Text></span>
+          <Text size="xs" tone="tertiary">confirmed; promoting is still yours</Text>
+        </div>
       </div>
-      <Explain>
-        <Terms items={[
-          ['Experiment', <>{EXPLAIN.experiment} It holds one question, the change being tried, the conversations it is tried on, and every run’s result.</>],
-          ['The steps', 'A probe answers one what-if on one conversation; formalize it and it becomes an experiment. The gather finds more conversations like it and keeps them as cases. A run replays every case with and without each candidate; the evals grade every replay. A candidate that does not help is dropped and tweaked into a new one; the winner is confirmed on cases it was never tuned on, then promoted into the draft.'],
-          ['Candidate', EXPLAIN.candidate],
-          ['Confirmation cases', EXPLAIN.confirmation],
-        ]} />
-      </Explain>
-      <section className={s.block} aria-labelledby="experiments-list">
-        <div className={s.blockHead}>
+      <section className={s.qCard} aria-labelledby="experiments-list">
+        <div className={s.qCardHead}>
           <Title level="section" id="experiments-list">Experiments</Title>
           {t.concluded > 0 && <Switch checked={concluded} onChange={setConcluded} label={`Show concluded (${t.concluded})`} />}
         </div>
         {rows.length === 0
-          ? <Text as="p" tone="tertiary">No experiment is open. The usual way in is a probe: try a change on one conversation, then Formalize it.</Text>
+          ? <div className={s.qCardBody}><Text as="p" tone="tertiary">No experiment is open. The usual way in is a probe: try a change on one conversation, then Formalize it.</Text></div>
           : (
-            <div className={s.tableHost}>
-              <table className={cn(s.table, s.experiments)} aria-labelledby="experiments-list">
+            <div className={s.qTableWrap}>
+              <table className={cn(s.table, s.ledgerTable, s.experiments)} aria-labelledby="experiments-list">
                 <thead>
                   <tr>
-                    <th scope="col" className={s.cQuestion}><Label>Question · stage</Label></th>
-                    <th scope="col" className={s.cCandidate}><Label>Base · candidate</Label></th>
-                    <th scope="col" className={cn(s.num, s.cCases)}><Label>Cases</Label></th>
-                    <th scope="col" className={s.cVerdict}><Label>Latest run</Label></th>
+                    <th scope="col"><Label>Stage</Label></th>
+                    <th scope="col" className={s.flexCol}><Label>Experiment</Label></th>
+                    <th scope="col"><Label>Candidate</Label></th>
+                    <th scope="col"><Label>Latest verdict</Label></th>
+                    <th scope="col" className={ cn(s.num, s.cCases) }><Label>Cases</Label></th>
                     <th scope="col" className={cn(s.num, s.cCost)}><Label>Spent</Label></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((x) => <ExperimentLine key={x.id} app={app} x={x} asOf={view.asOf} />)}
+                  {rows.map((x) => <ExperimentLine key={x.id} app={app} x={x} />)}
                 </tbody>
               </table>
             </div>
           )}
       </section>
-      <Recipes id="experiments-recipes" title="A new experiment" note="An experiment is a question, a base, the eval whose condition gathers its cases, and the evals that decide: a form we do not build. The usual entrance is Formalize on a probe." lines={[{ what: 'Start an experiment', line: recipes.newExperiment(app) }, { what: 'Or probe first', line: recipes.probe(app) }]} />
     </div>
   );
 }
 
-function ExperimentLine({ app, x, asOf }: { app: string; x: ExperimentRow; asOf: string }) {
+function ExperimentLine({ app, x }: { app: string; x: ExperimentRow }) {
   const st = STAGE[x.stage];
+  const candTitle = x.current
+    ? `${x.current.keys} ${x.current.keys === 1 ? 'key' : 'keys'} changed${x.dropped > 0 ? ` · ${x.dropped} dropped` : ''}`
+    : 'no live candidate';
+  const casesCount = x.cases.total ?? x.cases.tuning ?? 0;
+  const casesTitle = x.cases.confirmation !== undefined
+    ? `${casesCount} tuning + ${x.cases.confirmation} confirmation cases`
+    : `${casesCount} cases`;
+
   return (
     <tr className={s.experimentRow} data-concluded={x.stage === 'concluded' || undefined}>
-      <th scope="row" className={s.cQuestion}>
-        <span className={s.question}>
-          <a className={s.nameLink} href={href(routes.quality(app, `experiments/${x.id}`))}><Text weight="medium">{x.question}</Text></a>
-          <span className={s.questionMeta}>
-            <Status tone={st.tone} size="sm">{st.word}</Status>
-            <Text size="xs" tone="tertiary">opened{x.by ? ` by ${x.by}` : ''} <Time form="relative" at={x.opened} now={asOf} size="xs" /></Text>
-          </span>
-        </span>
-      </th>
-      <td className={s.cCandidate}>
-        <Text size="sm">{x.base}</Text>
-        {x.current && <Text size="sm"> · <Text size="sm" weight="medium">{x.current.id}</Text></Text>}
-        <span className={s.sub}><Text size="xs" tone="tertiary">{x.current ? `${x.current.keys} ${x.current.keys === 1 ? 'key' : 'keys'} changed` : 'no live candidate'}{x.dropped > 0 ? ` · ${x.dropped} dropped` : ''}</Text></span>
+      <td>
+        <Status tone={st.tone} size="sm">{st.word}</Status>
       </td>
-      <td className={cn(s.num, s.cCases)}><Text size="sm" tnum>{x.cases.total ?? x.cases.tuning ?? 0}</Text>{x.cases.confirmation !== undefined && <> <Text size="xs" tone="tertiary" tnum>+ {x.cases.confirmation} held back</Text></>}</td>
-      <td className={s.cVerdict}>
-        {x.latest
-          ? (
-            <span className={s.verdict}>
-              <Text size="sm">{x.latest.best} best <Delta d={x.latest.delta} size="sm" /></Text>
-              <Text size="xs" tone="tertiary">better on {x.latest.better} of {x.latest.of} deciding evals{x.latest.number !== undefined ? ` · run ${x.latest.number}` : ''}{x.latest.at && <> <Time form="relative" at={x.latest.at} now={asOf} size="xs" /></>}{x.stage === 'awaiting_run' ? ` · ${x.current?.id ?? 'the new candidate'} not run yet` : ''}{x.confirmed ? ` · confirmed${x.confirmed.green === undefined ? '' : x.confirmed.green ? ' green' : ' not green'}` : ''}</Text>
-            </span>
-          )
-          : <Text size="sm" tone="tertiary">not run yet</Text>}
+      <th scope="row" className={s.flexCol}>
+        <a className={cn(s.nameLink, s.truncateLine)} href={href(routes.quality(app, `experiments/${x.id}`))} title={x.question}>
+          <Text size="sm" weight="medium">{x.question}</Text>
+        </a>
+      </th>
+      <td title={candTitle}>
+        <span className={s.cellInline}>
+          <Text size="xs" mono tone="secondary">{x.base}</Text>
+          {x.current && (
+            <>
+              <Text size="xs" tone="tertiary">→</Text>
+              <Tag mono>{x.current.id}</Tag>
+            </>
+          )}
+        </span>
+      </td>
+      <td>
+        {x.latest ? (
+          <span className={s.cellInline}>
+            <Tag mono>{x.latest.best}</Tag>
+            <Delta d={x.latest.delta} size="sm" />
+            <Text size="xs" tone="tertiary">
+              {x.stage === 'awaiting_run'
+                ? `${x.current?.id ?? 'new'} not run yet · better on ${x.latest.better} of ${x.latest.of} deciding evals`
+                : `better on ${x.latest.better} of ${x.latest.of} deciding evals`}
+            </Text>
+          </span>
+        ) : (
+          <Text size="xs" tone="tertiary">not run yet</Text>
+        )}
+      </td>
+      <td className={cn(s.num, s.cCases)} title={casesTitle}>
+        <Text size="xs" mono tnum>{casesCount}{x.cases.confirmation !== undefined ? ` + ${x.cases.confirmation}` : ''}</Text>
       </td>
       <td className={cn(s.num, s.cCost)}><Money micros={x.spend} /></td>
     </tr>

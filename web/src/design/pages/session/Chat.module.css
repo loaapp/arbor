@@ -8,18 +8,21 @@
   container: chat / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-3);
   min-width: 0;
   max-width: var(--width-page);
 }
 
-/* The board: two tiles across where the page has the room; the add slot after the tiles. */
+/* The board: always two tile slots across on desktop (2-tile split geometry); empty board centers one prompt. */
 .board {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-5);
+  gap: var(--space-4);
   align-items: stretch;
   min-width: 0;
+}
+.board[data-count="0"] {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .tile {
@@ -28,7 +31,9 @@
   min-width: 0;
   border: var(--border-1) solid var(--panel-edge);
   border-radius: var(--radius-surface);
-  background: var(--panel-surface);
+  background: var(--paper);
+  box-shadow: var(--shadow-raise);
+  overflow: hidden;
 }
 .tileHead {
   display: flex;
@@ -36,13 +41,14 @@
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--paper-soft);
   border-bottom: var(--border-1) solid var(--rule);
 }
 .tileName { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-15); min-width: 0; }
 .tileControls { display: inline-flex; align-items: center; gap: var(--space-05); margin-inline-start: auto; }
 .people { display: inline-flex; align-items: center; gap: var(--space-05); }
 
-/* The add slot: an empty tile that adds one. */
+/* The add slot: fills the right split column when odd (1, 3...), or collapses to a slim full-width bar when even (2, 4...). */
 .addSlot {
   display: flex;
   flex-direction: column;
@@ -51,40 +57,138 @@
   gap: var(--space-1);
   min-height: var(--card-row);
   padding: var(--space-6);
-  border: var(--border-1) dashed var(--rule-strong);
+  border: var(--border-1) dashed var(--rule);
   border-radius: var(--radius-surface);
   background: none;
   font-family: var(--font-sans);
   color: var(--ink-soft);
   cursor: pointer;
 }
-.addSlot:hover { background: var(--hover-surface); color: var(--ink); }
+.board[data-even] .addSlot {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-md);
+  padding: var(--space-15) var(--space-4);
+}
+.addSlot:hover { background: var(--hover-surface); color: var(--ink); border-color: var(--accent); }
 .addSlot:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
 
 /* An actor tile's two columns, in and out. */
 .streams { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; }
 .streams[data-both] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .stream { display: flex; flex-direction: column; min-width: 0; }
-.stream > h3 { padding: var(--space-2) var(--space-4) 0; }
+.stream > h3 {
+  margin: 0;
+  padding: var(--space-15) var(--space-3);
+  background: var(--paper-soft);
+  border-bottom: var(--border-1) solid var(--row-edge);
+}
 .streams[data-both] .stream + .stream { border-inline-start: var(--border-1) solid var(--rule); }
 
-/* The transcript: a box opened at its end, the pill over its foot. */
+/* The transcript: sized so the entire tile (header + transcript + 2-line composer) fits inside an 800px viewport at scrollY=0. */
 .boxWrap { position: relative; flex: 1; min-height: 0; min-width: 0; }
 .box {
-  height: var(--figure-graph);
+  height: calc(var(--figure-graph-sm) - var(--space-8));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.items { margin: 0; padding: var(--space-3) var(--space-4); list-style: none; display: flex; flex-direction: column; gap: var(--space-3); }
+.streams .box {
+  height: calc(var(--figure-graph-sm) + var(--space-6));
+}
+@media (min-height: 920px) {
+  .box { height: var(--figure-graph); }
+  .streams .box { height: calc(var(--figure-graph) + var(--space-12)); }
+}
+.items { margin: 0; padding: var(--space-3); list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
 .empty { padding: var(--space-4) 0; }
 
-/* Something said: the speaker's mark, then the byline and the text. */
-.message { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2); align-items: start; }
-.who { display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-sm); min-height: var(--control-sm); }
+/*
+ * Dialogue hierarchy:
+ * - User turns (data-side="user"): right-aligned cyan-tinted bubble with avatar on the right and role pill.
+ * - Actor replies (data-mode="conversation"][data-side="actor"): left-aligned slate bubble with actor badge on the left.
+ * - Stream wiretap items (inbox/outbox): compact full-column packet cards.
+ */
+.message {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+}
+.message[data-mode="conversation"][data-side="actor"] {
+  padding-inline-end: var(--space-8);
+}
+.message[data-mode="conversation"][data-side="user"] {
+  grid-template-columns: minmax(0, 1fr) max-content;
+  padding-inline-start: var(--space-8);
+}
+.message[data-mode="conversation"][data-side="user"] .who {
+  grid-column: 2;
+  grid-row: 1;
+}
+.message[data-mode="conversation"][data-side="user"] .body {
+  grid-column: 1;
+  grid-row: 1;
+  background: var(--accent-soft);
+  border-color: var(--current-edge);
+  border-start-end-radius: var(--space-05);
+}
+.message[data-mode="conversation"][data-side="actor"] .body {
+  background: var(--paper-soft);
+  border-color: var(--panel-edge);
+  border-start-start-radius: var(--space-05);
+}
+.who { display: inline-flex; align-items: center; justify-content: center; min-width: var(--control-sm); min-height: var(--control-sm); margin-top: var(--space-05); }
+.actorAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  border-radius: var(--radius-control);
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--rule-strong);
+  color: var(--accent-ink);
+}
 .outside { width: var(--space-2); height: var(--space-2); border-radius: var(--radius-full); background: var(--rule-strong); }
-.body { display: flex; flex-direction: column; gap: var(--space-05); min-width: 0; }
-.byline { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-15); min-width: 0; }
-.meta { display: inline-flex; align-items: baseline; gap: var(--space-2); margin-inline-start: auto; white-space: nowrap; }
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--row-edge);
+  border-radius: var(--radius-surface);
+}
+.streams .body {
+  padding: var(--space-15) var(--space-2);
+}
+.byline { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-15); min-width: 0; }
+.userRolePill,
+.actorRolePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-15);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-xs);
+  border-radius: var(--radius-control);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-wide);
+}
+.userRolePill {
+  color: var(--accent-ink);
+  background: var(--paper);
+  border: var(--border-1) solid var(--current-edge);
+}
+.actorRolePill {
+  color: var(--ink-mute);
+  background: var(--paper);
+  border: var(--border-1) solid var(--rule);
+}
+.meta { display: inline-flex; align-items: baseline; gap: var(--space-15); margin-inline-start: auto; white-space: nowrap; }
 .text {
   display: block;
   padding: 0;
@@ -97,7 +201,6 @@
 }
 .text:hover { color: var(--ink); }
 .text:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); border-radius: var(--radius-control); }
-.message[data-what="reply"] .text { padding-inline-start: var(--space-2); border-inline-start: var(--border-2) solid var(--accent-soft); }
 .step {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -119,10 +222,48 @@
   color: var(--ink-soft);
 }
 
-/* A quiet line: an icon, the sentence, the time, the step. */
-.quiet { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); padding-inline-start: var(--space-1); }
+/* Quiet system lines: presence centered as pills, tool calls recessed under actor lane, holds/failures highlighted. */
+.quiet {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-05) var(--space-2);
+  border-radius: var(--radius-control);
+}
+.quiet[data-what="joined"],
+.quiet[data-what="left"] {
+  align-self: center;
+  padding: var(--space-05) var(--space-3);
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--row-edge);
+  border-radius: var(--radius-full);
+}
+.quiet[data-what="joined"] .quietText,
+.quiet[data-what="left"] .quietText {
+  flex: 0 1 auto;
+}
+.quiet[data-what="call"] {
+  background: var(--paper-deep);
+  border: var(--border-1) solid var(--row-edge);
+}
+.tile[data-tile="root"] .quiet[data-what="call"] {
+  margin-inline-start: var(--space-8);
+}
+.quiet[data-what="held"],
+.quiet[data-what="refused"] {
+  padding: var(--space-15) var(--space-2);
+  background: var(--warn-surface);
+  border: var(--border-1) solid var(--warn-edge);
+}
+.quiet[data-what="failed"] {
+  padding: var(--space-15) var(--space-2);
+  background: var(--bad-surface);
+  border: var(--border-1) solid var(--bad-edge);
+}
 .quietIcon { display: inline-flex; align-self: center; color: var(--ink-mute); }
-.quiet[data-what="held"] .quietIcon { color: var(--warn-ink); }
+.quiet[data-what="held"] .quietIcon,
+.quiet[data-what="refused"] .quietIcon { color: var(--warn-ink); }
 .quiet[data-what="failed"] .quietIcon { color: var(--bad-ink); }
 .quietText { flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: start; cursor: pointer; }
 .quietText:hover { text-decoration: underline; }
@@ -151,12 +292,84 @@
 }
 .pill:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
 
-/* The foot: the composer, or who posts here. */
-.foot { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4); border-top: var(--border-1) solid var(--rule); }
+/* The foot: compact role/status bar above a full-width 2-line multiline composer with embedded paper-airplane button. */
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-15);
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper-soft);
+  border-top: var(--border-1) solid var(--rule);
+}
 .foot > p { margin: 0; }
-.composer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
-.actAs { display: inline-flex; align-items: center; gap: var(--space-2); }
-.input { flex: 1; min-width: var(--card-col); }
+.footBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+.footBar > p { margin: 0; min-width: 0; }
+.actAs { display: inline-flex; align-items: center; gap: var(--space-15); }
+.composerShell {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-15) var(--space-15) var(--space-15) var(--space-2);
+  background: var(--input-surface);
+  border: var(--border-1) solid var(--input-edge);
+  border-radius: var(--radius-surface);
+}
+.composerShell:focus-within {
+  border-color: var(--accent);
+  outline: var(--border-1) solid var(--accent);
+}
+.textarea {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-05) 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink);
+  resize: none;
+}
+.textarea::placeholder { color: var(--ink-mute); }
+.textarea:focus { outline: none; }
+.textarea:disabled { opacity: var(--opacity-disabled); }
+.sendIconBtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-md);
+  height: var(--control-md);
+  padding: 0;
+  border: var(--border-1) solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--primary-surface);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-primary);
+  cursor: pointer;
+}
+.sendIconBtn:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.sendIconBtn:disabled {
+  background: var(--paper-soft);
+  border-color: var(--rule);
+  color: var(--ink-mute);
+  box-shadow: none;
+  cursor: default;
+}
+.sendIconBtn:focus-visible {
+  outline: var(--border-2) solid var(--accent);
+  outline-offset: var(--border-1);
+}
 
 /* The add drawer and the item's drawer. */
 .pick { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
@@ -193,6 +406,5 @@
   .streams[data-both] .stream + .stream { border-inline-start: 0; border-top: var(--border-1) solid var(--rule); }
   .box { height: var(--figure-graph-sm); }
   .streams .box { height: auto; max-height: var(--figure-graph-sm); }
-  .input { min-width: 0; flex-basis: 100%; }
   .meta { margin-inline-start: 0; }
 }

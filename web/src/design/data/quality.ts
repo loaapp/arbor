@@ -8,12 +8,12 @@
 // (GET /v1/apps/{app}/sessions/{id}/view/quality).
 import * as api from './api/quality';
 import {
-  benchmarkView, benchmarksView, cellView, evalGrades, evalView, evalsMatrix, experimentView, experimentsView, monitorView, monitorsView, probesView,
+  benchmarkView, benchmarksView, cellView, evalGrades, evalView, evalsMatrix, experimentView, experimentsView, monitorView, monitorsView, probeDetailView, probesView,
   qualityHub, runView, sessionQuality,
 } from './mock/quality';
 import type { Loaders } from './useView';
 import type {
-  BenchmarkView, BenchmarksView, CellView, EvalGradesView, EvalView, EvalsMatrixView, ExperimentView, ExperimentsView, MonitorView, MonitorsView, ProbesView,
+  BenchmarkView, BenchmarksView, CellView, EvalGradesView, EvalView, EvalsMatrixView, ExperimentView, ExperimentsView, MonitorView, MonitorsView, ProbeDetailView, ProbesView,
   QualityHubView, QualityWindow, RunView, SessionQualityView,
 } from './qualityViews';
 
@@ -80,6 +80,11 @@ export const benchmarkLoaders = (name: string, id: string): Loaders<BenchmarkVie
 export const probesLoaders = (name: string): Loaders<ProbesView> => ({
   mock: () => probesView(name),
   api: () => api.probesView(name),
+});
+
+export const probeDetailLoaders = (name: string, id: string): Loaders<ProbeDetailView> => ({
+  mock: () => probeDetailView(name, id),
+  api: () => api.probeDetailView(name, id),
 });
 
 /** The session's Quality (docs/2026-11-08-design-console-views.md §5 `view/quality`, on the session). */

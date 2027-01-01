@@ -59,20 +59,21 @@ export function Shell({ bar, rail, railWidth, collapsed = false, current, contai
 
   return (
     <ShellContext.Provider value={frame}>
-      <div className={cn(s.shell, contained && s.contained)} style={style}>
-        <div className={cn(s.frame, !hasRail && s.bare)} data-drawer={drawerOpen ? 'open' : 'closed'}>
-          <div className={s.bar}>{bar}</div>
+      <div className={cn(s.shell, contained && s.contained)} style={style} data-slot="shell">
+        <div className={cn(s.frame, !hasRail && s.bare)} data-drawer={drawerOpen ? 'open' : 'closed'} data-slot="frame">
+          <div className={s.bar} data-slot="bar-wrap">{bar}</div>
           {hasRail && (
             <div
               className={s.rail}
               id={railId}
+              data-slot="rail-wrap"
               onClick={(e) => { if ((e.target as HTMLElement).closest('a[href]')) setDrawerOpen(false); }}
             >
               {rail}
             </div>
           )}
           {hasRail && drawerOpen && <div className={s.scrim} aria-hidden onClick={() => setDrawerOpen(false)} />}
-          <main className={s.content}>{children}</main>
+          <main className={s.content} data-slot="canvas">{children}</main>
         </div>
       </div>
     </ShellContext.Provider>

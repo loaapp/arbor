@@ -1,9 +1,10 @@
-// The environment's Apps as an operator meets it: on the mock, the page's head
-// (its name, the intro) with the one verb (Create app, the CLI's recipe and a
-// paragraph for a coding agent), the
-// list by name with its columns (the tally beside the name, never a reorder),
-// a row's drawer by its ?peek=; the search only past ten apps; the empty state
-// as the recipe; on the API source, the node's views/apps, the list and a drawer.
+// The environment's Apps as an operator meets it: the page's head (its name,
+// the intro) with the one verb (Create app, the CLI's recipe and a paragraph
+// for a coding agent), the focused single-line list (State · App · Description ·
+// Latest · Activity · Sessions · Spend today, with Other ingresses and Roots
+// moved out to the peek drawer), sorted by Most active by default and
+// switchable to Name, a row's drawer by ?peek=app:<name>, the search past ten
+// apps, and the empty state as the recipe.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import apps from '../../../data/api/__fixtures__/views-apps.json';
 import appsHeld from '../../../data/api/__fixtures__/views-apps-held.json';
@@ -11,13 +12,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Router } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
-import { EnvApps, EnvAppsBody, INTRO, NAMED, SEARCH_FROM, agentNoteOf, kindsOf, matching, namedOf, recipeOf, tallyWords } from '../Apps';
+import { EnvApps, EnvAppsBody, INTRO, NAMED, SEARCH_FROM, agentNoteOf, kindsOf, matching, namedOf, recipeOf, sortApps, tallyWords } from '../Apps';
 import { envAppsView, resetLiveEnvMock } from '../../../data/mock/env';
 import type { EnvAppsRow, EnvAppsView } from '../../../data/envViews';
 
 function renderAt(search: string) {
   const { hook, searchHook } = memoryLocation({ path: `/apps${search}` });
-  // useQueryState's set reads the window's query to merge into, so the window carries the same one
   window.history.replaceState(null, '', `/apps${search}`);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -55,58 +55,56 @@ function many(n: number): EnvAppsView {
 describe('the environment Apps on the mock', () => {
   beforeEach(() => resetLiveEnvMock());
 
-  it('the head: the page\'s name, the environment\'s health steady, the fact line, what an app is, the one verb', async () => {
+  it('the head: the page\'s name, the fact line, what an app is, the one verb', async () => {
     renderAt('?source=mock');
     const title = await screen.findByRole('heading', { level: 1, name: 'Apps' });
     const header = title.closest('header')!;
     expect(title.parentElement!.previousElementSibling!.textContent).toBe('Environment');
-    // the health is the breadcrumb's first crumb's, not the title's
     expect(within(header).queryByText('Healthy')).toBeNull();
     expect(within(header).getByRole('note').textContent).toBe(INTRO);
     expect(INTRO).toMatch(/project with the Arbor CLI/);
     expect(INTRO).toMatch(/revision/);
     expect(INTRO).toMatch(/ingresses/);
-    expect(header.querySelector('p')!.textContent).toBe('2 apps·2 serving'.replace('·', ''));
+    expect(header.querySelector('p')!.textContent).toBe('2 apps2 serving');
     expect(within(header).getAllByRole('button').map((b) => b.textContent)).toEqual(['Create app']);
-    // no aggregates: no cards, no totals row; two apps, so no search
     expect(screen.queryByRole('region', { name: 'Metrics' })).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
-  it('the list: its columns, by name (trouble is a tally, never a reorder), a row\'s cells', async () => {
+  it('the list: Description in its own column, Latest as last-published time, no Other ingresses or Roots columns, sorted Most active first', async () => {
     renderAt('?source=mock');
     const table = await screen.findByRole('table', { name: 'Apps' });
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent))
-      .toEqual(['State', 'App', 'Latest', 'Other ingresses', 'Roots', 'Sessions', 'Steps/s', 'Spend today', 'Errors']);
-    // support needs me and still comes second
-    expect(names()).toEqual(['rpg', 'support']);
+      .toEqual(['State', 'App', 'Description', 'Latest', 'Activity', 'Sessions', 'Spend today']);
+    // support is more active (12 live sessions vs 2), so it leads under Most active
+    expect(names()).toEqual(['support', 'rpg']);
+
     const support = rowOf('support');
     const cells = Array.from(support.querySelectorAll('td'));
-    // serving is the healthy steady state: a steady dot, no pulse
     expect(within(cells[0]!).getByText('Serving').closest('[data-pulse]')).toBeNull();
     expect(within(cells[1]!).getByRole('link', { name: 'support' }).getAttribute('href')).toMatch(/\/apps\/support$/);
     expect(within(cells[1]!).getByText('1 call held · 1 stopped · 1 failed · 1 webhook failing')).toBeTruthy();
     expect(cells[1]!.querySelector('[data-mark="HazardTag"]')).not.toBeNull();
-    expect(within(cells[1]!).getByText(/^Support answers a store's customers/)).toBeTruthy();
-    expect(within(cells[2]!).getByText('latest → r2')).toBeTruthy();
-    expect(within(cells[2]!).getByText(/^published/).textContent).toBe('published 3d ago');
-    expect(within(cells[3]!).getByText('canary → r2 · partners → r2')).toBeTruthy();
-    expect(within(cells[3]!).getAllByText(/^(http|a2a)$/).map((t) => t.textContent)).toEqual(['http', 'a2a']);
-    expect(within(cells[4]!).getAllByRole('img').map((m) => m.getAttribute('aria-label'))).toEqual(['instanced agent', 'relay']);
-    expect(cells[4]!.textContent).toContain('front');
+    // description sits in its own column (cells[2]), not stacked under the title
+    expect(within(cells[2]!).getByText(/^Support answers a store's customers/)).toBeTruthy();
+    // Latest is solely when it was last published ("3d ago"), without repeating "latest → r2 / published"
+    expect(cells[3]!.textContent).toBe('3d ago');
+    expect(cells[4]!.textContent).toMatch(/turns/);
     expect(cells[5]!.textContent).toMatch(/^12/);
-    expect(cells[8]!.textContent).toBe('1.5%');
-    // a quiet row: no tally, its only ingress named
+
     const rpg = rowOf('rpg');
     expect(rpg.querySelector('[data-mark="HazardTag"]')).toBeNull();
-    expect(within(rpg).getByText('none: latest only')).toBeTruthy();
+
+    // toggling Sort apps to Name orders alphabetically
+    const sortGroup = screen.getByRole('radiogroup', { name: 'Sort apps' });
+    fireEvent.click(within(sortGroup).getByRole('radio', { name: 'Name' }));
+    expect(names()).toEqual(['rpg', 'support']);
   });
 
   it('a row opens the app\'s drawer: its head, facts, figures, needs me with the way out of each, Open page', async () => {
     renderAt('?source=mock');
     await screen.findByRole('table', { name: 'Apps' });
-    fireEvent.click(within(rowOf('support')).getByText('latest → r2'));
-    // named by its title, the app's name (the kind is the eyebrow)
+    fireEvent.click(within(rowOf('support')).getByText('3d ago'));
     const drawer = await screen.findByRole('dialog', { name: 'support' });
     expect(within(drawer).getByRole('heading', { name: 'support' })).toBeTruthy();
     expect(await within(drawer).findByText('Serving')).toBeTruthy();
@@ -116,7 +114,6 @@ describe('the environment Apps on the mock', () => {
     expect(figures.textContent).toContain('1.5%');
     const needs = within(drawer).getByRole('region', { name: 'Needs me' });
     expect(within(needs).getByText('1 call held · 1 stopped · 1 failed · 1 webhook failing')).toBeTruthy();
-    // the sessions' items with their verbs, then the webhook with the way to its page
     expect(within(needs).getAllByRole('button').map((b) => b.textContent)).toEqual(['Unpark', 'Raise cap', 'Approve', 'Deny', 'Answer…', expect.stringMatching(/^Open step \d+$/), 'Open']);
     expect(within(needs).getByText('3 deliveries to billing-hook failed and were given up on (dead-lettered)')).toBeTruthy();
     expect(within(drawer).getByRole('link', { name: 'Open page' }).getAttribute('href')).toMatch(/\/apps\/support$/);
@@ -130,18 +127,15 @@ describe('the environment Apps on the mock', () => {
   });
 
   it('Create app opens the recipe: apps are made with the CLI in a project; a prompt for a coding agent first, then the commands with this environment filled in', async () => {
-    // a clipboard, so each command has its copy control
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(async () => {}) }, configurable: true });
     renderAt('?source=mock');
     await screen.findByRole('table', { name: 'Apps' });
     fireEvent.click(screen.getByRole('button', { name: 'Create app' }));
     const drawer = await screen.findByRole('dialog', { name: 'Create app' });
     expect(within(drawer).getByText(/^Arbor apps are not made in this console/)).toBeTruthy();
-    // what init writes, as the CLI writes it
     for (const f of ['arbor.yaml', 'app.ts', 'package.json', 'prompts/', 'AGENTS.md']) expect(within(drawer).getAllByText(f).length).toBeGreaterThan(0);
     const codes = Array.from(drawer.querySelectorAll('code'), (c) => c.textContent);
     expect(codes).toEqual(['arbor init --name <app>', 'arbor dev watch', 'arbor deploy --env local']);
-    // the prompt comes before the commands (owner review 2026-11-10: guidance offers a prompt before a command)
     const agent = within(drawer).getByRole('region', { name: 'Tell your coding agent' });
     const yourself = within(drawer).getByRole('region', { name: 'Or run the commands yourself' });
     expect(agent.compareDocumentPosition(yourself) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -154,7 +148,7 @@ describe('the environment Apps on the mock', () => {
 });
 
 describe('the environment Apps, its states', () => {
-  it('the search appears only past ten apps, by name and by the sheet\'s line', async () => {
+  it('the search appears only past ten apps, by name and by description', async () => {
     const { unmount } = renderView(many(SEARCH_FROM));
     expect(screen.queryByRole('searchbox')).toBeNull();
     unmount();
@@ -180,48 +174,43 @@ describe('the environment Apps, its states', () => {
     expect(Array.from(empty.querySelectorAll('code'), (c) => c.textContent)).toEqual(['arbor init --name <app>', 'arbor dev watch', 'arbor deploy --env local']);
   });
 
-  it('a paused app says so', () => {
+  it('a paused app says so and an idle app shows Idle', () => {
     const v = envAppsView();
-    renderView({ ...v, apps: v.apps.map((a) => (a.name === 'rpg' ? { ...a, state: 'paused' } : a)) });
+    const idle = {
+      ...v.apps[0]!,
+      state: 'paused' as const,
+      sessions: { live: 0, openedToday: 0 },
+      stepsPerSecond: 0,
+      turnsToday: { turns: 0, failed: 0 },
+      spentToday: 0,
+    };
+    renderView({ ...v, apps: [idle, v.apps[1]!] });
     expect(within(rowOf('rpg')).getByText('Paused')).toBeTruthy();
+    expect(within(rowOf('rpg')).getByText('Idle')).toBeTruthy();
   });
 
-  it('the words: the tally, the kinds, the search, the recipe', () => {
+  it('the words and helpers: the tally, the kinds, the search, the sort, the recipe', () => {
     expect(tallyWords({ held: 12, failed: 1, parked: 3, webhook: 2, schedule: 1 })).toEqual(['12 calls held', '3 stopped', '1 failed', '2 webhooks failing', '1 schedule failing']);
     expect(tallyWords({ held: 0, failed: 0, parked: 0, webhook: 0, schedule: 0 })).toEqual([]);
-    const support = envAppsView().apps[1]!;
+    const v = envAppsView();
+    const support = v.apps[1]!;
     expect(kindsOf(support)).toEqual(['http', 'a2a']);
-    expect(matching(envAppsView().apps, '  TABLETOP ').map((r) => r.name)).toEqual(['rpg']);
-    expect(matching(envAppsView().apps, '').map((r) => r.name)).toEqual(['rpg', 'support']);
+    expect(matching(v.apps, '  TABLETOP ').map((r) => r.name)).toEqual(['rpg']);
+    expect(matching(v.apps, '').map((r) => r.name)).toEqual(['rpg', 'support']);
+    expect(sortApps(v.apps, 'activity').map((r) => r.name)).toEqual(['support', 'rpg']);
+    expect(sortApps(v.apps, 'name').map((r) => r.name)).toEqual(['rpg', 'support']);
+    expect(namedOf(['a → r1', 'b → r2'], NAMED.ingresses, 'ingress', 'ingresses')).toEqual({ shown: 'a → r1 · b → r2', rest: 0 });
+    expect(namedOf(['a → r1', 'b → r2', 'c → r3', 'd → r4'], NAMED.ingresses, 'ingress', 'ingresses')).toEqual({ shown: 'a → r1 · +3 more ingresses', rest: 3 });
     expect(recipeOf('staging', 'https://arbor.example').map((c) => c.command)).toEqual([
       'arbor init --name <app>', 'arbor env set --name staging --host https://arbor.example', 'arbor env login --env staging --code <invite>', 'arbor deploy --env staging',
     ]);
     expect(recipeOf('local').map((c) => c.command)).toEqual(['arbor init --name <app>', 'arbor dev watch', 'arbor deploy --env local']);
-  });
-
-  it('a complex app: its ingresses and roots past a few become a count, the whole list on its tooltip', () => {
-    expect(namedOf(['a → r1', 'b → r2'], NAMED.ingresses, 'ingress', 'ingresses')).toEqual({ shown: 'a → r1 · b → r2', rest: 0 });
-    expect(namedOf(['a → r1', 'b → r2', 'c → r3', 'd → r4'], NAMED.ingresses, 'ingress', 'ingresses')).toEqual({ shown: 'a → r1 · +3 more ingresses', rest: 3 });
-    const v = envAppsView();
-    const support = v.apps.find((a) => a.name === 'support')!;
-    const big = {
-      ...support,
-      ingresses: [...support.ingresses, ...['eu', 'us', 'beta', 'partners-2'].map((n) => ({ name: n, kind: 'http' as const, public: true, revision: 'r2' }))],
-      roots: [...support.roots, ...['billing', 'returns', 'escalation'].map((n) => ({ name: n, kind: 'agent' as const }))],
-    };
-    renderView({ ...v, apps: v.apps.map((a) => (a.name === 'support' ? big : a)) });
-    const row = rowOf('support');
-    expect(within(row).getAllByText(/\+\d+ more ingresses$/).length).toBeGreaterThan(0);
-    expect(within(row).getByText(/^\+3 more$/)).toBeTruthy();
-    // the roots named stay at the few
-    expect(within(row).getAllByRole('img').length).toBeLessThanOrEqual(NAMED.roots);
   });
 });
 
 describe('the environment Apps on the API source', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  /** The node's views/apps: the list, or (with ?app=) the one app with its items. */
   function serve() {
     return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = new URL(String(input), 'http://console.test');
@@ -230,7 +219,7 @@ describe('the environment Apps on the API source', () => {
     });
   }
 
-  it('reads the node\'s views/apps and draws the list on it, the environment named as the node names it', async () => {
+  it('reads the node\'s views/apps and draws the list on it', async () => {
     const fetchSpy = serve();
     renderAt('?source=api');
     const table = await screen.findByRole('table', { name: 'Apps' });

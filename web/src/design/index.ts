@@ -15,7 +15,7 @@ export { Tooltip, TOOLTIP_DELAY_MS, TOOLTIP_WARM_MS, type TooltipProps } from '.
 export { Status, type StatusProps, type StatusTone } from './Status';
 export { RefreshMark, agoWords, useNow, type RefreshMarkProps } from './RefreshMark';
 export { PageHead, PageIntro, type PageHeadProps, type PageIntroProps } from './PageHead';
-export { Cyanotype, type CyanotypeProps } from './Cyanotype';
+export { Cyanotype, KatakanaMark, type CyanotypeProps } from './Cyanotype';
 export { CodeList, type CodeListProps } from './CodeList';
 export { Command, CopyButton, type CommandProps } from './Command';
 export { AgentPrompt, type AgentPromptProps } from './AgentPrompt';
@@ -26,6 +26,7 @@ export { Tag, Count, type TagProps, type TagTone, type CountProps } from './Tag'
 export { Field, TextInput, Switch, Segmented, type FieldProps, type TextInputProps, type SwitchProps, type SegmentedProps, type SegmentedOption } from './Field';
 export { RingsGround, type RingsGroundProps } from './RingsGround';
 export { ThemeSwitch, useTheme, useScheme, setTheme, applyTheme, readTheme, schemeOf, THEME_KEY, type ThemeChoice, type Scheme } from './ThemeSwitch';
+export { EditionSwitch, useEdition, setEdition, chooseEdition, applyEdition, readEdition, isEdition, onEditionChoice, EDITIONS, DEFAULT_EDITION, EDITION_KEY, EDITION_QUERY, type Edition, type EditionOption } from './EditionSwitch';
 export { Panel, type PanelProps } from './Panel';
 export { Avatar, type AvatarProps } from './Avatar';
 export {
@@ -33,6 +34,7 @@ export {
   type DrawerProps, type DrawerHeadProps, type DrawerTabsProps, type DrawerSectionProps, type DrawerDocumentProps, type DrawerFootProps,
 } from './Drawer';
 export { JsonInput, type JsonInputProps } from './JsonInput';
+export { CodeView, languageOfPath, type CodeViewProps } from './CodeView';
 export type { JsonError } from './editor/jsonErrors';
 // Values: one fact each, rendered the same way everywhere (values/).
 export { Id, type IdProps } from './values/Id';

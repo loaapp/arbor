@@ -30,7 +30,8 @@
  * the newest grade goes; 768 due goes too, the policy wraps; 390 a monitor on
  * three lines (name and state; the policy; graded of matched, spend, the verb).
  */
-import { Button, Label, Status, Text, Time, Title } from '../../..';
+import { Button, Icon, Label, Status, Text, Time, Title } from '../../..';
+import { Alert } from '../../../icons';
 import { cn } from '../../../cn';
 import { formatMoney, formatNum } from '../../../values/format';
 import { href, routes } from '../../../console/paths';
@@ -38,7 +39,7 @@ import { ViewFailed, ViewLoading } from '../../../console/ViewState';
 import { monitorsLoaders } from '../../../data/quality';
 import { useView } from '../../../data/useView';
 import { QUALITY_ROUTES, type MonitorRow, type MonitorsView } from '../../../data/qualityViews';
-import { AppFacts, AppState, Explain, Fact, QualityHead, Recipes, RouteLink, Term, would } from './QualityCommon';
+import { AppFacts, AppState, Fact, QualityHead, RouteLink, Term, would } from './QualityCommon';
 import { EXPLAIN, policyWords, recipes } from './words';
 import s from './Quality.module.css';
 
@@ -79,40 +80,74 @@ export function AppMonitorsBody({ view }: { view: MonitorsView }) {
             <span><Fact>{view.monitors.length}</Fact> {view.monitors.length === 1 ? 'monitor' : 'monitors'}, <Fact>{on}</Fact> on</span>
           </>
         )}
+        intro="Live sampling rules that watch real sessions and run evals within an hourly spend ceiling."
+        guideTitle="How live traffic monitors work"
+        guide={(
+          <>
+            <Term term="Monitor">{EXPLAIN.monitor}</Term>
+            <Term term="Sample and ceiling">{EXPLAIN.sample}</Term>
+            <Term term="Clipped">{EXPLAIN.clipped}</Term>
+            <Term term="Due">{EXPLAIN.due}</Term>
+            <Term term="Spend">Every grade an eval with a judge takes is one model call, and its cost is counted here; checks are free.</Term>
+          </>
+        )}
+        cli={{
+          title: 'Author a new monitor',
+          note: 'Four choices (which sessions, how many, which evals, when) define a monitor via the CLI.',
+          lines: [{ what: 'Add a monitor', line: recipes.newMonitor(app) }],
+        }}
       />
-      <div className={s.totals} role="group" aria-label="This week">
-        <div className={s.total}><Label>Spend this week</Label><Text size="xl" tnum>{formatMoney(t.spend)}</Text><Text size="xs" tone="tertiary">{t.prior !== undefined ? changeWords(t.spend, t.prior) : 'the last 7 days'}</Text></div>
-        <div className={s.total}><Label>Grades taken</Label><Text size="xl" tnum>{formatNum(t.graded)}</Text><Text size="xs" tone="tertiary">this week, across monitors</Text></div>
-        <div className={s.total}><Label>Due now</Label><Text size="xl" tnum>{formatNum(t.due)}</Text><Text size="xs" tone="tertiary">matched, waiting on a trigger</Text></div>
+      <div className={s.qDeck3} role="group" aria-label="This week">
+        <div className={s.hubKpi}>
+          <Label>Spend this week</Label>
+          <span className={s.hubKpiNum}>{formatMoney(t.spend)}</span>
+          <Text size="xs" tone="tertiary">{t.prior !== undefined ? changeWords(t.spend, t.prior) : 'the last 7 days'}</Text>
+        </div>
+        <div className={s.hubKpi}>
+          <Label>Grades taken</Label>
+          <span className={s.hubKpiNum}>{formatNum(t.graded)}</span>
+          <Text size="xs" tone="tertiary">this week, across monitors</Text>
+        </div>
+        <div className={s.hubKpi}>
+          <Label>Due now</Label>
+          <span className={s.hubKpiNum}>{formatNum(t.due)}</span>
+          <Text size="xs" tone="tertiary">matched, waiting on a trigger</Text>
+        </div>
       </div>
       {view.unmonitored.length > 0 && (
-        <Text as="p" size="sm" tone="warn">
-          {view.unmonitored.length} {view.unmonitored.length === 1 ? 'eval is' : 'evals are'} run by no monitor that is on:{' '}
-          {view.unmonitored.map((ev, i) => (
-            <span key={ev}>{i > 0 && (i === view.unmonitored.length - 1 ? ' and ' : ', ')}<RouteLink to={routes.quality(app, `evals/${ev}`)}>{ev}</RouteLink></span>
-          ))}
-          . The Evals matrix shows {view.unmonitored.length === 1 ? 'it' : 'them'} as not run.
-        </Text>
+        <div className={cn(s.qRibbon, s.qRibbonWarn)}>
+          <span className={s.qRibbonLead}>
+            <Icon icon={Alert} size="sm" />
+            <Text as="p" size="sm" tone="warn">
+              {view.unmonitored.length} {view.unmonitored.length === 1 ? 'eval is' : 'evals are'} run by no monitor that is on:{' '}
+              {view.unmonitored.map((ev, i) => (
+                <span key={ev}>{i > 0 && (i === view.unmonitored.length - 1 ? ' and ' : ', ')}<RouteLink to={routes.quality(app, `evals/${ev}`)}>{ev}</RouteLink></span>
+              ))}
+              . The Evals matrix shows {view.unmonitored.length === 1 ? 'it' : 'them'} as not run.
+            </Text>
+          </span>
+        </div>
       )}
-      <Explain>
-        <Term term="Monitor">{EXPLAIN.monitor}</Term>
-        <Term term="Sample and ceiling">{EXPLAIN.sample}</Term>
-        <Term term="Clipped">{EXPLAIN.clipped}</Term>
-        <Term term="Due">{EXPLAIN.due}</Term>
-        <Term term="Spend">Every grade an eval with a judge takes is one model call, and its cost is counted here; checks are free.</Term>
-      </Explain>
-      <section className={s.block} aria-labelledby="monitors-list">
-        <Title level="section" id="monitors-list">Monitors</Title>
-        <div className={s.tableHost}>
-          <table className={cn(s.table, s.monitors)} aria-labelledby="monitors-list">
+      <section className={s.qCard} aria-labelledby="monitors-list">
+        <div className={s.qCardHead}>
+          <span className={s.hubCluster}>
+            <Title level="section" id="monitors-list">Monitors</Title>
+            <Text size="xs" tone="tertiary" tnum>{on} active of {view.monitors.length}</Text>
+          </span>
+          <Text size="xs" tone="tertiary">This week’s numbers</Text>
+        </div>
+        <div className={s.qTableWrap}>
+          <table className={cn(s.table, s.ledgerTable, s.monitors)} aria-labelledby="monitors-list">
             <thead>
               <tr>
-                <th scope="col" className={s.cMonitorName}><Label>Monitor · policy</Label></th>
-                <th scope="col" className={s.num}><Label>Graded of matched</Label></th>
+                <th scope="col"><Label>Status</Label></th>
+                <th scope="col"><Label>Monitor</Label></th>
+                <th scope="col" className={s.flexCol}><Label>Sampling policy</Label></th>
+                <th scope="col" className={s.num}><Label>Graded</Label></th>
                 <th scope="col" className={s.num}><Label>Clipped</Label></th>
                 <th scope="col" className={cn(s.num, s.cDue)}><Label>Due</Label></th>
                 <th scope="col" className={s.num}><Label>Spend</Label></th>
-                <th scope="col" className={cn(s.num, s.cLast)}><Label>Newest grade</Label></th>
+                <th scope="col" className={cn(s.num, s.cLast)}><Label>Newest</Label></th>
                 <th scope="col" className={s.cVerb}><span className={s.hidden}>On or off</span></th>
               </tr>
             </thead>
@@ -121,24 +156,28 @@ export function AppMonitorsBody({ view }: { view: MonitorsView }) {
             </tbody>
           </table>
         </div>
-        <Text as="p" size="xs" tone="tertiary">This week’s numbers. Matched is the conversations the filter caught; graded is how many the sample and the ceiling let through.</Text>
+        <div className={s.qCardFoot}>
+          <Text size="xs" tone="tertiary">Matched is the conversations the filter caught; graded is how many the sample and the ceiling let through.</Text>
+        </div>
       </section>
-      <Recipes id="monitors-recipes" title="A new monitor" note="Four choices (which sessions, how many, which evals, when) make a form we do not build: the CLI's line, with the parts to fill in." lines={[{ what: 'Add a monitor', line: recipes.newMonitor(app) }]} />
     </div>
   );
 }
 
 function MonitorLine({ app, m, asOf }: { app: string; m: MonitorRow; asOf: string }) {
   const w = m.week;
+  const policy = policyWords(m);
   return (
     <tr className={s.monitorRow} data-off={!m.on || undefined}>
-      <th scope="row" className={s.cMonitorName}>
-        <span className={s.monitorName}>
-          <a className={s.nameLink} href={href(routes.quality(app, `monitors/${m.name}`))}><Text weight="medium">{m.name}</Text></a>
-          <Status tone={m.on ? 'live' : 'neutral'} size="sm">{m.on ? 'On' : 'Off'}</Status>
-        </span>
-        <span className={s.policy}><Text size="xs" tone="secondary">{policyWords(m)}</Text></span>
+      <td>
+        <Status tone={m.on ? 'live' : 'neutral'} size="sm">{m.on ? 'On' : 'Off'}</Status>
+      </td>
+      <th scope="row">
+        <a className={s.nameLink} href={href(routes.quality(app, `monitors/${m.name}`))}><Text size="sm" mono weight="medium">{m.name}</Text></a>
       </th>
+      <td className={s.flexCol}>
+        <span className={s.truncateLine} title={policy}><Text size="xs" tone="secondary">{policy}</Text></span>
+      </td>
       <td className={s.num}><Text size="sm" tnum>{formatNum(w.graded)}</Text> <Text size="xs" tone="tertiary" tnum>of ~{formatNum(w.matched)}</Text></td>
       <td className={s.num}>
         {w.clipped > 0

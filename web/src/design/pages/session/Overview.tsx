@@ -98,9 +98,9 @@
  *         under them and the verbs under that; the mini topology becomes its
  *         line of counts; the tail's rows on two lines
  */
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
-  ActorName, Avatar, Button, Card, Field, TextInput, CardGrid, Count, Deadline, Drawer, DrawerBody, DrawerDocument, DrawerFoot, DrawerForm, DrawerHead, DrawerSection, EntityRef, Figure, Icon, KindMark, Label, Panel, Retry, Stack, Status, Text, Time, Title, Tooltip, TreeBranch, JsonInput, Money,
+  ActorName, Avatar, Button, Card, Field, TextInput, CardGrid, Count, Deadline, Drawer, DrawerBody, DrawerDocument, DrawerFoot, DrawerForm, DrawerHead, DrawerSection, EntityRef, Figure, Icon, KindMark, Label, Panel, Retry, Status, Text, Time, Title, Tooltip, TreeBranch, JsonInput, Money,
   type IconGlyph,
 } from '../..';
 import { Alert, ArrowRight, Check, Coin, Held, Pause, X } from '../../icons';
@@ -146,16 +146,16 @@ export function OverviewBody({ view }: { view: SessionOverviewView }) {
   // the page's one primary is the first call still waiting on this reader: one already answered is not
   const primary = held.find((h) => h.mayAnswer && h.state !== 'answered' && !isAnswered(view.head.app, view.head.id, h.callId))?.callId;
   const answering = answeringOf(held, peek);
+  const onOpenAnswer = (callId: string, mode?: 'result') => q.set({ [PEEK]: answerPeek(callId, mode) });
 
   return (
     <div className={s.page}>
       <Head view={view} />
       <Band view={view} />
-      <NeedsMe view={view} primary={primary} onAnswer={(callId, mode) => q.set({ [PEEK]: answerPeek(callId, mode) })} />
-      <MiniTopology view={view} />
-      <div className={s.fold}>
-        <RecentActivity view={view} />
-        <Lines view={view} />
+      <NeedsMe view={view} primary={primary} onAnswer={onOpenAnswer} />
+      <div className={s.foldGrid2}>
+        <MiniTopology view={view} framed />
+        <RecentActivity view={view} framed showContextFoot />
       </div>
       <AnswerDrawer app={view.head.app} session={view.head.id} call={answering?.call} mode={answering?.mode} now={view.asOf} onClose={() => q.close(PEEK)} />
     </div>
@@ -185,12 +185,12 @@ function Head({ view }: { view: SessionOverviewView }) {
 function Band({ view }: { view: SessionOverviewView }) {
   const { spend, steps } = view;
   return (
-    <section className={s.band} aria-label="Status">
+    <section className={s.band} data-slot="band" aria-label="Status">
       <Panel surface="none" label="Participants">
         <ParticipantsCard view={view} />
       </Panel>
       <div className={s.metrics}>
-        <CardGrid label="Metrics">
+        <CardGrid label="Metrics" columns={3}>
           <Card cols={2} rows={2}>
             <Panel surface="panel" padding="md" label="Spent of cap">
               <div className={cn(s.stat, s.cost)}>
@@ -253,8 +253,8 @@ function ParticipantsCard({ view }: { view: SessionOverviewView }) {
     return node ? <KindMark kind={node.kind} instanced={node.instanced} /> : null;
   };
   return (
-    <div className={s.peopleCard}>
-      <span className={s.peopleHead}>
+    <div className={s.peopleCard} data-slot="roster-card">
+      <span className={s.peopleHead} data-slot="card-head">
         <Label as="h2">Participants</Label>
         <Count>{people.length}</Count>
       </span>
@@ -353,12 +353,29 @@ export function modeWords(mode: Spend['mode'], onExhausted: Spend['onExhausted']
 
 /** The spend so far as a small line: the series' shape against its own peak (a share of the cap would be flat). */
 function Spark({ series, label }: { series: readonly number[]; label: string }) {
+  const gradId = useId();
   if (series.length < 2) return null;
   const peak = Math.max(...series, 1);
-  const pts = series.map((v, i) => `${((i / (series.length - 1)) * 100).toFixed(2)},${(23 - (v / peak) * 22).toFixed(2)}`).join(' ');
+  const coords = series.map((v, i) => ({
+    x: (i / (series.length - 1)) * 100,
+    y: 23 - (v / peak) * 21,
+  }));
+  const pts = coords.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
+  const area = `0,24 ${pts} 100,24`;
+  const last = coords[coords.length - 1]!;
   return (
-    <svg className={s.spark} viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label={label}>
+    <svg className={s.spark} data-slot="spark" viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label={label}>
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.32" />
+          <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <line data-slot="spark-grid" x1="0" x2="100" y1="8" y2="8" vectorEffect="non-scaling-stroke" />
+      <line data-slot="spark-grid" x1="0" x2="100" y1="16" y2="16" vectorEffect="non-scaling-stroke" />
+      <polygon data-slot="spark-area" points={area} fill={`url(#${gradId})`} />
       <polyline points={pts} fill="none" vectorEffect="non-scaling-stroke" />
+      <path data-slot="spark-dot" d={`M${last.x.toFixed(2)} ${last.y.toFixed(2)}h0.01`} fill="none" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
@@ -372,8 +389,8 @@ function NeedsMe({ view, primary, onAnswer }: { view: SessionOverviewView; prima
   if (view.needsMe.length === 0) return null;
   const n = waitingOn(view.needsMe).length;
   return (
-    <section className={cn(s.needs, s.waiting)} aria-labelledby="overview-needs" data-waiting>
-      <div className={s.blockHeadStart}>
+    <section className={cn(s.needs, s.waiting)} data-slot="needs-deck" aria-labelledby="overview-needs" data-waiting>
+      <div className={s.blockHeadStart} data-slot="needs-head">
         <Title level="section" id="overview-needs">Needs me</Title>
         <Text size="sm" weight="medium" tone="warn" tnum>{n} waiting</Text>
       </div>
@@ -494,16 +511,16 @@ function argsLine(args: Record<string, unknown>): string {
 
 /* The mini topology: the tree in miniature, a row an actor; at 390 a line of counts. */
 
-function MiniTopology({ view }: { view: SessionOverviewView }) {
+function MiniTopology({ view, framed }: { view: SessionOverviewView; framed?: boolean }) {
   const { app, id } = view.head;
   const rows = inTreeOrder<TopologyNode>(view.miniTopology);
   return (
-    <section className={s.topology} aria-labelledby="overview-topology">
-      <div className={s.blockHead}>
+    <section className={cn(s.topology, framed && s.framedCard)} aria-labelledby="overview-topology">
+      <div className={cn(s.blockHead, framed && s.framedHead)}>
         <Title level="section" id="overview-topology">Topology</Title>
         <a className={s.link} href={href(routes.sessionPage(app, id, 'topology'))}>{tallyLine(view.miniTopology)}</a>
       </div>
-      <ul className={s.tree}>
+      <ul className={cn(s.tree, framed && s.framedBodyList)}>
         {rows.map(({ node, depth, last, ancestors }) => (
           <li key={node.name} className={s.node}>
             <span className={s.nodeName}>
@@ -533,14 +550,25 @@ function MiniTopology({ view }: { view: SessionOverviewView }) {
 
 /* Below: the ledger's tail across actors, and memory and documents as lines. */
 
-function RecentActivity({ view }: { view: SessionOverviewView }) {
+function RecentActivity({
+  view,
+  framed,
+  showContextFoot,
+}: {
+  view: SessionOverviewView;
+  framed?: boolean;
+  showContextFoot?: boolean;
+}) {
+  const hasContext = Boolean(view.memory || view.documents);
+  const notes = view.memory?.notes;
+  const docs = view.documents?.count;
   return (
-    <section className={s.activity} aria-labelledby="overview-activity">
-      <div className={s.blockHead}>
+    <section className={cn(s.activity, framed && s.framedCard)} aria-labelledby="overview-activity">
+      <div className={cn(s.blockHead, framed && s.framedHead)}>
         <Title level="section" id="overview-activity">Recent activity</Title>
-        <a className={s.link} href={href(routes.sessionPage(view.head.app, view.head.id, 'ledger'))}>Ledger</a>
+        <a className={s.link} href={href(routes.sessionPage(view.head.app, view.head.id, 'ledger'))}>Ledger →</a>
       </div>
-      <ol className={s.events}>
+      <ol className={cn(s.events, framed && s.framedBodyList)}>
         {view.recentActivity.map((e) => (
           <li key={`${e.pos ?? e.step}:${e.at}:${e.actor}`} className={s.event}>
             <span className={s.when}>
@@ -555,20 +583,23 @@ function RecentActivity({ view }: { view: SessionOverviewView }) {
           </li>
         ))}
       </ol>
+      {showContextFoot && hasContext && (
+        <div className={s.contextFoot} aria-label="Memory and documents">
+          {notes !== undefined && (
+            <span className={s.contextPill}>
+              <Label>Memory</Label>
+              <Text size="xs" tone="secondary">{notes === 0 ? 'no notes' : `${notes} ${notes === 1 ? 'note' : 'notes'}`}</Text>
+            </span>
+          )}
+          {docs !== undefined && (
+            <span className={s.contextPill}>
+              <Label>Documents</Label>
+              <Text size="xs" tone="secondary">{docs === 0 ? 'none' : `${docs} ${docs === 1 ? 'document' : 'documents'}`}</Text>
+            </span>
+          )}
+        </div>
+      )}
     </section>
-  );
-}
-
-function Lines({ view }: { view: SessionOverviewView }) {
-  // the node's view carries neither (the memory and artifacts modules' views own them): no lines
-  if (!view.memory && !view.documents) return null;
-  const notes = view.memory?.notes;
-  const docs = view.documents?.count;
-  return (
-    <Stack gap="2" as="section" aria-label="Memory and documents">
-      {notes !== undefined && <Text tone="secondary"><Label>Memory</Label> {notes === 0 ? 'no notes' : `${notes} ${notes === 1 ? 'note' : 'notes'}`}</Text>}
-      {docs !== undefined && <Text tone="secondary"><Label>Documents</Label> {docs === 0 ? 'none' : `${docs} ${docs === 1 ? 'document' : 'documents'}`}</Text>}
-    </Stack>
   );
 }
 

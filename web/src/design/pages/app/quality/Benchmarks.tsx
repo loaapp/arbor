@@ -29,8 +29,9 @@
  * the number (the columns never scroll: benchmarks are a handful).
  */
 import {
-  Button, Drawer, DrawerHead, EntityRef, Label, Text, Title, Tooltip,
+  Button, Drawer, DrawerHead, EntityRef, Icon, Label, Text, Title, Tooltip,
 } from '../../..';
+import { ArrowRight, Benchmark as BenchmarkIcon } from '../../../icons';
 import { cn } from '../../../cn';
 import { useQueryState } from '../../../console/query';
 import { href, routes } from '../../../console/paths';
@@ -38,7 +39,7 @@ import { ViewFailed, ViewLoading } from '../../../console/ViewState';
 import { benchmarksLoaders } from '../../../data/quality';
 import { useView } from '../../../data/useView';
 import { QUALITY_ROUTES, type BenchmarksView } from '../../../data/qualityViews';
-import { AppFacts, AppState, Explain, Fact, PEEK, QualityHead, Recipes, would } from './QualityCommon';
+import { AppFacts, AppState, Fact, PEEK, QualityHead, would } from './QualityCommon';
 import { BandMark, CellPeek, RunPeek, Terms, pageHref, peekOf } from './Offline';
 import { BAND_WORDS, EXPLAIN, gradeText, listWords, recipes } from './words';
 import s from './Quality.module.css';
@@ -83,28 +84,76 @@ export function AppBenchmarksBody({ view }: { view: BenchmarksView }) {
             <span><Fact>{view.revisions.length}</Fact> {view.revisions.length === 1 ? 'revision' : 'revisions'} scored</span>
           </>
         )}
+        intro="Saved conversation suites replayed against each revision to spot regressions before moving an ingress."
+        guideTitle="How revision benchmarks work"
+        guide={(
+          <Terms items={[
+            ['Benchmark', EXPLAIN.benchmarkLong],
+            ['Score', EXPLAIN.score],
+            ['Bands', EXPLAIN.bands],
+            ['Nothing blocks', 'A red cell does not stop anything: the people who move an ingress read this map and decide. Each run costs money (every case replayed, every judged grade a model call), so a revision is scored once unless someone asks again.'],
+          ]} />
+        )}
+        cli={{
+          title: 'New benchmarks and wider runs',
+          note: "A benchmark's cases come from an eval's matches or an experiment's cases (Keep into a benchmark); scoring several revisions at once is the CLI's.",
+          lines: [
+            { what: 'Add a benchmark', line: recipes.newBenchmark(app) },
+            { what: 'Run one on several revisions', line: recipes.runBenchmark(app, view.benchmarks[0]?.id ?? '<name>', view.revisions.map((r) => r.revision).reverse()) },
+          ],
+        }}
       />
-      {newest && (
-        <Text as="p" size="md" tnum>
-          <Text size="md" weight="medium"><EntityRef kind="revision" app={view.head.name} id={newest.revision} weight="medium" /></Text>, the newest{newest.serving.length > 0 ? `, serving ${listWords(newest.serving)}` : ', not serving'}: {count('good')} green · {count('acceptable')} yellow · <Text size="md" tone={count('below') > 0 ? 'bad' : 'primary'} weight={count('below') > 0 ? 'medium' : 'normal'}>{count('below')} red</Text> · {notRun} not run.
-        </Text>
+      {view.benchmarks.length > 0 && (
+        <section className={s.benchSuitesGrid} aria-label="Benchmark suites">
+          {view.benchmarks.map((b) => {
+            const latestCell = newest ? cell(b.id, newest.revision) : undefined;
+            return (
+              <a
+                key={b.id}
+                className={s.benchSuiteCard}
+                data-slot="setting-card"
+                href={href(routes.quality(app, `benchmarks/${b.id}`))}
+              >
+                <span className={s.benchSuiteHead}>
+                  <span className={s.benchSuiteTitle}>
+                    <span className={s.hubTileIcon}><Icon icon={BenchmarkIcon} size="sm" /></span>
+                    <Text size="sm" weight="medium">{b.name}</Text>
+                  </span>
+                  <span className={s.benchSuiteArrow}><Icon icon={ArrowRight} size="xs" /></span>
+                </span>
+                <span className={s.benchSuiteScoreRow}>
+                  {latestCell && latestCell.state === 'done' && latestCell.score !== undefined ? (
+                    <>
+                      <BandMark score={latestCell.score} bands={b.bands} size="sm" />
+                      {newest && <Text size="2xs" tone="tertiary" mono>on {newest.revision}</Text>}
+                    </>
+                  ) : (
+                    <Text size="xs" tone="tertiary">{newest ? `not run on ${newest.revision}` : 'not run'}</Text>
+                  )}
+                </span>
+                <Text size="2xs" tone="tertiary" tnum>
+                  {b.cases !== undefined ? `${b.cases} cases · ` : ''}good ≥ {gradeText(b.bands.good)} · warn ≥ {gradeText(b.bands.acceptable)}
+                </Text>
+              </a>
+            );
+          })}
+        </section>
       )}
-      <Explain>
-        <Terms items={[
-          ['Benchmark', EXPLAIN.benchmarkLong],
-          ['Score', EXPLAIN.score],
-          ['Bands', EXPLAIN.bands],
-          ['Nothing blocks', 'A red cell does not stop anything: the people who move an ingress read this map and decide. Each run costs money (every case replayed, every judged grade a model call), so a revision is scored once unless someone asks again.'],
-        ]} />
-      </Explain>
-      <section className={s.matrixBlock} aria-labelledby="bench-map">
-        <div className={s.blockHead}>
+      {newest && (
+        <div className={s.qRibbon}>
+          <Text as="p" size="sm" tnum>
+            <Text size="sm" weight="medium"><EntityRef kind="revision" app={view.head.name} id={newest.revision} weight="medium" /></Text>, the newest{newest.serving.length > 0 ? `, serving ${listWords(newest.serving)}` : ', not serving'}: {count('good')} green · {count('acceptable')} yellow · <Text size="sm" tone={count('below') > 0 ? 'bad' : 'primary'} weight={count('below') > 0 ? 'medium' : 'normal'}>{count('below')} red</Text> · {notRun} not run.
+          </Text>
+        </div>
+      )}
+      <section className={s.qCard} aria-labelledby="bench-map">
+        <div className={s.qCardHead}>
           <Title level="section" id="bench-map">Revisions × benchmarks</Title>
           <ul className={s.key} aria-label="What the colours say">
             {([['pass', 'good: green'], ['near', 'acceptable: yellow'], ['fail', 'under acceptable: red']] as const).map(([t, w]) => <li key={t} className={s.keyItem}><span className={s.keySwatch} data-tone={t} aria-hidden="true" /><Text size="xs" tone="tertiary">{w}</Text></li>)}
           </ul>
         </div>
-        <div className={s.tableHost}>
+        <div className={s.qTableWrap}>
           <table className={cn(s.table, s.heat)} aria-labelledby="bench-map">
             <thead>
               <tr>
@@ -112,7 +161,10 @@ export function AppBenchmarksBody({ view }: { view: BenchmarksView }) {
                 {view.benchmarks.map((b) => (
                   <th key={b.id} scope="col" className={s.cHeat}>
                     <span className={s.heatHead}>
-                      <a className={s.nameLink} href={href(routes.quality(app, `benchmarks/${b.id}`))}><Text size="sm" weight="medium">{b.name}</Text></a>
+                      <span className={s.benchColPill}>
+                        <a className={s.benchColLink} href={href(routes.quality(app, `benchmarks/${b.id}`))}>{b.name}</a>
+                        <Icon icon={ArrowRight} size="xs" />
+                      </span>
                       <span className={s.heatBands}><Text size="xs" tone="tertiary" tnum>≥ {gradeText(b.bands.good)} · ≥ {gradeText(b.bands.acceptable)}</Text></span>
                     </span>
                   </th>
@@ -156,23 +208,16 @@ export function AppBenchmarksBody({ view }: { view: BenchmarksView }) {
             </tbody>
           </table>
         </div>
-        <Text as="p" size="xs" tone="tertiary">Down a column is a benchmark over time; across a row is a revision’s profile. A cell opens the run that scored it.</Text>
+        <div className={s.qCardFoot}>
+          <Text size="xs" tone="tertiary">Click any benchmark suite above (or column header) to inspect its cases and eval breakdown; click a score cell to inspect that run.</Text>
+        </div>
       </section>
-      <Recipes
-        id="bench-recipes"
-        title="New benchmarks and wider runs"
-        note="A benchmark's cases come from an eval's matches or an experiment's cases (Keep into a benchmark); scoring several revisions at once (a backfill, a re-measure after an eval changed) is the CLI's."
-        lines={[
-          { what: 'Add a benchmark', line: recipes.newBenchmark(app) },
-          { what: 'Run one on several revisions', line: recipes.runBenchmark(app, view.benchmarks[0]?.id ?? '<name>', view.revisions.map((r) => r.revision).reverse()) },
-        ]}
-      />
       <Drawer open={openRun !== undefined} onClose={() => qs.close(PEEK)}>
         {openRun && (
           <DrawerHead
             kind="Run"
             title={`${benchOf(openRun.benchmark)?.name ?? openRun.benchmark} on ${openRun.revision}`}
-            page={{ href: pageHref(app, `benchmarks/${openRun.benchmark}/runs/${openRun.run}`), label: 'Open page' }}
+            page={{ href: pageHref(app, `benchmarks/${openRun.benchmark}`), label: 'Open benchmark' }}
           />
         )}
         {peek?.kind === 'run' && openRun && <RunPeek app={app} run={peek.run} onCell={(c, a) => qs.set({ [PEEK]: `cell:${peek.run}:${c}:${a}` })} />}

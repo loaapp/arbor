@@ -42,7 +42,7 @@ import { runBenchmark } from './Benchmarks';
 import { BandChart } from './Charts';
 import { runTitle } from './Experiment';
 import { BandMark, CaseFoot, CasePeek, CasesTable, CellPeek, RunPeek, RunsList, Terms, casePath, pageHref, peekOf, runPath } from './Offline';
-import { Explain, Fact, MeanMark, PEEK, QualityHead, Recipes, RouteLink, would } from './QualityCommon';
+import { Fact, MeanMark, PEEK, QualityHead, RouteLink, would } from './QualityCommon';
 import { BAND_WORDS, EXPLAIN, gradeText, listWords, recipes } from './words';
 import s from './Quality.module.css';
 
@@ -89,21 +89,32 @@ export function AppBenchmarkBody({ view }: { view: BenchmarkView }) {
             <Switch checked={every} onChange={(on) => { setEvery(on); would('quality.benchmark.set', on ? 'run on every new revision' : 'stop running on every new revision', { app, benchmark: b.id, everyRevision: on }); }} label="Runs on every new revision" />
           </ActionBar>
         )}
+        guideTitle="How benchmark bands & cases work"
+        guide={<Terms items={[['Score', EXPLAIN.score], ['Bands', EXPLAIN.bands], ['Case', EXPLAIN.case]]} />}
+        cli={{
+          title: 'The bands and the note',
+          note: "Set with the CLI using current values; scoring several revisions at once is the CLI's too.",
+          lines: [
+            { what: 'Set the bands and the note', line: recipes.setBenchmark(app, b.id, b.bands) },
+            { what: 'Run several revisions', line: recipes.runBenchmark(app, b.id, view.history.map((h) => h.revision).reverse()) },
+          ],
+        }}
       />
-      <section className={s.words} aria-labelledby="bench-why">
-        <Title level="section" id="bench-why">What it measures, and why</Title>
-        <Text as="p" tone="secondary">“{b.note}”</Text>
+      <section className={cn(s.qCard, s.qCardPad, s.words)} aria-labelledby="bench-why">
+        <Title level="section" id="bench-why">Overview &amp; thresholds</Title>
+        {b.note && <Text as="p" tone="secondary">“{b.note}”</Text>}
         <Text as="p" size="sm" tone="secondary">
-          {b.cases ?? 0} cases, {tuning} tuning · {(b.cases ?? 0) - tuning} confirmation{sources.length > 0 ? `, from ${listWords(sources)}` : ''}{copied.length > 0 ? `; ${copied.length} copied from ${listWords([...new Set(copied.map((c) => `the “${c.copiedFrom!.name}” experiment`))])}` : ''}; {every ? 'runs on every new revision' : 'runs only when asked'}. Green at {gradeText(b.bands.good)} or more, yellow at {gradeText(b.bands.acceptable)} or more, red under that.
+          {b.cases ?? 0} cases ({tuning} tuning · {(b.cases ?? 0) - tuning} confirmation){sources.length > 0 ? `, from ${listWords(sources)}` : ''}{copied.length > 0 ? `; ${copied.length} copied from ${listWords([...new Set(copied.map((c) => `the “${c.copiedFrom!.name}” experiment`))])}` : ''} · {every ? 'runs on every new revision' : 'manual runs only'} · green ≥ {gradeText(b.bands.good)}, yellow ≥ {gradeText(b.bands.acceptable)}, red &lt; {gradeText(b.bands.acceptable)}.
         </Text>
       </section>
-      <Explain>
-        <Terms items={[['Score', EXPLAIN.score], ['Bands', EXPLAIN.bands], ['Case', EXPLAIN.case]]} />
-      </Explain>
-      <section className={s.block} aria-labelledby="bench-history">
-        <Title level="section" id="bench-history">By revision</Title>
-        <BandChart points={[...view.history].reverse().map((h) => ({ revision: h.revision, ...(h.score !== undefined ? { score: h.score } : {}) }))} bands={b.bands} />
-        <div className={s.tableHost}>
+      <section className={s.qCard} aria-labelledby="bench-history">
+        <div className={s.qCardHead}>
+          <Title level="section" id="bench-history">Scores by revision</Title>
+        </div>
+        <div className={s.qCardBody}>
+          <BandChart points={[...view.history].reverse().map((h) => ({ revision: h.revision, ...(h.score !== undefined ? { score: h.score } : {}) }))} bands={b.bands} />
+        </div>
+        <div className={s.qTableWrap}>
           <table className={cn(s.table, s.history)} aria-label="The history by revision">
             <thead>
               <tr>
@@ -137,25 +148,27 @@ export function AppBenchmarkBody({ view }: { view: BenchmarkView }) {
             </tbody>
           </table>
         </div>
-        <Text as="p" size="xs" tone="tertiary">An eval’s column is its mean over this benchmark’s run, every case replayed once, against that eval’s own line: a yellow score decomposes into which evals hold it there.</Text>
-      </section>
-      <section className={s.block} aria-labelledby="bench-cases">
-        <div className={s.blockHead}>
-          <Title level="section" id="bench-cases">Cases</Title>
-          <Text size="xs" tone="tertiary">a row opens the case</Text>
+        <div className={s.qCardFoot}>
+          <Text size="xs" tone="tertiary">An eval’s column is its mean over this benchmark’s run, every case replayed once, against that eval’s own line: a yellow score decomposes into which evals hold it there.</Text>
         </div>
-        <CasesTable cases={view.cases} onOpen={(id) => qs.set({ [PEEK]: `case:${id}` })} label="The benchmark's cases" asOf={view.asOf} />
       </section>
-      <section className={s.block} aria-labelledby="bench-runs">
-        <Title level="section" id="bench-runs">Runs</Title>
-        <RunsList runs={view.runs} onOpen={(id) => qs.set({ [PEEK]: `run:${id}` })} asOf={view.asOf} label="The benchmark's runs" />
+      <section className={s.qCard} aria-labelledby="bench-cases">
+        <div className={s.qCardHead}>
+          <Title level="section" id="bench-cases">Test cases</Title>
+          <Text size="xs" tone="tertiary">click a row to inspect case transcript</Text>
+        </div>
+        <div className={s.qTableWrap}>
+          <CasesTable cases={view.cases} onOpen={(id) => qs.set({ [PEEK]: `case:${id}` })} label="The benchmark's cases" asOf={view.asOf} />
+        </div>
       </section>
-      <Recipes
-        id="bench-recipes"
-        title="The bands and the note"
-        note="Set with the CLI, with the values it has now; a run of several revisions at once is the CLI's too."
-        lines={[{ what: 'Set the bands and the note', line: recipes.setBenchmark(app, b.id, b.bands) }, { what: 'Run several revisions', line: recipes.runBenchmark(app, b.id, view.history.map((h) => h.revision).reverse()) }]}
-      />
+      <section className={s.qCard} aria-labelledby="bench-runs">
+        <div className={s.qCardHead}>
+          <Title level="section" id="bench-runs">Run history</Title>
+        </div>
+        <div className={s.qCardBody}>
+          <RunsList runs={view.runs} onOpen={(id) => qs.set({ [PEEK]: `run:${id}` })} asOf={view.asOf} label="The benchmark's runs" />
+        </div>
+      </section>
       <Drawer open={peek?.kind === 'form'} onClose={() => qs.close(PEEK)}>
         <DrawerHead kind="Benchmark" title={`Run ${b.name}`} />
         {peek?.kind === 'form' && <RunRevisions app={app} benchmark={b.id} revisions={view.history.map((h) => ({ revision: h.revision, scored: h.score !== undefined }))} onDone={() => qs.close(PEEK)} />}

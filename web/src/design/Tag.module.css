@@ -18,6 +18,17 @@
 
 /* The rule tone, not the well: a well is darker than the page at night and a tag on it would vanish. */
 .neutral { background: var(--rule); color: var(--ink-soft); }
+:global([data-edition]) .tag {
+  border: var(--border-1) solid transparent;
+  border-radius: var(--tag-radius);
+  padding-inline: var(--space-2);
+  font-weight: var(--weight-medium);
+}
+:global([data-edition]) .neutral {
+  background: var(--paper-soft);
+  border-color: var(--panel-edge);
+  color: var(--ink-soft);
+}
 .accent { background: var(--accent-soft); color: var(--accent-ink); }
 .ok { background: var(--ok-soft); color: var(--ok-ink); }
 .warn { background: var(--warn-soft); color: var(--warn-ink); }

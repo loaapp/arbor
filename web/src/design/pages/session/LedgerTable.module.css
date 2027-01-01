@@ -10,13 +10,19 @@
 .table th {
   position: sticky;
   top: 0;
-  z-index: 1;
-  padding: var(--space-2) var(--space-15) var(--space-15);
+  z-index: 2;
+  padding: var(--space-2) var(--space-15);
   text-align: start;
   white-space: nowrap;
   overflow: hidden;
-  background: var(--paper);
-  border-bottom: var(--border-1) solid var(--rule-strong);
+  background: var(--paper-soft);
+  border-bottom: var(--border-1) solid var(--rule);
+}
+:global([data-full]) .table th {
+  top: var(--control-lg);
+}
+:global([data-edition]) .table td {
+  padding-block: var(--space-1);
 }
 .table td {
   padding: var(--space-05) var(--space-15);
@@ -31,25 +37,24 @@
   border-top: var(--border-1) solid var(--row-edge);
 }
 .table tbody tr:first-child td { border-top: 0; }
-.table th:first-child, .table td:first-child { padding-inline-start: 0; }
-.table th:last-child, .table td:last-child { padding-inline-end: 0; }
-.num { text-align: end; }
-.table th.num { text-align: end; }
+.table th:first-child, .table td:first-child { padding-inline-start: var(--space-2); }
+.table th:last-child, .table td:last-child { padding-inline-end: var(--space-4); }
+.num, .table th.num, .table td.num { text-align: end; }
 .cell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hidden { position: absolute; width: var(--border-1); height: var(--border-1); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.cOpen { width: var(--space-6); }
-.table td.cOpen, .table th.cOpen { padding-inline: 0 var(--space-1); }
+.cOpen { width: var(--space-8); }
+.table td.cOpen, .table th.cOpen { padding-inline: var(--space-2) var(--space-1); }
 .cStep { width: var(--space-10); }
-.cTime { width: var(--space-16); }
+.cTime { width: calc(var(--space-16) + var(--space-3)); }
 .cActor { width: calc(var(--space-24) + var(--space-4)); }
-.cTurn { width: calc(var(--space-12) + var(--space-2)); }
+.cTurn { width: calc(var(--space-12) + var(--space-1)); }
 .cCall { width: calc(var(--space-24) + var(--space-8)); }
-.cModel { width: calc(var(--space-24) + var(--space-10)); }
-.cState { width: calc(var(--space-24) + var(--space-4)); }
-.cMarks { width: var(--space-12); text-align: end; }
+.cModel { width: calc(var(--space-24) + var(--space-6)); }
+.cState { width: calc(var(--space-24) + var(--space-1)); }
+.cMarks { width: calc(var(--space-12) + var(--space-2)); text-align: end; }
 .table th.cMarks { text-align: end; }
-.cCost { width: calc(var(--space-16) + var(--space-2)); }
+.cCost { width: calc(var(--space-16) + var(--space-5)); }
 
 .mono { font-family: var(--font-mono); font-size: var(--text-xs); line-height: var(--leading-xs); font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 .code { font-family: var(--font-mono); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink); }
@@ -90,16 +95,40 @@
 
 .row { cursor: pointer; }
 .row:hover td, .row[data-hot] td { background: var(--hover-surface); }
+.row[data-open] td { background: var(--paper-soft); border-bottom-color: transparent; }
 .selected td, .selected:hover td { background: var(--accent-soft); }
-.detailRow td { border-top: 0; padding-block: var(--space-2) var(--space-4); background: var(--paper-soft); white-space: normal; }
+.detailRow td {
+  border-top: 0;
+  padding: var(--space-1) var(--space-4) var(--space-2) var(--space-15);
+  background: var(--paper-soft);
+  white-space: normal;
+}
 
 /* A grade window's line: the eval, the steps it judged and the grade, over the steps it judged. */
 .windowRow td { padding-block: var(--space-2) var(--space-1); white-space: normal; }
 .windowText { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
 
-/* The step opened in place: its record, then its ways on. */
-.detail { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.ways { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); }
+/* The step opened in place: a quiet indented record with understated inline navigation. */
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-15);
+  min-width: 0;
+  padding: var(--space-05) var(--space-2) var(--space-05) var(--space-3);
+  border-inline-start: var(--border-1) solid var(--rule-strong);
+}
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-05);
+}
+.sep {
+  color: var(--ink-mute);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
 .way {
   padding: 0;
   border: 0;
@@ -107,12 +136,16 @@
   font-family: var(--font-sans);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
-  color: var(--accent-ink);
+  color: var(--ink-soft);
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
 }
-.way:hover { text-decoration: underline; }
-.way:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
+.way:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+}
+.way:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); border-radius: var(--radius-control); }
 
 /* Under about 960 of table (1024, and 768 with the rail collapsed): the model, the state, the turn and the time go. */
 @container ledgertable (max-width: 960px) {

@@ -26,8 +26,8 @@ export interface StatusProps {
  */
 export function Status({ tone, size = 'md', pulse = false, children }: StatusProps) {
   return (
-    <span className={cn(s.status, s[size], s[tone], pulse && s.pulse)} data-pulse={pulse || undefined}>
-      <span className={s.dot} aria-hidden="true" />
+    <span className={cn(s.status, s[size], s[tone], pulse && s.pulse)} data-slot="status" data-tone={tone} data-pulse={pulse || undefined}>
+      <span className={s.dot} data-slot="status-dot" aria-hidden="true" />
       {children}
     </span>
   );

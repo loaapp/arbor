@@ -452,3 +452,16 @@ export async function release(name: string, version: string): Promise<ReleaseVie
   if (!v) throw notFound('release', version);
   return v;
 }
+export async function releaseSources(name: string, version: string) {
+  const v = releaseView(name, version);
+  if (!v) throw notFound('release', version);
+  const files: Record<string, string> = {};
+  for (const f of v.files) if (f.source !== undefined) files[f.path] = f.source;
+  const entry = v.files.find((f) => f.path === 'app.ts' || f.path === 'index.ts')?.path ?? v.files[0]?.path;
+  return { ...(entry ? { entry } : {}), files };
+}
+export async function releaseManifest(name: string, version: string) {
+  const v = releaseView(name, version);
+  if (!v || !v.manifest) throw notFound('release', version);
+  return v.manifest;
+}

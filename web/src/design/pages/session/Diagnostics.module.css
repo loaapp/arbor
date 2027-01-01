@@ -1,38 +1,111 @@
 /*
- * A session's Diagnostics, on the Overview's template: the session's head (SessionHead), the counts as a quiet line,
- * the three sub-views' choice, then the chosen list: rows on one grid (each row a subgrid, so the columns line up),
- * ruled between them. A trace's spans open under its row, indented by depth, a bar each placing it in the turn.
+ * Session › 07 Diagnostics: unified Telemetry command bar (Traces | Logs | Exchanges + live summary + Expand view),
+ * framed ledger panels with scrollbar clearance, recessed span waterfall trays, and framed Outbound deliveries card.
  */
 
 .page {
   container: diagnostics / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-3);
   min-width: 0;
   max-width: var(--width-page);
 }
-.tabs { display: flex; }
-.list { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 
-.rows { margin: 0; padding: 0; list-style: none; display: grid; column-gap: var(--space-4); min-width: 0; }
+.commandBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+}
+.commandMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  overflow: hidden;
+}
+.panelHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--paper-soft);
+  border-bottom: var(--border-1) solid var(--row-edge);
+}
+.panelBody {
+  padding: var(--space-3) var(--space-4);
+}
+.exchangesStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.rows { margin: 0; padding: 0; list-style: none; display: grid; column-gap: var(--space-3); min-width: 0; }
 .traceRows { grid-template-columns: max-content max-content minmax(0, max-content) max-content max-content minmax(0, 1fr) max-content max-content; }
-.logRows { grid-template-columns: max-content max-content minmax(0, max-content) minmax(0, 1fr) max-content; }
+.logRows {
+  grid-template-columns:
+    calc(var(--space-20) + var(--space-2))
+    calc(var(--space-12) + var(--space-2))
+    calc(var(--space-24) + var(--space-4))
+    minmax(0, 1fr)
+    calc(var(--space-16) + var(--space-1));
+}
 .exchangeRows { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) max-content max-content max-content max-content max-content; }
+
 .columns, .row {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
   align-items: center;
+  padding-inline: var(--space-3) var(--space-5);
 }
-.columns { position: sticky; top: 0; z-index: 1; background: var(--paper); align-items: baseline; padding-block: var(--space-15); border-bottom: var(--border-1) solid var(--rule); }
+.columns {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--paper-soft);
+  align-items: baseline;
+  padding-block: var(--space-2);
+  border-bottom: var(--border-1) solid var(--rule);
+}
+:global([data-full]) .columns {
+  top: var(--control-lg);
+}
+.staticHead .columns {
+  position: static;
+}
+
 .row { min-height: var(--control-md); padding-block: var(--space-1); }
+.clickableRow { cursor: pointer; }
+.row:hover { background: var(--hover-surface); }
 .row + .row, .spansRow + .row { border-top: var(--border-1) solid var(--row-edge); }
 .row[data-status="error"] { background: var(--bad-soft); }
+.row[data-status="error"]:hover { background: var(--bad-soft); }
 .opened { background: var(--paper-soft); }
-.empty { grid-column: 1 / -1; padding: var(--space-4) 0; }
-.rowError { grid-column: 2 / -1; }
+.empty { grid-column: 1 / -1; padding: var(--space-4); }
+.rowError { grid-column: 2 / -1; padding-bottom: var(--space-05); }
 .status { white-space: nowrap; }
+.num { justify-self: end; text-align: end; }
 .who { display: inline-flex; align-items: center; gap: var(--space-15); min-width: 0; }
 
 .toggle {
@@ -51,8 +124,13 @@
 .toggle:hover { background: var(--hover-surface); color: var(--ink); }
 .toggle:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
 
-/* A trace's spans: under its row, the full width; indented by depth; a bar placing each in the turn. */
-.spansRow { grid-column: 1 / -1; padding: var(--space-2) 0 var(--space-3) var(--space-8); }
+/* A trace's spans: recessed under its turn row, indented by depth; a bar placing each in the turn. */
+.spansRow {
+  grid-column: 1 / -1;
+  padding: var(--space-2) var(--space-5) var(--space-3) var(--space-10);
+  background: var(--paper-deep);
+  border-top: var(--border-1) solid var(--row-edge);
+}
 .spans {
   margin: 0;
   padding: 0;
@@ -76,7 +154,7 @@
   text-align: start;
   cursor: pointer;
 }
-.spanName:hover { text-decoration: underline; }
+.spanName:hover { color: var(--accent-ink); text-decoration: underline; }
 .spanName:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
 .span[data-depth="1"] .spanName { padding-inline-start: var(--space-3); }
 .span[data-depth="2"] .spanName { padding-inline-start: var(--space-6); }
@@ -90,15 +168,24 @@
 .spanDur { justify-self: end; white-space: nowrap; }
 .spanError { grid-column: 1 / -1; padding-inline-start: var(--space-6); }
 
-/* Logs: the filters, then the lines. */
-.filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); min-width: 0; }
+/* Logs: framed filter bar above the scrollable lines. */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper-soft);
+  border-bottom: var(--border-1) solid var(--row-edge);
+  min-width: 0;
+}
 .chips { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); }
 .chip {
   display: inline-flex;
   align-items: center;
   box-sizing: border-box;
   height: var(--control-sm);
-  padding-inline: var(--space-2) var(--space-3);
+  padding-inline: var(--space-2) var(--space-2);
   border: var(--border-1) solid var(--secondary-edge);
   border-radius: var(--radius-full);
   background: var(--paper);
@@ -109,11 +196,21 @@
 .chip:hover { background: var(--secondary-hover); }
 .chip[aria-pressed="true"] { background: var(--current-surface); border-color: var(--accent); }
 .chip:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
-.search { width: var(--card-col); }
+.search { width: calc(var(--card-col) + var(--space-16)); }
 .shown { margin-inline-start: auto; }
 .level { white-space: nowrap; }
-.msg { display: flex; flex-direction: column; min-width: 0; }
-.stepCol { justify-self: end; }
+.msg {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-05) var(--space-2);
+  min-width: 0;
+}
+.msg > :last-child:not(:first-child) {
+  flex: 1 1 calc(var(--card-col) * 2);
+  min-width: 0;
+}
+.stepCol { justify-self: end; text-align: end; }
 .step {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -126,19 +223,29 @@
 .step:hover { color: var(--accent-ink); text-decoration: underline; }
 .step:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
 
-/* the lines' box: the graph's height at the least, the viewport less the head's room where that is more */
+/* Windowed scroll height fits inside the viewport without double-scroll; Expand view (?full=1) unclamps to full page. */
 .box {
-  max-height: max(var(--figure-graph), calc(100dvh - var(--figure-graph)));
+  max-height: max(var(--figure-graph-sm), calc(100dvh - var(--figure-graph) + var(--space-8)));
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-block: var(--border-1) solid var(--rule);
+}
+.exchangesBox {
+  max-height: max(calc(var(--figure-graph-sm) - var(--space-6)), calc(100dvh - var(--figure-graph) - var(--space-8)));
+}
+.boxFull {
+  max-height: none;
+  overflow: visible;
+}
+:global([data-full]) .panel {
+  overflow: visible;
 }
 
-/* Exchanges: the call opens its drawer. */
+/* Exchanges: full-width clickable call cell + structured Outbound deliveries rows. */
 .callName {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--space-15);
+  width: 100%;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -147,11 +254,30 @@
   text-align: start;
   cursor: pointer;
 }
-.callName:hover { text-decoration: underline; }
+.callName:hover { color: var(--accent-ink); }
 .callName:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
-.deliveries { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
-.delivery { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
-.deliveryNote { flex-basis: 100%; }
+
+.deliveries { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.delivery {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4);
+}
+.delivery + .delivery { border-top: var(--border-1) solid var(--row-edge); }
+.deliveryMain {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+.deliveryStats {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
 
 /* The drawers. */
 .external {
@@ -167,9 +293,9 @@
 .external:hover { text-decoration: underline; }
 .external:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
 
-/* At or under 900: the columns closer. */
+/* At or under 900: compact column gap. */
 @container diagnostics (max-width: 900px) {
-  .rows { column-gap: var(--space-3); }
+  .rows { column-gap: var(--space-2); }
 }
 
 /* 390: a row keeps its name, its duration or level and its status; the rest folds away. */
@@ -178,7 +304,7 @@
   .traceRows { grid-template-columns: max-content max-content minmax(0, 1fr) max-content max-content; }
   .logRows { grid-template-columns: max-content minmax(0, 1fr) max-content; }
   .exchangeRows { grid-template-columns: minmax(0, 1fr) max-content max-content; }
-  .spansRow { padding-inline-start: 0; }
+  .spansRow { padding-inline-start: var(--space-3); }
   .spans { grid-template-columns: minmax(0, 1fr) max-content; }
   .spanBar { display: none; }
   .search { width: 100%; }

@@ -1,6 +1,14 @@
 /* Panel: a block that groups related content. How a surface is told from the page is the theme's. */
 .panel { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; box-sizing: border-box; border-radius: var(--radius-surface); }
-.surface-panel { background: var(--panel-surface); border: var(--border-1) solid var(--panel-edge); }
+.surface-panel { position: relative; background: var(--panel-surface); border: var(--border-1) solid var(--panel-edge); box-shadow: var(--shadow-raise); }
+:global([data-edition]) .surface-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--card-ornament);
+}
 .surface-well { background: var(--paper-deep); }
 .surface-none { padding: 0; }
 .pad-sm { padding: var(--space-3); }

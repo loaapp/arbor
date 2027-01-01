@@ -91,7 +91,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import {
   ActorName, Button, Drawer, DrawerBody, DrawerFoot, DrawerHead, PageIntro, Segmented, Status, Switch, Text, TextInput,
 } from '../..';
-import { Filter, Search } from '../../icons';
+import { Filter, Maximize, Minimize, Search } from '../../icons';
 import { useQueryState } from '../../console/query';
 import { LaneGraph, type GraphRow } from '../../graph/LaneGraph';
 import type { LedgerActor, SessionLedgerRead as SessionLedgerView } from '../../data/ledgerViews';
@@ -123,6 +123,7 @@ const PEEK_FILTERS = 'filters';
 /** The steps open in place: ?expand=4,20. */
 export const EXPAND = 'expand';
 const GRAPH = 'graph';
+const FULL = 'full';
 
 /** The filter in the URL: ?actor=front,triage&kind=calls&needs=1. */
 function filterOf(q: ReturnType<typeof useQueryState>, actors: readonly LedgerActor[]): LedgerFilter {
@@ -260,6 +261,7 @@ function Timeline({ live, pages }: { live: SessionLedgerView; pages?: LedgerPage
   const [hovered, setHovered] = useState<number | undefined>(undefined);
   const { expanded, toggle } = useExpanded();
   const graphShown = q.get(GRAPH) === 'shown';
+  const fullHeight = q.get(FULL) === '1';
 
   const select = (step: number) => {
     suspend();
@@ -290,14 +292,22 @@ function Timeline({ live, pages }: { live: SessionLedgerView; pages?: LedgerPage
           <AsOf view={view} />
         </div>
         <span className={s.follow}>
+          <Button
+            size="sm"
+            icon={fullHeight ? Minimize : Maximize}
+            aria-pressed={fullHeight}
+            onClick={() => q.set({ [FULL]: fullHeight ? null : '1' }, { replace: true })}
+          >
+            {fullHeight ? 'Windowed' : 'Expand view'}
+          </Button>
           <Switch checked={follow} onChange={setFollow}
             label={<Text size="sm" title="Show new steps as they arrive and keep the newest in view; a click or a scroll in the list turns it off">Follow</Text>} />
         </span>
       </div>
       {pages?.missing !== undefined && <Text as="p" size="xs" tone="tertiary">The ledger holds no step {pages.missing}.</Text>}
       <section className={s.timeline} aria-label="Timeline">
-        <div className={s.boxWrap}>
-          <div className={s.box} ref={box} onScroll={onScroll} data-scroll {...listProps}>
+        <div className={s.boxWrap} data-full={fullHeight || undefined}>
+          <div className={s.box} data-full={fullHeight || undefined} ref={box} onScroll={onScroll} data-scroll {...listProps}>
             <ol className={s.earlierList}><Earlier view={view} pages={pages} /></ol>
             <div className={s.track} data-graph={graphShown || undefined}>
               <div className={s.band} data-shown={graphShown || undefined}>

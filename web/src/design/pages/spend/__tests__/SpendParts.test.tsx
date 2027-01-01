@@ -42,11 +42,11 @@ describe('the Spend parts', () => {
 
   it('a window\'s card: its words, its money, its change on the prior; the chosen marked', () => {
     render(<WindowCard total={{ window: '72h', spent: 120_000, prior: 100_000 }} chosen />);
-    expect(screen.getByText('72 h')).toBeTruthy();
+    expect(screen.getByText('72 hours')).toBeTruthy();
     expect(screen.getByText('$0.1200')).toBeTruthy();
     expect(screen.getByText('+20.0%')).toBeTruthy();
     expect(screen.getByText('on $0.1000')).toBeTruthy();
-    expect(screen.getByText('72 h').closest('[aria-current]')).not.toBeNull();
+    expect(screen.getByText('72 hours').closest('[aria-current]')).not.toBeNull();
     // without a choice it is no button
     expect(screen.queryByRole('button')).toBeNull();
   });
@@ -54,7 +54,7 @@ describe('the Spend parts', () => {
   it('a window\'s card as the window\'s choice: a button, pressed when chosen, asking for its window', () => {
     const asked: string[] = [];
     const { rerender } = render(<WindowCard total={{ window: '72h', spent: 120_000, prior: 100_000 }} chosen={false} onChoose={(w) => asked.push(w)} />);
-    const b = screen.getByRole('button', { name: /^72 h: \$0\.1200, show it below$/ });
+    const b = screen.getByRole('button', { name: /^72 hours: \$0\.1200, show it below$/ });
     expect(b.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(b);
     expect(asked).toEqual(['72h']);

@@ -1,25 +1,30 @@
-// The app's Deployments as an operator meets it: on the mock, the app's head
-// with no action bar, the ingresses as cards in their order (each its marks,
-// note, routing, numbers, entrances and who may enter, the outbound target's
-// dead letters, the schedules), the draft's pending move on the card it would
-// change, the CLI's recipes under them; a split drawn with its weights and
-// observed shares, a share off its weight marked; on the API source, the
-// node's view/deployments drawn.
+// The app's Deployments (Surface Blueprint + Single-Line Ingress Ledger +
+// URL-addressable `?peek=ingress:<name>` and `?peek=cli` drawers):
+// - unified PageHead with `CLI recipes…` drawer trigger
+// - 4-lane `Deployment routing blueprint` (`Callers & triggers → Ingresses → Target revisions → Roots & webhooks`)
+// - single-line `Ingresses` ledger table showing protocol/access, target revisions, exposed roots, webhook/schedule health, and live traffic
+// - `?peek=ingress:<name>` tabbed inspector drawer (copyable HTTP/A2A endpoints, `<node>` origin placeholder when absent, private notice, exposed roots & role admits, split weights/observed/drift, outbound dead letters, schedules, and CLI operations)
+// - `?peek=cli` CLI & Agent Guide drawer with per-ingress selector and coding-agent prompts
+// - real API fixture (`view-app-deployments-care.json`) rendering cleanly.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import care from '../../../data/api/__fixtures__/view-app-deployments-care.json';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Router } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
-import { AppDeployments, AppDeploymentsBody, INTRO, NODE, addressLine, addressesOf, admitWords, drifts, operationsOf, recipeOf, specWords, whoMayEnter } from '../Deployments';
+import {
+  AppDeployments, AppDeploymentsBody, INTRO, NODE, addressLine, addressesOf,
+  admitWords, drifts, operationsOf, recipeOf, specWords, whoMayEnter,
+} from '../Deployments';
 import { resetLiveAppMocks } from '../../../data/mock/app';
 import { resetLiveSessionsMocks } from '../../../data/mock/sessions';
 import { appDeploymentsView } from '../../../data/mock/deployments';
 import type { DeploymentsView } from '../../../data/deploymentsViews';
 
 function renderAt(search: string, name = 'support') {
-  const { hook, searchHook } = memoryLocation({ path: `/apps/${name}/deployments${search}` });
-  window.history.replaceState(null, '', `/apps/${name}/deployments${search}`);
+  const path = `/apps/${name}/deployments${search}`;
+  const { hook, searchHook } = memoryLocation({ path });
+  window.history.replaceState(null, '', path);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -28,17 +33,17 @@ function renderAt(search: string, name = 'support') {
   );
 }
 
-function renderBody(view: DeploymentsView) {
-  const { hook, searchHook } = memoryLocation({ path: '/apps/support/deployments' });
+function renderBody(view: DeploymentsView, search = '') {
+  const path = `/apps/support/deployments${search}`;
+  const { hook, searchHook } = memoryLocation({ path });
+  window.history.replaceState(null, '', path);
   return render(<Router hook={hook} searchHook={searchHook}><AppDeploymentsBody view={view} /></Router>);
 }
-
-const card = (name: string) => screen.getByRole('article', { name });
 
 describe('the app Deployments on the mock', () => {
   beforeEach(() => { resetLiveAppMocks(); resetLiveSessionsMocks(); });
 
-  it('the head: the eyebrow, the name and its steady state, the fact line, what an ingress is, no verb', async () => {
+  it('the head: eyebrow, app name and steady state, fact line, intro, and CLI recipes drawer button', async () => {
     renderAt('?source=mock');
     const title = await screen.findByRole('heading', { level: 1, name: 'support' });
     const header = title.closest('header')!;
@@ -46,135 +51,137 @@ describe('the app Deployments on the mock', () => {
     expect(within(header).getByText('Serving').closest('[data-pulse]')).toBeNull();
     expect(within(header).getByRole('note').textContent).toBe(INTRO);
     expect(INTRO).toMatch(/^An ingress is a named, fixed way into the app/);
-    expect(Array.from(header.querySelectorAll('p > span > span > span'), (p) => p.textContent))
+    expect(Array.from(header.querySelectorAll('[data-slot="parts"] > span'), (p) => p.textContent?.replace(/\s+/g, ' ').trim()))
       .toEqual(['environment local', 'ingress latest → r2', '3 ingresses', '2 revisions']);
-    // the card names no verb on this page
-    expect(header.querySelector('button')).toBeNull();
-    expect(screen.queryByRole('group', { name: 'App actions' })).toBeNull();
+    expect(within(header).getByRole('button', { name: 'CLI recipes…' })).toBeTruthy();
   });
 
-  it('the cards: one per ingress in the view\'s order, each its kind, public or private, the system\'s mark and its note', async () => {
+  it('the surface & routing blueprint: draws callers/schedules, all 3 ingresses with health & draft tags, target revisions, and roots/webhooks', async () => {
     renderAt('?source=mock');
-    const list = await screen.findByRole('list', { name: 'Ingresses' });
-    expect(within(list).getAllByRole('article').map((a) => a.getAttribute('aria-labelledby'))).toEqual(['ingress-latest', 'ingress-canary', 'ingress-partners']);
-    const latest = card('latest');
-    expect(within(latest).getByText('http')).toBeTruthy();
-    expect(within(latest).getByText('public')).toBeTruthy();
-    expect(within(latest).getByText("the system's")).toBeTruthy();
-    expect(within(latest).getByText('The public web chat, on the newest revision.')).toBeTruthy();
-    expect(within(card('canary')).getByText('private')).toBeTruthy();
-    expect(within(card('partners')).getByText('A2A')).toBeTruthy();
-    expect(within(card('partners')).queryByText("the system's")).toBeNull();
-    // the name is the way to the ingress's page
-    expect(within(latest).getByRole('link', { name: 'latest' }).getAttribute('href')).toMatch(/\/apps\/support\/deployments\/latest$/);
+    const bp = await screen.findByRole('region', { name: 'Deployment routing blueprint' });
+    expect(within(bp).getByText('Surface & routing blueprint')).toBeTruthy();
+
+    // Col 1: Callers & triggers
+    expect(within(bp).getByText('customer')).toBeTruthy();
+    expect(within(bp).getByText('employee')).toBeTruthy();
+    expect(within(bp).getByText('carrier')).toBeTruthy();
+    expect(within(bp).getByText('2 schedules')).toBeTruthy();
+    expect(within(bp).getByText('1 failing')).toBeTruthy();
+
+    // Col 2: Ingresses with traffic, draft move, undelivered webhooks, failing schedule
+    expect(within(bp).getByRole('button', { name: /latest.*http.*public/i })).toBeTruthy();
+    expect(within(bp).getByRole('button', { name: /canary.*http.*private.*draft → r3/i })).toBeTruthy();
+    expect(within(bp).getByRole('button', { name: /partners.*A2A.*public/i })).toBeTruthy();
+    expect(within(bp).getByText('3 undelivered')).toBeTruthy();
+    expect(within(bp).getByText('schedule failing')).toBeTruthy();
+
+    // Col 3: Target revisions
+    expect(within(bp).getByRole('link', { name: 'r2' }).getAttribute('href')).toMatch(/\/apps\/support\/revisions\/r2$/);
+    expect(within(bp).getByRole('link', { name: 'r1' }).getAttribute('href')).toMatch(/\/apps\/support\/revisions\/r1$/);
+
+    // Col 4: Exposed roots & outbound webhooks
+    expect(within(bp).getByText('front')).toBeTruthy();
+    expect(within(bp).getByText('archivist')).toBeTruthy();
+    expect(within(bp).getByText('billing-hook')).toBeTruthy();
+    expect(within(bp).getByText('3 dead')).toBeTruthy();
   });
 
-  it('the routing: latest follows its label to r2 with its release, each piece captioned and said as a sentence; canary fixed on r2; no split, so no shares', async () => {
+  it('the single-line ingresses ledger: one row per ingress in order with protocol, access, target, roots, health, and traffic', async () => {
     renderAt('?source=mock');
-    await screen.findByRole('list', { name: 'Ingresses' });
-    const routes = within(card('latest')).getByRole('group', { name: 'latest routes' });
-    expect(routes.textContent).toMatch(/^latestingress.*follows.*latestlabel.*r2revision.*0\.1\.0-dev\.1release$/);
-    expect(within(routes).getByRole('link', { name: 'r2' }).getAttribute('href')).toMatch(/\/apps\/support\/revisions\/r2$/);
-    expect(within(card('latest')).getByText(/^This ingress points at the revision labelled/).textContent)
-      .toBe('This ingress points at the revision labelled latest, currently r2 (release 0.1.0-dev.1).');
-    expect(within(card('canary')).getByText(/^This ingress points at revision/).textContent).toMatch(/^This ingress points at revision r2 \(release 0\.1\.0-dev\.1\), fixed/);
-    const canary = within(card('canary')).getByRole('group', { name: 'canary routes' });
-    expect(within(canary).getAllByRole('listitem')).toHaveLength(1);
-    expect(canary.textContent).not.toMatch(/follows|%/);
-    expect(within(card('partners')).getByRole('group', { name: 'partners routes' }).textContent).toContain('r1');
+    const ledger = await screen.findByRole('region', { name: 'Ingresses' });
+    const rows = Array.from(ledger.querySelectorAll('tbody tr'));
+    expect(rows).toHaveLength(3);
+
+    expect(rows[0]!.textContent).toContain('latest');
+    expect(rows[0]!.textContent).toContain('http');
+    expect(rows[0]!.textContent).toContain('public');
+    expect(rows[0]!.textContent).toContain('system');
+    expect(rows[0]!.textContent).toContain('latest → r2');
+    expect(rows[0]!.textContent).toContain('front, archivist');
+    expect(rows[0]!.textContent).toContain('3 undelivered');
+    expect(rows[0]!.textContent).toContain('1 failing sched');
+
+    expect(rows[1]!.textContent).toContain('canary');
+    expect(rows[1]!.textContent).toContain('draft → r3');
+    expect(rows[1]!.textContent).toContain('private');
+    expect(rows[1]!.textContent).toContain('fixed r2');
+
+    expect(rows[2]!.textContent).toContain('partners');
+    expect(rows[2]!.textContent).toContain('A2A');
+    expect(rows[2]!.textContent).toContain('fixed r1');
   });
 
-  it('the numbers: open now, opened today, steps per second; last moved and made, by whom', async () => {
+  it('clicking an ingress opens ?peek=ingress:<name> with copyable HTTP / A2A endpoints, roots & roles, hooks & schedules, and CLI tabs', async () => {
     renderAt('?source=mock');
-    await screen.findByRole('list', { name: 'Ingresses' });
-    const view = appDeploymentsView();
-    const traffic = within(card('latest')).getByRole('group', { name: 'latest traffic' });
-    expect(traffic.textContent).toContain(`Open now${view.ingresses[0]!.traffic.open}`);
-    expect(traffic.textContent).toContain('Opened today');
-    expect(traffic.textContent).toContain('Steps per second');
-    expect(card('latest').textContent).toMatch(/moved r1 → r2 3d ago by richard/);
-    expect(card('latest').textContent).toMatch(/made 12d ago by local/);
-    // partners has not moved since it was made
-    expect(card('partners').textContent).not.toMatch(/moved r/);
-  });
-
-  it('how you reach it: the address a client uses, copyable, on the node\'s public origin; A2A\'s card and endpoint per root', async () => {
-    renderAt('?source=mock');
-    await screen.findByRole('list', { name: 'Ingresses' });
-    const reach = (name: string) => Array.from(within(card(name)).getByRole('list', { name: `How to reach ${name}` }).querySelectorAll('code'), (c) => c.textContent);
+    const ledger = await screen.findByRole('region', { name: 'Ingresses' });
     const ORIGIN = appDeploymentsView().origin!;
-    expect(ORIGIN).toMatch(/^https:/);
-    expect(reach('latest')).toEqual([
+
+    // Inspect latest (HTTP + outbound webhook + schedules)
+    fireEvent.click(within(ledger).getAllByRole('button', { name: 'Endpoints →' })[0]!);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'latest' })).toBeTruthy();
+    expect(within(dialog).getByText('The public web chat, on the newest revision.')).toBeTruthy();
+    expect(within(dialog).getByText(/^This ingress points at the revision labelled/).textContent)
+      .toBe('This ingress points at the revision labelled latest, currently r2 (release 0.1.0-dev.1).');
+
+    const latestEndpoints = Array.from(within(dialog).getByRole('list', { name: 'How to reach latest' }).querySelectorAll('code'), (c) => c.textContent);
+    expect(latestEndpoints).toEqual([
       `POST ${ORIGIN}/v1/apps/support/ingress/latest/sessions {"root": "front"}`,
       `POST ${ORIGIN}/v1/apps/support/ingress/latest/roots/front/instances {"session": "<session>", "key": "<key>"}`,
     ]);
-    expect(reach('partners')).toEqual([
+    expect(dialog.textContent).not.toContain(NODE);
+    expect(within(dialog).getByText(/schedules & services only/)).toBeTruthy();
+    expect(dialog.textContent).toMatch(/r1 → r2 3d ago by richard/);
+
+    // Switch to Hooks & schedules tab
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Hooks & schedules/ }));
+    expect(within(dialog).getByText('billing-hook')).toBeTruthy();
+    expect(within(dialog).getByText(/3 deliveries dead-lettered/)).toBeTruthy();
+    const schedList = within(dialog).getByRole('list', { name: 'Schedules' });
+    expect(schedList.textContent).toContain('daily-digest');
+    expect(schedList.textContent).toContain('stale-check');
+    expect(schedList.textContent).toContain('unavailable.model');
+    expect(within(dialog).getByRole('link', { name: 'Settings' }).getAttribute('href')).toMatch(/\/apps\/support\/settings$/);
+
+    // Inspect canary (private + staged draft) via URL
+    fireEvent.click(within(ledger).getAllByRole('button', { name: 'Endpoints →' })[1]!);
+    expect(await within(dialog).findByRole('heading', { name: 'canary' })).toBeTruthy();
+    expect(within(dialog).getByText(/Private: only operators and services may open sessions here/)).toBeTruthy();
+    expect(within(dialog).getByRole('link', { name: 'Moves to r3 →' }).getAttribute('href')).toMatch(/\/apps\/support\/revisions$/);
+
+    // Inspect partners (A2A endpoints)
+    fireEvent.click(within(ledger).getAllByRole('button', { name: 'Endpoints →' })[2]!);
+    expect(await within(dialog).findByRole('heading', { name: 'partners' })).toBeTruthy();
+    const partnerEndpoints = Array.from(within(dialog).getByRole('list', { name: 'How to reach partners' }).querySelectorAll('code'), (c) => c.textContent);
+    expect(partnerEndpoints).toEqual([
       `GET ${ORIGIN}/v1/apps/support/ingress/partners/roots/front/agent-card.json`,
       `POST ${ORIGIN}/v1/apps/support/ingress/partners/roots/front/a2a`,
     ]);
-    expect(card('latest').textContent).not.toContain(NODE);
-    // the address leads the card: before the drawing
-    const latest = card('latest');
-    const address = within(latest).getByRole('list', { name: 'How to reach latest' });
-    expect(address.compareDocumentPosition(within(latest).getByRole('group', { name: 'latest routes' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('the facts: the roots and who they are for, the private line, the outbound target\'s undelivered pushes, the schedules', async () => {
+  it('the CLI recipes… header button opens ?peek=cli with per-ingress tabs and coding-agent prompts', async () => {
     renderAt('?source=mock');
-    await screen.findByRole('list', { name: 'Ingresses' });
-    const latest = card('latest');
-    expect(within(latest).getByText('Roots (every one)')).toBeTruthy();
-    expect(within(latest).getByRole('img', { name: 'instanced agent' })).toBeTruthy();
-    expect(within(latest).getByRole('img', { name: 'relay' })).toBeTruthy();
-    expect(within(latest).getByText('customer')).toBeTruthy();
-    expect(within(latest).getByText('no role speaks to it: schedules and services only')).toBeTruthy();
-    expect(within(latest).getByText('billing-hook')).toBeTruthy();
-    // plain words; the runtime's term on the title
-    expect(within(latest).getByText(/^3 deliveries not delivered, the oldest/).closest('[title]')!.getAttribute('title')).toMatch(/^dead-lettered/);
-    const schedules = within(latest).getByRole('list', { name: 'Schedules' });
-    const [digest, check] = within(schedules).getAllByRole('listitem');
-    expect(digest!.textContent).toMatch(/^daily-digest0 6 \* \* \* UTC → archivist.*went through/);
-    expect(check!.textContent).toMatch(/stale-checkevery 15m → front.*failed its last 4 ticks.*unavailable\.model/);
-    expect(within(latest).getByRole('link', { name: 'Settings' }).getAttribute('href')).toMatch(/\/apps\/support\/settings$/);
-    // canary is private: only operators and services open sessions through it
-    expect(within(card('canary')).getByText(/Private: only operators and services may open sessions here/)).toBeTruthy();
-    expect(within(card('canary')).queryByRole('list', { name: 'Schedules' })).toBeNull();
-    expect(within(card('partners')).getByText('carrier')).toBeTruthy();
-  });
+    const title = await screen.findByRole('heading', { level: 1, name: 'support' });
+    fireEvent.click(within(title.closest('header')!).getByRole('button', { name: 'CLI recipes…' }));
 
-  it('the draft\'s pending move: one line on canary\'s card, to the draft on Revisions; the others have none', async () => {
-    renderAt('?source=mock');
-    await screen.findByRole('list', { name: 'Ingresses' });
-    const canary = card('canary');
-    expect(within(canary).getByText(/^The draft moves this to/).textContent).toBe('The draft moves this to r3');
-    expect(within(canary).getByRole('link', { name: 'Review the draft' }).getAttribute('href')).toMatch(/\/apps\/support\/revisions$/);
-    expect(within(card('latest')).queryByText(/^The draft moves this to/)).toBeNull();
-    expect(within(card('partners')).queryByText(/^The draft moves this to/)).toBeNull();
-  });
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Manage ingresses' })).toBeTruthy();
 
-  it('what you can do: each operation the CLI supports, a sentence, a prompt for a coding agent and the command it runs; the picker and a card\'s link choose the ingress', async () => {
-    renderAt('?source=mock');
-    const can = await screen.findByRole('region', { name: 'What you can do' });
-    const titles = () => Array.from(can.querySelectorAll('ol > li'), (li) => li.querySelector('span > span')!.textContent);
-    // latest is the system's: it is never removed
-    expect(titles()).toEqual(['Point it at another revision or label', 'Split new sessions between revisions', 'Add an ingress', 'Make it private, or change its kind', 'Change or stop its outbound webhook']);
-    const prompts = within(can).getAllByRole('group', { name: 'Ask your coding agent' });
-    expect(prompts).toHaveLength(5);
-    expect(prompts[0]!.querySelector('p')!.textContent).toMatch(/^In the Arbor app support, point the ingress latest in the local environment at revision r1/);
-    expect(prompts[0]!.querySelector('p')!.textContent).toMatch(/Arbor CLI.*arbor docs/);
-    // the command is disclosed under the prompt
-    expect(prompts[0]!.querySelector('details code')!.textContent).toBe('arbor ingress set latest --env local --revision 1');
-    // a card's link picks its ingress; canary may be removed, by its own command, with --yes
-    fireEvent.click(within(card('canary')).getByRole('button', { name: 'What can I do with it?' }));
-    expect(within(within(can).getByRole('radiogroup', { name: 'Ingress' })).getByRole('radio', { name: 'canary' }).getAttribute('aria-checked')).toBe('true');
-    expect(titles()).toContain('Remove it');
-    expect(within(can).getByText(/cannot be undone, so the command asks for --yes/)).toBeTruthy();
-    expect(within(can).getAllByText('arbor ingress rm canary --env local --yes').length).toBeGreaterThan(0);
+    // latest is a system ingress: 5 operations, never removed
+    expect(within(dialog).getAllByRole('group', { name: 'Ask your coding agent' })).toHaveLength(5);
+    expect(within(dialog).queryByText('Remove it')).toBeNull();
+    expect(dialog.querySelector('details code')!.textContent).toBe('arbor ingress set latest --env local --revision 1');
+
+    // Switch to canary: non-system ingress includes Remove it with --yes
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'canary' }));
+    expect(within(dialog).getAllByRole('group', { name: 'Ask your coding agent' })).toHaveLength(6);
+    expect(within(dialog).getByText('Remove it')).toBeTruthy();
+    expect(within(dialog).getAllByText('arbor ingress rm canary --env local --yes').length).toBeGreaterThan(0);
   });
 });
 
 describe('a split, drawn', () => {
-  it('each edge its weight and observed share; one past the tolerance marked', () => {
+  it('marks split drift in the blueprint, ledger row, and inspector drawer', async () => {
     const base = appDeploymentsView();
     const canary = base.ingresses[1]!;
     const view: DeploymentsView = {
@@ -187,14 +194,23 @@ describe('a split, drawn', () => {
         ] },
       }],
     };
-    renderBody(view);
-    const routes = screen.getByRole('group', { name: 'canary routes' });
-    const [a, b] = within(routes).getAllByRole('listitem');
-    expect(a!.textContent).toMatch(/^50 % · 69 %observed share off its weight.*r2/);
-    expect(a!.hasAttribute('data-drift')).toBe(true);
-    expect(b!.textContent).toMatch(/^50 % · 31 %.*stable.*r1/);
-    expect(within(screen.getByRole('region', { name: 'What you can do' })).getByText(/arbor ingress set canary --env \S+ --split r2=50,stable=50 --public/)).toBeTruthy();
-    expect(screen.getByText(/^This ingress splits new sessions/).textContent).toBe('This ingress splits new sessions: 50 % to r2 (release 0.1.0-dev.1) and 50 % to the label stable, now r1 (release 0.1.0-dev.0).');
+    renderBody(view, '?peek=ingress:canary');
+
+    const bp = screen.getByRole('region', { name: 'Deployment routing blueprint' });
+    expect(within(bp).getByText('split drift')).toBeTruthy();
+
+    const ledger = screen.getByRole('region', { name: 'Ingresses' });
+    expect(ledger.querySelector('[data-drift]')).not.toBeNull();
+    expect(ledger.textContent).toContain('50% (69% obs)');
+    expect(ledger.textContent).toContain('50% (31% obs)');
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/^This ingress splits new sessions/).textContent)
+      .toBe('This ingress splits new sessions: 50 % to r2 (release 0.1.0-dev.1) and 50 % to the label stable, now r1 (release 0.1.0-dev.0).');
+    expect(within(dialog).getAllByText('observed share off weight').length).toBeGreaterThan(0);
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'CLI recipes' }));
+    expect(within(dialog).getByText(/arbor ingress set canary --env \S+ --split r2=50,stable=50 --public/)).toBeTruthy();
   });
 });
 
@@ -236,20 +252,24 @@ describe('the words', () => {
 describe('the app Deployments on the API source', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('reads the node\'s view/deployments and draws latest\'s card on it, the recipe on the environment the view names', async () => {
+  it('reads the node\'s view/deployments, renders the blueprint + ledger, and shows <node> placeholder in the inspector when origin is absent', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(care), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-    renderAt('?source=api', 'care');
-    expect(await screen.findByRole('article', { name: 'latest' })).toBeTruthy();
+    renderAt('?source=api&peek=ingress:latest', 'care');
+
+    const bp = await screen.findByRole('region', { name: 'Deployment routing blueprint' });
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(within(card('latest')).getByText('front')).toBeTruthy();
-    expect(within(card('latest')).getByText(/^This ingress points at the revision labelled/).textContent).toMatch(/labelled latest, currently r3 \(release 0\.1\.0-dev\.2\)\.$/);
-    // the roles per root, as the view names them (each its admits on hover), so no app-wide role map sentence
-    const roots = within(card('latest')).getByRole('list', { name: 'Roots reached through latest' });
-    expect(roots.textContent).toMatch(/front.*for\s*user/);
-    expect(within(card('latest')).queryByText(/^Who may take part, by the app's roles/)).toBeNull();
-    // the node has no public URL: the placeholder, and the note that says so
-    expect(within(card('latest')).getByText(/<node> is your node's address/)).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'What you can do' })).getByText('arbor ingress set latest --env local --label latest --private')).toBeTruthy();
-    expect(new URL(String(fetchSpy.mock.calls[0]![0]), 'http://console.test').pathname).toBe(`/v1/admin/apps/${'care'}/view/deployments`);
+    expect(within(bp).getByText('front')).toBeTruthy();
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/^This ingress points at the revision labelled/).textContent).toMatch(/labelled latest, currently r3 \(release 0\.1\.0-dev\.2\)\.$/);
+    const roots = within(dialog).getByRole('list', { name: 'Roots reached through latest' });
+    expect(roots.textContent).toMatch(/front.*admits user/);
+    expect(within(dialog).queryByText(/^Who may take part, by the app's roles/)).toBeNull();
+    expect(within(dialog).getByText(/<node> is your node's address/)).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'CLI recipes' }));
+    expect(within(dialog).getByText('arbor ingress set latest --env local --label latest --private')).toBeTruthy();
+    const careApp = 'care';
+    expect(new URL(String(fetchSpy.mock.calls[0]![0]), 'http://console.test').pathname).toBe(`/v1/admin/apps/${careApp}/view/deployments`);
   });
 });

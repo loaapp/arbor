@@ -58,7 +58,7 @@ export function Bar({ brand, crumbs, forceOpen, trigger, onOpen, you, onYou, you
   const frame = useShellFrame();
   const collapsed = railToggle?.collapsed ?? frame?.collapsed ?? false;
   return (
-    <header className={s.bar}>
+    <header className={s.bar} data-slot="bar">
       {railToggle && (
         <button
           type="button"
@@ -84,7 +84,7 @@ export function Bar({ brand, crumbs, forceOpen, trigger, onOpen, you, onYou, you
           <Icon icon={Menu} size="md" />
         </button>
       )}
-      <span className={s.brand}>{brand ?? <><Ring steps={9} /><span className={s.word}>arbor</span></>}</span>
+      <span className={s.brand} data-slot="brand">{brand ?? <><Ring steps={9} /><span className={s.word} data-slot="brand-word">arbor</span></>}</span>
       <Breadcrumb crumbs={crumbs} forceOpen={forceOpen} />
       {collapsed && vitals && vitals.length > 0 && (
         <dl className={s.vitals} aria-label="Vitals">
@@ -128,7 +128,7 @@ export interface PaletteTriggerProps {
 /** The palette's trigger: "Jump to, or do…" and ⌘K, a field-like button. */
 export function PaletteTrigger({ onOpen, open = false }: PaletteTriggerProps) {
   return (
-    <button type="button" className={cn(s.trigger, open && s.triggerOpen)} aria-label="Open the palette" aria-expanded={open} aria-haspopup="dialog" onClick={onOpen}>
+    <button type="button" className={cn(s.trigger, open && s.triggerOpen)} data-slot="trigger" aria-label="Open the palette" aria-expanded={open} aria-haspopup="dialog" onClick={onOpen}>
       <Icon icon={Search} size="sm" />
       <span className={s.triggerText}>Jump to, or do…</span>
       <kbd className={s.key}>⌘K</kbd>

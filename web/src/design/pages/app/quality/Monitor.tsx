@@ -26,7 +26,8 @@
  * one per row; 390 one column, the due list two lines a row.
  */
 import { useState } from 'react';
-import { Button, Label, Segmented, Status, Text, Time, Title } from '../../..';
+import { ActionBar, Button, Label, Segmented, Status, Text, Time, Title } from '../../..';
+import { cn } from '../../../cn';
 import { href, routes } from '../../../console/paths';
 import { ViewFailed, ViewLoading } from '../../../console/ViewState';
 import { monitorLoaders } from '../../../data/quality';
@@ -34,7 +35,7 @@ import { useView } from '../../../data/useView';
 import type { DueItem, MonitorView } from '../../../data/qualityViews';
 import { DayBars } from './Charts';
 import { toggle } from './Monitors';
-import { AppFacts, Explain, Fact, GradesTable, MeanMark, QualityHead, Recipes, RouteLink, Term } from './QualityCommon';
+import { AppFacts, Fact, GradesTable, MeanMark, QualityHead, RouteLink, Term } from './QualityCommon';
 import { EXPLAIN, durationWords, gradeText, filterWords, listWords, policyWords, recipes, sampleWords, triggerWords } from './words';
 import s from './Quality.module.css';
 
@@ -63,10 +64,10 @@ export function AppMonitorBody({ view }: { view: MonitorView }) {
   const [span, setSpan] = useState<'7' | '30'>('7');
   const days = span === '7' ? view.days.slice(-7) : view.days;
   const parts = [
-    { name: 'Which sessions', value: filterWords(m.filter), why: 'Only conversations the filter catches can be graded; anything outside it is invisible to the evals below.' },
-    { name: 'How many', value: sampleWords(m.sample), why: 'Grading every match would cost too much, so it grades a share; the ceiling caps an hour’s spend and cuts the busiest hours first.' },
-    { name: 'Which evals', value: listWords(m.evals), why: 'Each eval it runs is a grade per match; an eval with a judge costs a model call each time.' },
-    { name: 'When', value: triggerWords(m.trigger), why: m.trigger.kind === 'after' || m.trigger.kind === 'quiet' ? `Waiting ${durationWords(m.trigger.ms)} lets the conversation play out before it is judged; until then a match is due.` : m.trigger.kind === 'at_close' ? 'Grading at the end judges the whole conversation; one that never closes is never graded.' : 'Grading at once is fastest, but judges the moment before anything after it happened.' },
+    { name: 'Session filter', value: filterWords(m.filter), why: 'Only matching conversations are eligible for grading.' },
+    { name: 'Sample rate & cap', value: sampleWords(m.sample), why: 'Sampling bounds grading spend; the hourly ceiling caps traffic spikes.' },
+    { name: 'Evaluations', value: listWords(m.evals), why: 'Each configured eval produces one grade per sampled match.' },
+    { name: 'Trigger timing', value: triggerWords(m.trigger), why: m.trigger.kind === 'after' || m.trigger.kind === 'quiet' ? `Waits ${durationWords(m.trigger.ms)} so the conversation settles before grading.` : m.trigger.kind === 'at_close' ? 'Grades once the session closes.' : 'Grades immediately when the condition matches.' },
   ];
   return (
     <div className={s.page}>
@@ -84,12 +85,32 @@ export function AppMonitorBody({ view }: { view: MonitorView }) {
           </>
         )}
         actionsLabel="Monitor actions"
-        actions={<Button onClick={() => toggle(app, m)}>{m.on ? 'Turn off' : 'Turn on'}</Button>}
+        actions={(
+          <ActionBar label="Monitor actions">
+            <Button onClick={() => toggle(app, m)}>{m.on ? 'Turn off' : 'Turn on'}</Button>
+          </ActionBar>
+        )}
+        guideTitle="How monitor triggers & ceilings work"
+        guide={(
+          <>
+            <Term term="Sample and ceiling">{EXPLAIN.sample}</Term>
+            <Term term="Clipped">{EXPLAIN.clipped}</Term>
+            <Term term="Due">{EXPLAIN.due}</Term>
+          </>
+        )}
+        cli={{
+          title: 'Changing the policy',
+          note: "Update sample, ceiling, trigger, and evals via the CLI using this monitor's current values.",
+          lines: [{ what: 'Set the sample, the ceiling, the trigger and the evals', line: recipes.setMonitor(app, m) }],
+        }}
       />
-      <Text as="p" tone="secondary" size="md">It {policyWords(m)}.{!m.on && ' It is off: nothing it watches is being graded.'}</Text>
+      <div className={cn(s.qRibbon, !m.on && s.qRibbonWarn)}>
+        <Text as="p" tone="secondary" size="sm">Policy: {policyWords(m)}.{!m.on && ' Monitor is paused: no live traffic is being graded.'}</Text>
+        <a className={s.backLink} href={href(routes.quality(app, 'monitors'))}>All monitors →</a>
+      </div>
       <div className={s.monitorTop}>
-        <section className={s.parts4} aria-labelledby="monitor-policy">
-          <Title level="section" id="monitor-policy">The policy, in four parts</Title>
+        <section className={cn(s.qCard, s.qCardPad, s.parts4)} aria-labelledby="monitor-policy">
+          <Title level="section" id="monitor-policy">Sampling policy</Title>
           <dl className={s.partList}>
             {parts.map((p) => (
               <div key={p.name} className={s.part}>
@@ -102,8 +123,8 @@ export function AppMonitorBody({ view }: { view: MonitorView }) {
             ))}
           </dl>
         </section>
-        <aside className={s.numbers} aria-labelledby="monitor-evals">
-          <Title level="section" id="monitor-evals">Its evals this week</Title>
+        <aside className={cn(s.qCard, s.qCardPad, s.numbers)} aria-labelledby="monitor-evals">
+          <Title level="section" id="monitor-evals">Eval scores (7 days)</Title>
           <ul className={s.perEval}>
             {view.perEval.map((e) => (
               <li key={e.eval} className={s.perEvalItem}>
@@ -114,52 +135,51 @@ export function AppMonitorBody({ view }: { view: MonitorView }) {
               </li>
             ))}
           </ul>
-          <Text size="xs" tone="tertiary">From this monitor’s grades only; the eval’s page has them all, by revision and over time.</Text>
+          <Text size="xs" tone="tertiary">Scores collected by this monitor over the last 7 days.</Text>
         </aside>
       </div>
-      <section className={s.block} aria-labelledby="monitor-days">
-        <div className={s.blockHead}>
-          <Title level="section" id="monitor-days">What it did, by day</Title>
+      <section className={s.qCard} aria-labelledby="monitor-days">
+        <div className={s.qCardHead}>
+          <Title level="section" id="monitor-days">Daily volume &amp; spend</Title>
           <Segmented size="sm" label="Days" value={span} onChange={(v) => setSpan(v as '7' | '30')} options={[{ value: '7', label: '7 days' }, { value: '30', label: '30 days' }]} />
         </div>
-        <Text as="p" size="sm" tone="secondary">Clipped is the first number to read after graded: a ceiling silently tilts the grades toward the quiet hours. {m.week.clipped > 0 ? `This week ${m.week.clipped} picked matches went ungraded${m.clippedDays !== undefined ? `, on ${m.clippedDays} ${m.clippedDays === 1 ? 'day' : 'days'}` : ''}.` : 'Nothing was clipped this week.'}</Text>
-        <DayBars days={days} />
-        {span === '30' && view.days.length < 30 && <Text as="p" size="xs" tone="tertiary">{view.days.length} days: the monitor is that old.</Text>}
+        <div className={s.qCardBody}>
+          <Text as="p" size="sm" tone="secondary">Clipped counts sampled matches skipped because the hourly cap was reached. {m.week.clipped > 0 ? `This week ${m.week.clipped} sampled matches were clipped${m.clippedDays !== undefined ? ` across ${m.clippedDays} ${m.clippedDays === 1 ? 'day' : 'days'}` : ''}.` : 'No matches were clipped this week.'}</Text>
+          <DayBars days={days} />
+          {span === '30' && view.days.length < 30 && <Text as="p" size="xs" tone="tertiary">{view.days.length} days recorded since monitor creation.</Text>}
+        </div>
       </section>
-      <section className={s.block} aria-labelledby="monitor-due">
-        <div className={s.blockHead}>
-          <Title level="section" id="monitor-due">Due</Title>
+      <section className={s.qCard} aria-labelledby="monitor-due">
+        <div className={s.qCardHead}>
+          <Title level="section" id="monitor-due">Pending evaluations</Title>
           <Text size="xs" tone="tertiary" tnum>{view.due.length} waiting</Text>
         </div>
-        <Explain label="Due"><Term term="Due">{EXPLAIN.due}</Term></Explain>
-        {view.due.length === 0
-          ? <Text as="p" tone="tertiary">{m.trigger.kind === 'on_match' ? 'Nothing waits: this monitor grades as soon as a match is made.' : 'Nothing waits on the trigger right now.'}</Text>
-          : (
-            <ul className={s.dueList}>
-              {view.due.map((d) => (
-                <li key={`${d.session.id}:${d.eval}`} className={s.dueItem}>
-                  <a className={s.inlineLink} href={href(routes.session(app, d.session.id))}>{d.session.label}</a>
-                  <Text size="sm" tone="secondary">{d.eval}</Text>
-                  <Text size="xs" tone="tertiary">{dueWords(d)}</Text>
-                  <span className={s.dueWhen}>{d.dueAt ? <Text size="xs" tnum>graded <Time form="relative" at={d.dueAt} now={view.asOf} size="xs" /></Text> : <Text size="xs" tone="tertiary">at close</Text>}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-      </section>
-      <section className={s.block} aria-labelledby="monitor-grades">
-        <div className={s.blockHead}>
-          <Title level="section" id="monitor-grades">Recent grades</Title>
-          <Text size="xs" tone="tertiary">newest first · a session opens at the slice in its Ledger</Text>
+        <div className={s.qCardBody}>
+          {view.due.length === 0
+            ? <Text as="p" tone="tertiary">{m.trigger.kind === 'on_match' ? 'Nothing pending: this monitor grades immediately on match.' : 'No matches waiting on the trigger right now.'}</Text>
+            : (
+              <ul className={s.dueList}>
+                {view.due.map((d) => (
+                  <li key={`${d.session.id}:${d.eval}`} className={s.dueItem}>
+                    <a className={s.inlineLink} href={href(routes.session(app, d.session.id))}>{d.session.label}</a>
+                    <Text size="sm" tone="secondary">{d.eval}</Text>
+                    <Text size="xs" tone="tertiary">{dueWords(d)}</Text>
+                    <span className={s.dueWhen}>{d.dueAt ? <Text size="xs" tnum>graded <Time form="relative" at={d.dueAt} now={view.asOf} size="xs" /></Text> : <Text size="xs" tone="tertiary">at close</Text>}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
         </div>
-        <GradesTable app={app} grades={view.recent} asOf={view.asOf} label={`${m.name}'s recent grades`} thresholdOf={(g) => view.perEval.find((e) => e.eval === g.eval)?.threshold} show={{ eval: true, revision: true }} />
       </section>
-      <Recipes
-        id="monitor-recipes"
-        title="Changing the policy"
-        note="Each part is one field, but together they are the edit form we do not build: the CLI's line, with the values it has now."
-        lines={[{ what: 'Set the sample, the ceiling, the trigger and the evals', line: recipes.setMonitor(app, m) }]}
-      />
+      <section className={s.qCard} aria-labelledby="monitor-grades">
+        <div className={s.qCardHead}>
+          <Title level="section" id="monitor-grades">Recent grades</Title>
+          <Text size="xs" tone="tertiary">newest first · click a session to open its Ledger slice</Text>
+        </div>
+        <div className={s.qTableWrap}>
+          <GradesTable app={app} grades={view.recent} asOf={view.asOf} label={`${m.name}'s recent grades`} thresholdOf={(g) => view.perEval.find((e) => e.eval === g.eval)?.threshold} show={{ eval: true, revision: true }} />
+        </div>
+      </section>
     </div>
   );
 }
