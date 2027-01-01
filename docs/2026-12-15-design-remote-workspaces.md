@@ -332,6 +332,33 @@ machine time as it does to model spend, and a pod that reaches its budget has it
 stopped. That reporter has no caller among Arbor's modules today, so this path is new in
 practice. A budget across a partition's sessions does not exist and is not in this design.
 
+### 7.1 A disposable workspace (2026-12-31, GitHub issue 80)
+
+A backend that keeps no disk refuses a workspace that never saves (`conflict.coding_host_unsaved`), since nothing it did
+could outlive the host. That stays the default. A workspace whose work is meant to be lost (fixed checks on an exact
+commit: the result is an exit code and output) opts in with one environment setting, `coding.workspace.keep_work: false`
+(scope env, read at the open and kept for the workspace's life as `Policy.Disposable`). The choices:
+
+- **A setting, not a flag on the open.** Where a workspace may lose its work is the environment's decision beside the
+  provisioner and the repository's credential, never an agent's or a bundle's (the section is `scope=env`).
+- **What it allows.** The open with `coding.repo.<alias>.push: none` and a credential that only reads: the setup names
+  no save ref and push none, its credential carries `fetch` alone.
+- **What it refuses, at the open and at the settings write** (`conflict.coding_disposable`): a repository that pushes
+  (`push: branch`: saved and lost are different workspaces, and the environment says which), a backend that keeps a disk
+  (the work is kept there; `push: none` already means it is not pushed), and a local provisioner.
+- **No save, by construction.** `saveHost` is the one place a host is asked to save (a close, an idle stop, the
+  backend's lifetime, the retries of a failed one all go through it); for a disposable workspace it answers "not asked"
+  before it resolves a credential or reaches the daemon. A host is not recycled before the backend's lifetime (a
+  recycle is a save and a rebuild).
+- **An end is a loss, told.** An idle stop and a close end the host. An idle stop makes the row lost (its reason says the
+  workspace is disposable and nothing was saved) and the actor gets the host notice with that reason; a host the backend
+  ended is lost the same way. It is not built again, since there is no save to build from: the next operation is refused
+  (not retryable) with the reason and what to do, open a new workspace. A close says nothing was saved and logs no
+  warning of lost work.
+- **A push is refused** (`conflict.coding_disposable_push`), before a person is asked or the host reached.
+- **What it does not change:** the command judgement, the sandbox and the egress rules are the workspace's as for any
+  workspace on a host.
+
 ## 8. What stays on the node
 
 - **Approvals.** The engine never holds a call and never reads an approval from the wire.

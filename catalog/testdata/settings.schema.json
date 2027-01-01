@@ -1250,6 +1250,14 @@
               },
               "type": "object"
             },
+            "keep_work": {
+              "default": true,
+              "description": "whether the work of a workspace on a host is kept. true (the default): a host whose disk is not kept (agentcore) is saved before it ends, so every repository it opens must push (coding.repo.<alias>.push: branch). false: the workspace is disposable, its work is meant to be lost (fixed checks on an exact commit, whose result is an exit code and its output): nothing is ever saved or pushed (not at a close, not before an idle stop, not at the backend's lifetime), the host is simply ended, a host that ends is reported lost with no work saved and is not built again, a push is refused (conflict.coding_disposable_push), and the repository's credential need only read. Only on a host backend that keeps no disk, and only with every repository's push none (conflict.coding_disposable). It loosens no command judgement, sandbox or egress rule. Read when a workspace opens, which keeps it for its life",
+              "examples": [
+                false
+              ],
+              "type": "boolean"
+            },
             "local": {
               "description": "an existing clone on the node a spawn with { local: true } works beside, in a work tree of its own on its own branch; the node must list it under --coding-roots (arbor run sets it to the project's directory)",
               "examples": [

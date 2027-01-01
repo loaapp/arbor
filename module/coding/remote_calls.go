@@ -269,7 +269,7 @@ func (m *Module) coverCall(ctx context.Context, w Workspace) error {
 	bound := inFlightFor(w)
 	for try := 0; try < 4; try++ {
 		now := m.d.Clock.Now()
-		soft, _, ok := m.recycleTimes(w.Host)
+		soft, _, ok := m.recycleTimes(w)
 		inWindow := ok && !now.Before(soft)
 		if !inWindow && w.Host.Deadline.After(now.Add(bound)) {
 			return nil

@@ -208,6 +208,9 @@ func (m *Module) Open(ctx context.Context, s module.SessionRef, actor string, in
 	// what this place cannot take on this node is refused first, as a node
 	// without git and a shared fleet always were; then the input's
 	pl := m.openPlace(backendOf(set))
+	if _, remote := pl.(remotePlace); p.Disposable && !remote {
+		return Workspace{}, disposableLocal()
+	}
 	if err := pl.Admit(ctx); err != nil {
 		return Workspace{}, err
 	}
@@ -268,6 +271,7 @@ func policyOf(set Config) Policy {
 	if backendOf(set) != "" && set.Workspace != nil {
 		p.Host = set.Workspace.Host
 	}
+	p.Disposable = !set.KeepsWork()
 	return p
 }
 

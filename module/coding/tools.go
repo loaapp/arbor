@@ -457,6 +457,9 @@ func (m *Module) approval(ctx context.Context, call module.CallInfo, ws domain.A
 	var approved func() error
 	switch op {
 	case engine.OpPush:
+		if err := m.refuseDisposablePush(ctx, ws.ID); err != nil {
+			return err
+		}
 		key = "push:" + ws.ID
 		prompt = func() (string, error) {
 			p, head, err := m.pushPrompt(ctx, ws)

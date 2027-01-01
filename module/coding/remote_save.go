@@ -144,6 +144,11 @@ func wholeSave(w Workspace) *hostSave {
 // error, with the result the daemon gave before it refused, where it gave one).
 func (m *Module) saveHost(ctx context.Context, w Workspace, reason string) (*hostSave, error) {
 	not := func(why string) (*hostSave, error) { return &hostSave{Why: why}, nil }
+	// a disposable workspace is never saved: this is the one place a save is asked of a host, and it answers before
+	// a credential is resolved or a daemon reached, whoever asks (a close, an idle stop, a retry)
+	if disposable(w) {
+		return not(disposableSaveWhy)
+	}
 	// a host that was saved whole and is not open (stopped, or an end that was
 	// begun and not finished) was saved by an earlier attempt of this close:
 	// the save is not asked again, and said as it was
