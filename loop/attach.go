@@ -119,7 +119,7 @@ func (r *run) resolveAttachments(ctx context.Context, items []domain.Item, epoch
 		// the turn's last attachment is where the provider's cache may keep
 		// the prefix: the file and everything before it, for the turn's
 		// remaining calls
-		mark := &domain.PromptCacheBreakpoint{Mode: "explicit"}
+		mark := &domain.PromptCacheBreakpoint{Mode: domain.CacheWithDefaults}
 		outS[lastItem].Content.Parts[lastPart].PromptCacheBreakpoint = mark
 		outR[lastItem].Content.Parts[lastPart].PromptCacheBreakpoint = mark
 	}

@@ -9,6 +9,7 @@ import (
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -153,6 +154,14 @@ func TestAttachmentTurnBoundaryDropsBoundThinking(t *testing.T) {
 	assert.Contains(t, canon(first[0]), `"type":"image"`, "the first call carries the file")
 	assert.Equal(t, canon(first[0]), canon(second[0]), "the second call of the turn carries the same bytes: the cache prefix is byte-identical")
 	assert.Contains(t, canon(second[0]), `"cache_control"`, "the breakpoint is after the turn's last attachment")
+	// the attachment's mark sits beside the defaults, never in place of them
+	for i, body := range srv.bodies[:2] {
+		msgs := body["messages"].([]any)
+		last := msgs[len(msgs)-1].(map[string]any)["content"].([]any)
+		assert.Contains(t, canon(body["system"]), `"cache_control"`, "call %d: the system's end is marked", i)
+		assert.Contains(t, canon(last[len(last)-1]), `"cache_control"`, "call %d: the newest message is marked", i)
+		assert.LessOrEqual(t, strings.Count(canon(body), `"cache_control"`), 4)
+	}
 
 	// turn two: the file is an index line, and nothing is refused
 	h.commitCheckpoints()

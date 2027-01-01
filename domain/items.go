@@ -243,8 +243,16 @@ type Part struct {
 
 // PromptCacheBreakpoint marks the end of a reusable prompt prefix.
 type PromptCacheBreakpoint struct {
-	Mode string `json:"mode"` // always "explicit"
+	// Mode is "explicit" (the request's own marks, sent alone) or
+	// CacheWithDefaults (one more mark beside the defaults the provider
+	// would make: the loop's, after a turn's last attachment).
+	Mode string `json:"mode"`
 }
+
+// CacheWithDefaults is the mode of a breakpoint that leaves the provider's
+// default marks (the end of the system text and of the newest message) in
+// place. Where the provider's limit forces a choice, it drops this one first.
+const CacheWithDefaults = "with_defaults"
 
 // ---- constructors ---------------------------------------------------------
 
