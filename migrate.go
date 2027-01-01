@@ -2,8 +2,10 @@ package arbor
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -29,6 +31,10 @@ type migrateOptions struct {
 	limits     domain.MigrateOptions
 	// store limits the run to one store's migrations ("" all).
 	store string
+	// noBackup waives the SQLite backup (--no-backup --yes); freeSpace is
+	// how the room for it is asked (nil: the filesystem's).
+	noBackup  bool
+	freeSpace sqlite.FreeSpace
 }
 
 // MigrateOption changes what Migrate and MigratePlan run: the tests' seam
@@ -58,6 +64,17 @@ func WithMigrateLimits(l domain.MigrateOptions) MigrateOption {
 // req.invalid.params, field store. The kernel's bootstrap SQL runs only
 // when the store is the kernel or none is named.
 func WithMigrateStore(name string) MigrateOption { return func(o *migrateOptions) { o.store = name } }
+
+// WithMigrateNoBackup waives the copy a SQLite migration writes before its
+// first step (`arbor admin migrate --no-backup --yes`): the undo of a
+// migration is that copy, so the command asks for --yes with it.
+func WithMigrateNoBackup() MigrateOption { return func(o *migrateOptions) { o.noBackup = true } }
+
+// WithMigrateFreeSpace is how the SQLite backup's room is asked: the free
+// bytes in a directory. The tests' seam (a full disk).
+func WithMigrateFreeSpace(f func(dir string) (uint64, error)) MigrateOption {
+	return func(o *migrateOptions) { o.freeSpace = f }
+}
 
 // history is the list the run applies: the options' or the stores', limited
 // to the store named.
@@ -174,6 +191,12 @@ func kernelBootstrap(pool *pgxpool.Pool) func(ctx context.Context) error {
 	}
 }
 
+// migrateSQLite is the offline migration of a SQLite file. Under the
+// migration lock and before its first step it writes the backup
+// (sqlite.PreMigrateBackup, design §8) when there is anything to apply to a
+// database that held tables before this run, unless o.noBackup: the room is
+// checked first and a disk without it refuses the run before a step. A run
+// that fails after the backup names it in its error.
 func migrateSQLite(ctx context.Context, path string, ms []domain.Migration, o migrateOptions) (*domain.MigrationReport, error) {
 	if pid, running := sqlite.Running(path); running {
 		return nil, domain.MigrateRunning("a node holds " + path + ", pid " + itoa(pid))
@@ -188,7 +211,48 @@ func migrateSQLite(ctx context.Context, path string, ms []domain.Migration, o mi
 		return nil, err
 	}
 	defer func() { _ = s.Close() }()
-	return domain.NewMigrator(sqlite.NewMigrationBackend(s.DB(), path), o.clock, o.binary, o.limits).Apply(ctx, ms)
+	var m *domain.Migrator
+	var backup string
+	if !o.noBackup && !s.Fresh() {
+		o.limits.Bootstrap = func(ctx context.Context) error {
+			// under the lock, before the version table or a step is written
+			plan, err := m.Plan(ctx, ms)
+			if err != nil {
+				return err
+			}
+			if plan.Empty() {
+				return nil
+			}
+			var from, to int
+			for _, sp := range plan.Stores {
+				from, to = from+sp.Current, to+sp.Head
+			}
+			backup, err = sqlite.PreMigrateBackup(ctx, path, itoa(from)+"-"+itoa(to), o.freeSpace)
+			return err
+		}
+	}
+	m = domain.NewMigrator(sqlite.NewMigrationBackend(s.DB(), path), o.clock, o.binary, o.limits)
+	rep, err := m.Apply(ctx, ms)
+	if err != nil {
+		return rep, namingTheBackup(err, backup)
+	}
+	rep.Backup = backup
+	return rep, nil
+}
+
+// namingTheBackup says where the copy taken before a failed run is, in the
+// error's text and, for a domain error, in its details (the --json envelope).
+func namingTheBackup(err error, backup string) error {
+	if backup == "" {
+		return err
+	}
+	msg := "; the database was copied to " + backup + " before the run (docs/upgrading.md: restoring it)"
+	if de := domain.As(err); de != nil {
+		c := *de
+		c.Details = append(slices.Clone(de.Details), domain.Detail{Field: "backup", Code: "path", Message: "the copy taken before the run", Value: backup})
+		return fmt.Errorf("%w%s", &c, msg)
+	}
+	return fmt.Errorf("%w%s", err, msg)
 }
 
 // MigratePlan is what Migrate would apply to the configured database, and it

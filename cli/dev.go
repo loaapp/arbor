@@ -398,6 +398,9 @@ func (cfg *cliConfig) startLocalNode(ctx context.Context, cmd *cobra.Command, p 
 	if verbose {
 		nodeCfg.LogWriter = os.Stderr
 	}
+	if err := cfg.migrateLocalDatabase(ctx, cmd.ErrOrStderr(), nodeCfg); err != nil {
+		return nil, nil, err
+	}
 	a, err := cfg.newNode(ctx, nodeCfg)
 	if err != nil {
 		return nil, nil, err
@@ -700,4 +703,33 @@ the route's body: {token, subject, audience}.
 	addJSONFlag(c, &asJSON, "print the route's body: {token, subject, audience}")
 	_ = c.MarkFlagRequired("audience")
 	return c
+}
+
+// migrateLocalDatabase brings the project's local database to this binary's
+// version before the node opens it (docs/2026-12-29-design-migrations.md §8,
+// M-D5): dev watch is the one node that migrates its own SQLite file, since
+// its data is the developer's and `arbor admin migrate` is an operator's
+// command. The same run as the command's, so the same backup comes first and
+// is named. Only a database that is behind is migrated: one from a newer
+// Arbor, one whose history is not this binary's and every other refusal is
+// the node's to say, as ever, and a database that is current is not touched.
+func (cfg *cliConfig) migrateLocalDatabase(ctx context.Context, w io.Writer, nodeCfg arbor.Config) error {
+	path := filepath.Join(nodeCfg.DataDir, "arbor.db")
+	if _, err := os.Stat(path); err != nil {
+		return nil // the node makes a database at its version
+	}
+	// the file itself, whatever Postgres URL the flags default to
+	nodeCfg.Store, nodeCfg.PostgresURL = "sqlite:"+path, ""
+	if _, err := arbor.MigrateCheck(ctx, nodeCfg, cfg.migrateOpts...); !domain.HasCode(err, domain.CodeSchemaBehind) {
+		return nil
+	}
+	rep, err := arbor.MigrateReport(ctx, nodeCfg, cfg.migrateOpts...)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "migrated the local database (%d steps) to this binary's version\n", len(rep.Applied))
+	if rep.Backup != "" {
+		fmt.Fprintf(w, "backup: %s (to undo: stop dev watch, remove %s-wal and %s-shm, copy the backup over %s)\n", rep.Backup, path, path, path)
+	}
+	return nil
 }

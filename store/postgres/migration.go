@@ -200,6 +200,8 @@ func nullTime(t time.Time) any {
 // pgTx is what a data step sees.
 type pgTx struct{ tx pgx.Tx }
 
+func (pgTx) Driver() string { return domain.DriverPostgres }
+
 func (t pgTx) Exec(ctx context.Context, q string) error {
 	_, err := t.tx.Exec(ctx, q)
 	return err

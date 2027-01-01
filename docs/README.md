@@ -103,6 +103,7 @@ The index of this directory. A **reference** says how the thing is now and keeps
 - [`soak.md`](soak.md): `arbor soak`.
 - [`tasks.md`](tasks.md): Arbor backlog.
 - [`turn-lifecycle.md`](turn-lifecycle.md): The turn lifecycle, as state machines.
+- [`upgrading.md`](upgrading.md): Upgrading a node or a fleet: back up, plan, apply, roll, contract (Postgres), and the SQLite backup `arbor admin migrate` writes first and how to restore it.
 - [`uplink-protocol.md`](uplink-protocol.md): The Uplink protocol, `uplink/1`.
 - [`wake-path.md`](wake-path.md): The wake path.
 - [`why.md`](why.md): Why Arbor is built the way it is.

@@ -116,3 +116,204 @@ func TestMigrateAnInMemoryStoreIsInvalid(t *testing.T) {
 	err := Migrate(context.Background(), Config{InMemory: true})
 	assert.True(t, domain.HasCode(err, "req.invalid"), "%v", err)
 }
+
+// The pre-migrate backup, the space check, and the kill proof
+// (docs/2026-12-29-design-migrations.md §8, wave M5).
+
+func backupsOf(t *testing.T, path string) []string {
+	t.Helper()
+	got, err := filepath.Glob(path + ".pre-migrate-*")
+	require.NoError(t, err)
+	return got
+}
+
+func tableDump(t *testing.T, path string) map[string][][]any {
+	t.Helper()
+	s, err := sqlite.OpenBeside(path)
+	require.NoError(t, err)
+	defer s.Close()
+	names, err := s.DB().Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	require.NoError(t, err)
+	var tables []string
+	for names.Next() {
+		var n string
+		require.NoError(t, names.Scan(&n))
+		tables = append(tables, n)
+	}
+	require.NoError(t, names.Err())
+	require.NoError(t, names.Close())
+	out := map[string][][]any{}
+	for _, tbl := range tables {
+		rs, err := s.DB().Query(`SELECT * FROM "` + tbl + `" ORDER BY 1, 2`)
+		require.NoError(t, err)
+		cols, _ := rs.Columns()
+		for rs.Next() {
+			row := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range row {
+				ptrs[i] = &row[i]
+			}
+			require.NoError(t, rs.Scan(ptrs...))
+			out[tbl] = append(out[tbl], row)
+		}
+		require.NoError(t, rs.Close())
+	}
+	return out
+}
+
+func seedSynth(t *testing.T, path string) {
+	t.Helper()
+	s, err := sqlite.OpenBeside(path)
+	require.NoError(t, err)
+	defer s.Close()
+	_, err = s.DB().Exec(`INSERT INTO synth_item (id, body) VALUES ('a', 'one'), ('b', 'two')`)
+	require.NoError(t, err)
+}
+
+func TestAMigrationOfADatabaseWithDataWritesABackupFirst(t *testing.T) {
+	ctx := context.Background()
+	cfg, path := migrateConfig(t)
+	rep, err := MigrateReport(ctx, cfg, WithMigrations(migratetest.Synth()[:1]))
+	require.NoError(t, err)
+	assert.Empty(t, rep.Backup, "a database the run just made has nothing to back up")
+	assert.Empty(t, backupsOf(t, path))
+	seedSynth(t, path)
+	before := tableDump(t, path)
+
+	rep, err = MigrateReport(ctx, cfg, WithMigrations(migratetest.Synth()))
+	require.NoError(t, err)
+	assert.Equal(t, path+".pre-migrate-1-3", rep.Backup, "named by the versions it precedes: applied before, in the binary's list")
+	assert.Equal(t, []string{rep.Backup}, backupsOf(t, path))
+	assert.Equal(t, before, tableDump(t, rep.Backup), "the backup is the database as it was before the first step")
+	assert.Len(t, migrationRows(t, rep.Backup), 1, "and holds the version it was at")
+	assert.Len(t, migrationRows(t, path), 3)
+}
+
+func TestAMigrationTwiceInARowMakesOneBackupAndTouchesNothingTheSecondTime(t *testing.T) {
+	ctx := context.Background()
+	cfg, path := migrateConfig(t)
+	require.NoError(t, Migrate(ctx, cfg, WithMigrations(migratetest.Synth()[:1])))
+	seedSynth(t, path)
+
+	first, err := MigrateReport(ctx, cfg, WithMigrations(migratetest.Synth()))
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Backup)
+	afterFirst := tableDump(t, path)
+
+	second, err := MigrateReport(ctx, cfg, WithMigrations(migratetest.Synth()))
+	require.NoError(t, err)
+	assert.Empty(t, second.Applied)
+	assert.Empty(t, second.Backup, "nothing to apply, nothing to back up")
+	assert.Equal(t, []string{first.Backup}, backupsOf(t, path), "still the one backup")
+	assert.Equal(t, afterFirst, tableDump(t, path))
+	assert.Equal(t, 3, len(migrationRows(t, path)))
+}
+
+func TestNoBackupWritesNone(t *testing.T) {
+	ctx := context.Background()
+	cfg, path := migrateConfig(t)
+	require.NoError(t, Migrate(ctx, cfg, WithMigrations(migratetest.Synth()[:1])))
+	rep, err := MigrateReport(ctx, cfg, WithMigrations(migratetest.Synth()), WithMigrateNoBackup())
+	require.NoError(t, err)
+	assert.Empty(t, rep.Backup)
+	assert.Empty(t, backupsOf(t, path))
+	assert.Len(t, migrationRows(t, path), 3)
+}
+
+// The space check refuses before any step runs: the database is as it was,
+// nothing is written beside it, and the refusal names the way out.
+func TestMigrationRefusedWhenTheDiskCannotHoldTheBackup(t *testing.T) {
+	ctx := context.Background()
+	cfg, path := migrateConfig(t)
+	require.NoError(t, Migrate(ctx, cfg, WithMigrations(migratetest.Synth()[:1])))
+	seedSynth(t, path)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	var asked string
+	short := WithMigrateFreeSpace(func(dir string) (uint64, error) { asked = dir; return uint64(info.Size()) - 1, nil })
+	_, err = MigrateReport(ctx, cfg, WithMigrations(migratetest.Synth()), short)
+	require.Error(t, err)
+	assert.True(t, domain.HasCode(err, domain.CodeMigrateNoSpace), "%v", err)
+	assert.Equal(t, filepath.Dir(path), asked)
+	assert.Empty(t, backupsOf(t, path))
+	assert.Len(t, migrationRows(t, path), 1, "no step ran")
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, before, after[:len(before)], "the database file was not written")
+
+	// with the backup waived the same run goes through
+	_, err = MigrateReport(ctx, cfg, WithMigrations(migratetest.Synth()), short, WithMigrateNoBackup())
+	require.NoError(t, err)
+}
+
+// The kill proof: a run interrupted at a step (a fault injected there: the
+// second statement of a non-transactional step fails after the first took
+// effect, which is what a killed process leaves) is restored from its
+// backup, byte for byte, and then migrates cleanly.
+func TestAMigrationInterruptedAtAStepIsRestoredFromItsBackupByteEqual(t *testing.T) {
+	ctx := context.Background()
+	cfg, path := migrateConfig(t)
+	require.NoError(t, Migrate(ctx, cfg, WithMigrations(migratetest.Synth()[:2])))
+	seedSynth(t, path)
+	before := tableDump(t, path)
+
+	rep, err := MigrateReport(ctx, cfg, WithMigrations(migratetest.SynthBlockedNonTx()))
+	require.Error(t, err, "the step failed on its second statement")
+	_ = rep
+	backups := backupsOf(t, path)
+	require.Len(t, backups, 1, "the backup was written before the step ran")
+	assert.Contains(t, err.Error(), backups[0], "and the failure names it, so the operator knows where to restore from")
+	assert.NotEqual(t, before, tableDump(t, path), "the interrupted database is not the one it began as: the unfinished step is recorded")
+	assert.True(t, hasTable(t, path, "synth_item") && hasIndex(t, path, "synth_item_body_idx"), "the first statement took effect")
+
+	// restore: the node is stopped, the file's own WAL and its shm are
+	// removed, the backup is copied over it (docs/upgrading.md)
+	_ = os.Remove(path + "-wal") // a clean close of the last handle has already removed both
+	_ = os.Remove(path + "-shm")
+	raw, err := os.ReadFile(backups[0])
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, raw, 0o600))
+	restored, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, raw, restored, "byte for byte what the backup is")
+	assert.Equal(t, before, tableDump(t, path), "and every row of every table is what it was before the run")
+	assert.Len(t, migrationRows(t, path), 2)
+	assert.False(t, hasIndex(t, path, "synth_item_body_idx"))
+
+	// the restored database migrates with the unbroken history
+	rep, err = MigrateReport(ctx, cfg, WithMigrations(migratetest.Synth()))
+	require.NoError(t, err)
+	assert.Len(t, rep.Applied, 1)
+	assert.Len(t, backupsOf(t, path), 2, "a second run is a second backup, the first kept")
+}
+
+func hasTable(t *testing.T, path, name string) bool { return sqliteMaster(t, path, "table", name) }
+func hasIndex(t *testing.T, path, name string) bool { return sqliteMaster(t, path, "index", name) }
+
+func sqliteMaster(t *testing.T, path, kind, name string) bool {
+	t.Helper()
+	s, err := sqlite.OpenBeside(path)
+	require.NoError(t, err)
+	defer s.Close()
+	var n int
+	require.NoError(t, s.DB().QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = ? AND name = ?`, kind, name).Scan(&n))
+	return n > 0
+}
+
+// A node holding the file is refused before a backup is written or a step
+// runs: the lock is the node's own flock, the same one arbor admin clone asks.
+func TestMigrationAgainstARunningNodeWritesNoBackup(t *testing.T) {
+	ctx := context.Background()
+	cfg, path := migrateConfig(t)
+	require.NoError(t, Migrate(ctx, cfg, WithMigrations(migratetest.Synth()[:1])))
+	node, err := sqlite.Open(path)
+	require.NoError(t, err)
+	defer node.Close()
+	_, err = MigrateReport(ctx, cfg, WithMigrations(migratetest.Synth()))
+	assert.True(t, domain.HasCode(err, domain.CodeMigrateRunning), "%v", err)
+	assert.Empty(t, backupsOf(t, path))
+	assert.Len(t, migrationRows(t, path), 1)
+}
