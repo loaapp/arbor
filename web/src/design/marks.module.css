@@ -10,10 +10,10 @@
   gap: var(--space-15);
   box-sizing: border-box;
   padding-inline: var(--space-15) var(--space-2);
-  border: var(--border-1) solid var(--rule-strong);
-  border-radius: var(--radius-surface);
-  background: var(--paper-soft);
-  color: var(--ink-soft);
+  border: var(--border-1) solid var(--id-edge);
+  border-radius: var(--radius-control);
+  background: var(--id-surface);
+  color: var(--id-ink);
   font-family: var(--font-mono);
   font-weight: var(--weight-medium);
   white-space: nowrap;

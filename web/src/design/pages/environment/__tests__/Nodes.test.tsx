@@ -76,25 +76,23 @@ describe('the environment Nodes on the mock', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('the list: its columns, by id, a node\'s cells, the dev secret as a tag', async () => {
+  it('the list: single-line columns, by id, a node\'s cells, version mismatch only when differing, the dev secret as a tag', async () => {
     renderAt('?source=mock');
     const table = await screen.findByRole('table', { name: 'Nodes' });
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent))
-      .toEqual(['State', 'Node', 'Heard', 'Actors on it', 'Steps/s', 'CPU', 'Memory', 'Storage', 'Up', 'Placements', 'Stores']);
+      .toEqual(['State', 'Node', 'Sessions', 'Actors', 'Steps/s', 'CPU', 'Memory', 'Up', 'Heard']);
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.querySelector('td:nth-child(2) button')?.textContent)).toEqual(['local-1', 'local-2', 'local-3']);
     const one = Array.from(rowOf('local-1').querySelectorAll('td'));
     // up is the healthy steady state: a steady dot
     expect(within(one[0]!).getByText('Up').closest('[data-pulse]')).toBeNull();
-    expect(within(one[1]!).getByText('0.1.0-dev.1')).toBeTruthy();
-    expect(one[2]!.textContent).toMatch(/ago$/);
+    // fleet version is already in the page head; row repeats it only on mismatch
+    expect(within(one[1]!).queryByText('0.1.0-dev.1')).toBeNull();
+    expect(one[2]!.textContent).toBe('8');
     expect(within(one[3]!).getByText('1 running · 11 idle · 1 waiting')).toBeTruthy();
-    expect(within(one[3]!).getByText('8 sessions on it now')).toBeTruthy();
     expect(one[5]!.textContent).toMatch(/^\d+%$/);
-    expect(one[7]!.textContent).toBe('db —blobs 1.7 GB');
-    expect(one[8]!.textContent).toBe('4d 2h');
-    expect(one[9]!.textContent).toBe('store-east, store-west');
-    expect(one[10]!.textContent).toBe('unknown');
+    expect(one[7]!.textContent).toBe('4d 2h');
+    expect(one[8]!.textContent).toMatch(/ago$/);
     // the dev secret is local-3's, and only local-3's
     expect(within(rowOf('local-3')).getByText('dev secret')).toBeTruthy();
     expect(screen.getAllByText('dev secret')).toHaveLength(1);
@@ -154,24 +152,31 @@ describe('the environment Nodes on the mock', () => {
     expect(within(activity).getByRole('button', { name: 'Hide the idle checks' })).toBeTruthy();
   });
 
-  it('a row opens the node\'s drawer: details, the warning\'s reason, figures, reflections, stores, its events; no Open page', async () => {
+  it('a row opens the node\'s drawer: details, the warning\'s reason, figures, resource history, stores & storage, recent events; no Open page', async () => {
     renderAt('?source=mock');
     await screen.findByRole('table', { name: 'Nodes' });
     fireEvent.click(within(rowOf('local-3')).getByText('2 idle'));
     // named by its title, the node's id (the kind is the eyebrow)
     const drawer = await screen.findByRole('dialog', { name: 'local-3' });
     expect(within(drawer).getByRole('heading', { name: 'local-3' })).toBeTruthy();
-    expect(drawer.querySelector('p')!.textContent).toMatch(/^version 0\.1\.0-dev\.1.*commit 5de5f75.*on env.*host arbor-3\.local.*up 2h 10m/);
+    const facts = drawer.querySelector('dl')!;
+    expect(facts.textContent).toContain('arbor-3.local');
+    expect(facts.textContent).toContain('on env');
+    expect(facts.textContent).toContain('0.1.0-dev.1');
+    expect(facts.textContent).toContain('5de5f75');
+    expect(facts.textContent).toContain('up 2h 10m');
     const warnings = within(drawer).getByRole('region', { name: 'Warnings' });
-    expect(within(warnings).getByText(/local-3 signs tokens with the development secret/)).toBeTruthy();
+    expect(within(warnings).getByText(/signs tokens with the development secret/)).toBeTruthy();
     expect(within(drawer).getByRole('group', { name: 'Figures' }).textContent).toContain('store-west');
-    const reflections = within(drawer).getByRole('region', { name: 'Its last reports' });
+    const reflections = within(drawer).getByRole('region', { name: 'Resource history' });
     expect(within(reflections).getAllByRole('img').map((i) => i.getAttribute('aria-label'))).toEqual([
       expect.stringMatching(/^CPU over its last 12 reports, from \d+% to \d+%$/),
       expect.stringMatching(/^Memory over its last 12 reports, from .+ to .+$/),
     ]);
-    expect(within(within(drawer).getByRole('region', { name: 'Stores it reaches' })).getAllByText('Unknown')).toHaveLength(3);
-    const events = within(drawer).getByRole('region', { name: 'Its events' });
+    const stores = within(drawer).getByRole('region', { name: 'Stores & local storage' });
+    expect(within(stores).getAllByText('Unknown')).toHaveLength(3);
+    expect(stores.textContent).toContain('1.7 GB');
+    const events = within(drawer).getByRole('region', { name: 'Recent events' });
     expect(Array.from(events.querySelectorAll('li'), (l) => l.getAttribute('data-kind'))).toEqual(['turn_final', 'turn_start']);
     expect(within(drawer).queryByRole('link', { name: 'Open page' })).toBeNull();
   });
@@ -186,7 +191,7 @@ describe('the environment Nodes in trouble (a fixture)', () => {
     // the exception pulses; its runtime word on the cell's title
     expect(within(rowOf('local-2')).getByText('Not reporting').closest('[data-pulse]')).not.toBeNull();
     expect(rowOf('local-2').querySelector('td')!.getAttribute('title')).toMatch(/^quiet/);
-    expect(rowOf('local-1').querySelector('td:last-child')!.textContent).toBe('artifact unreachable since 4m ago');
+    expect(within(rowOf('local-1')).getByText('artifact unreachable')).toBeTruthy();
     const artifact = within(screen.getByRole('table', { name: 'Stores' })).getAllByRole('row').find((r) => r.getAttribute('data-health') === 'unreachable')!;
     expect(within(artifact).getByText('Unreachable')).toBeTruthy();
     expect(within(artifact).getByText(/^since/).textContent).toBe('since 4m ago');
@@ -199,24 +204,20 @@ describe('the environment Nodes in trouble (a fixture)', () => {
     const dead = { ...v, nodes: v.nodes.map((n) => (n.id === 'local-2' ? { ...n, state: 'stale' as const, seen: at(360), residents: { turn: 1, idle: 0, held: 0 }, sessions: 1, placements: ['bookshop-team'] } : n)) };
     renderView(dead);
     const cells = Array.from(rowOf('local-2').querySelectorAll('td'));
-    // nor is it up, nor does it hold its placements now: it ran to its last report, and its placements were last reported
+    // nor is it up: it ran to its last report
     const node = dead.nodes.find((n) => n.id === 'local-2')!;
-    expect(cells[8]!.textContent).toBe('—');
-    expect(cells[8]!.getAttribute('title')).toMatch(/^ran .+ to its last report$/);
-    expect(cells[8]!.getAttribute('title')).toBe(`ran ${formatDuration(Date.parse(node.seen) - Date.parse(node.startedAt))} to its last report`);
-    expect(cells[9]!.textContent).toBe('last reported bookshop-team');
-    for (const i of [4, 5, 6]) expect(cells[i]!.getAttribute('title')).toBe('as of its last report');
+    expect(cells[7]!.textContent).toBe('—');
+    expect(cells[7]!.getAttribute('title')).toMatch(/^ran .+ to its last report$/);
+    expect(cells[7]!.getAttribute('title')).toBe(`ran ${formatDuration(Date.parse(node.seen) - Date.parse(node.startedAt))} to its last report`);
+    for (const i of [2, 4, 5, 6]) expect(cells[i]!.getAttribute('title')).toBe('as of its last report');
     expect(within(cells[3]!).getByText('last reported 1 running')).toBeTruthy();
-    expect(within(cells[3]!).getByText('1 session when last reported')).toBeTruthy();
     expect(cells[3]!.textContent).not.toMatch(/now/);
-    // a node that reports still says now
-    expect(within(rowOf('local-1')).getByText('8 sessions on it now')).toBeTruthy();
     cleanup();
     renderView(dead, '?peek=node:local-2');
     expect(screen.getByText('Sessions on it, last reported')).toBeTruthy();
     expect(screen.queryByText('Sessions on it now')).toBeNull();
     expect(screen.getByText('at its last report')).toBeTruthy();
-    expect(screen.getByText(/^ran .+ to its last report$/)).toBeTruthy();
+    expect(screen.getByText(/^ran .+ to its last report/)).toBeTruthy();
     expect(screen.getByRole('dialog').textContent).not.toMatch(/\bup \d/);
   });
 
@@ -339,11 +340,11 @@ describe('the node\'s held session views (books)', () => {
     expect(booksWords(BOOKS)).toBe(`12 · ${formatBytes(48_230_400)} of ${formatBytes(268_435_456)}`);
   });
 
-  it('the drawer\'s figures say Session views held with the value and what was evicted since the node started', async () => {
+  it('the drawer\'s figures say Session views held with the count, byte budget, and evictions', async () => {
     const drawer = await drawerOf(withNode('local-1', { books: BOOKS }), 'local-1');
     const fig = within(within(drawer).getByRole('group', { name: 'Figures' })).getByText('Session views held').parentElement!;
-    expect(fig.textContent).toContain(booksWords(BOOKS));
-    expect(fig.textContent).toContain('3 evicted since the node started');
+    expect(fig.textContent).toContain('12');
+    expect(fig.textContent).toContain(`${formatBytes(48_230_400)} of ${formatBytes(268_435_456)} · 3 evicted`);
   });
 
   it('shows no warning while nothing is oversized', async () => {
@@ -356,7 +357,7 @@ describe('the node\'s held session views (books)', () => {
     const v = withNode('local-1', { books: { ...BOOKS, oversized: 1 } });
     const drawer = await drawerOf(v, 'local-1');
     const warnings = within(drawer).getByRole('region', { name: 'Warnings' });
-    expect(within(warnings).getByText('local-1 1 session too large to keep: assembled again on every read')).toBeTruthy();
+    expect(within(warnings).getByText('1 session too large to keep: assembled again on every read')).toBeTruthy();
     expect(within(warnings).getByText('views too large')).toBeTruthy();
     expect(warningsOf({ warnings: [], books: { ...BOOKS, oversized: 2 } })[0]!.reason).toBe('2 sessions too large to keep: assembled again on every read');
   });
@@ -376,8 +377,8 @@ describe('a long node warning is read whole', () => {
 
   it('the drawer wraps it: the whole reason, in no truncating element', async () => {
     const drawer = await drawerOf(longOne(), 'local-1');
-    const el = within(drawer).getByText(`local-1 ${LONG}`);
-    expect(el.textContent).toBe(`local-1 ${LONG}`);
+    const el = within(drawer).getByText(LONG);
+    expect(el.textContent).toBe(LONG);
     expect(el.className).not.toMatch(/truncate/);
     expect(el.closest('[class*="truncate"]')).toBeNull();
   });
@@ -421,7 +422,7 @@ describe('a long node warning is read whole', () => {
     const drawer = await drawerOf(withNode('local-1', { books }), 'local-1');
     const warnings = within(drawer).getByRole('region', { name: 'Warnings' });
     expect(within(warnings).getByText('views rebuilt')).toBeTruthy();
-    expect(within(warnings).getByText('local-1 folded 5 session views again from the first row since it started (2 restarted, 3 inconsistent); this should be zero')).toBeTruthy();
+    expect(within(warnings).getByText('folded 5 session views again from the first row since it started (2 restarted, 3 inconsistent); this should be zero')).toBeTruthy();
   });
 
   it('no warning for zeros, for slow-read causes alone, or for parts the node does not say', () => {

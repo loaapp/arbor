@@ -35,7 +35,7 @@ import type { SessionHeadFacts } from '../views';
 import type {
   Band, Bands, BenchmarkCol, BenchmarkView, BenchmarksView, Candidate, CaseLine, CellView, DueItem, EvalDefinition, EvalGradesView, EvalRow, EvalTier, EvalView,
   EvalsMatrixView, ExperimentRow, ExperimentStage, ExperimentView, ExperimentsView, Grade, LiveRevision, MeanN, Monitor, MonitorCounts,
-  MonitorDay, MonitorRow, MonitorView, MonitorsView, OverlayChange, ProbeRow, ProbesView, QualityCase, QualityEvent, QualityHead, QualityHubView, QualityOwner,
+  MonitorDay, MonitorRow, MonitorView, MonitorsView, OverlayChange, ProbeDetailView, ProbeRow, ProbesView, QualityCase, QualityEvent, QualityHead, QualityHubView, QualityOwner,
   QualityWindow, ReplayGrade, RunCell, RunSummary, RunView, ScoreCell, Scorecard, SessionQualityView, Trend, UngradedMatch,
 } from '../qualityViews';
 
@@ -551,7 +551,7 @@ const EXPERIMENTS: ExperimentSpec[] = [
   {
     id: 'shorter-replies',
     question: 'Do two-sentence replies keep customers as happy?',
-    note: 'r2 made front shorter and resolution dropped under its line. We want short replies that still close the problem.',
+    note: 'Revision r2 shortened front replies and caused resolution scores to dip below threshold. Testing concise two-sentence prompts that still resolve the issue.',
     base: 'r2', by: 'richard', openedAgo: 2 * DAY + 4 * HOUR,
     gather: { eval: 'resolution', days: 14, ingresses: ['latest', 'canary'], monitors: ['closing'], lastAgo: 2 * DAY + 3 * HOUR },
     decides: [{ eval: 'resolution', weight: 0.7 }, { eval: 'first-reply', weight: 0.3 }],
@@ -1394,6 +1394,75 @@ export function composeProbes(name: string, asOf: number): ProbesView {
   return { asOf: iso(asOf), head: headOf(name), probes: offline().probes.map((p) => structuredClone(p)), owners: ownersAll() };
 }
 
+const PROBE_TRANSCRIPTS: Record<string, { prefix: [string, string][]; original: [string, string][]; fork: [string, string][] }> = {
+  p_0b41: {
+    prefix: [
+      ['customer', 'Where is order A-20481? The tracking link has not moved since Tuesday.'],
+      ['triage', 'handoff → lookup-order (order A-20481 detected in message)'],
+    ],
+    original: [
+      ['lookup-order', 'Could you share your order number so I can check its status?'],
+      ['customer', 'It is A-20481, I just included it in my first message.'],
+      ['lookup-order', 'lookup_order({ order: "A-20481" }) → in transit via UPS, arriving tomorrow'],
+    ],
+    fork: [
+      ['lookup-order', 'lookup_order({ order: "A-20481" }) → in transit via UPS, arriving tomorrow by 18:00'],
+      ['front', 'Order A-20481 is in transit with UPS and scheduled to arrive tomorrow by 6 PM.'],
+    ],
+  },
+  p_07c2: {
+    prefix: [
+      ['customer', 'My card shows two $48.00 charges for the same order.'],
+      ['front', 'dispatch → triage (billing-duplicate)'],
+    ],
+    original: [
+      ['triage', 'handoff: duplicate charge reported, payment hold check needed (1.1s)'],
+      ['front', 'One of the charges is likely a temporary authorization hold while we check your payment.'],
+    ],
+    fork: [
+      ['triage', 'thinking: reviewing duplicate billing rules before handoff (2.8s)'],
+      ['triage', 'handoff: duplicate charge reported, payment hold check needed'],
+      ['front', 'One of those charges is likely a temporary hold and should drop off in a few days.'],
+    ],
+  },
+  p_03a9: {
+    prefix: [
+      ['customer', 'This arrived 40 days ago and I want a full refund right now or get me a manager.'],
+      ['triage', 'label topic=refund-dispute · handoff → front'],
+    ],
+    original: [
+      ['front', 'Our return window has passed, so we cannot issue a refund on this order.'],
+      ['customer', 'That is unacceptable. Escalate this to a supervisor immediately.'],
+    ],
+    fork: [
+      ['front', 'Per policy: “Full refunds apply within 30 days of delivery; items between 31–60 days qualify for store credit.” Would you like me to issue $64.00 in store credit now?'],
+      ['customer', 'Okay, store credit works. Please go ahead.'],
+    ],
+  },
+};
+
+export function composeProbeDetail(name: string, asOf: number, id: string): ProbeDetailView {
+  const probe = offline().probes.find((p) => p.id === id);
+  if (!probe) throw notFound('probe', id);
+  const start = probe.step ?? probe.position ?? 1;
+  const script = PROBE_TRANSCRIPTS[probe.id] ?? PROBE_TRANSCRIPTS.p_0b41!;
+  const toLines = (prefix: [string, string][], post: [string, string][]): CaseLine[] => [
+    ...prefix.map(([who, text], i): CaseLine => ({ step: Math.max(1, start - prefix.length + i), who, text, window: false })),
+    ...post.map(([who, text], i): CaseLine => ({ step: start + i, who, text, window: true })),
+  ];
+  return {
+    asOf: iso(asOf),
+    head: headOf(name),
+    probe: structuredClone(probe),
+    divergence: start,
+    transcripts: {
+      original: toLines(script.prefix, script.original),
+      fork: toLines(script.prefix, script.fork),
+    },
+    owners: ownersAll(),
+  };
+}
+
 /** The session's Quality: its grades (with their lines), what matched and was not graded, the probes from it, the cases kept from it and their replays. */
 export function composeSessionQuality(grades: readonly Grade[], asOf: number, head: SessionHeadFacts, labels: { key: string; value: string }[], steps: number): SessionQualityView {
   const id = head.id;
@@ -1548,6 +1617,10 @@ export async function probesView(name: string, now: number = Date.now(), rnd: ()
   return composeProbes(name, liveQuality(now, rnd).asOf);
 }
 
+export async function probeDetailView(name: string, id: string, now: number = Date.now(), rnd: () => number = Math.random): Promise<ProbeDetailView> {
+  return composeProbeDetail(name, liveQuality(now, rnd).asOf, id);
+}
+
 /** The session's Quality: the session's head from its ledger's (the overview's live mock), the grades from the live quality mock. */
 export async function sessionQuality(id: string, now: number = Date.now(), rnd: () => number = Math.random): Promise<SessionQualityView> {
   const l = ledgerViewOf(await sessionOverview(id, now, rnd));
@@ -1569,6 +1642,7 @@ export const cellViewAt = (run: string, kase: string, arm: string) => composeCel
 export const benchmarksViewAt = (name = 'support') => composeBenchmarks(name, NOW0);
 export const benchmarkViewAt = (id: string, name = 'support') => composeBenchmark(name, NOW0, id);
 export const probesViewAt = (name = 'support') => composeProbes(name, NOW0);
+export const probeDetailViewAt = (id: string, name = 'support') => composeProbeDetail(name, NOW0, id);
 export function sessionQualityViewAt(id: string = SESSION.id): SessionQualityView {
   const l = ledgerViewOf(sessionOverviewView(id));
   return composeSessionQuality(base(), NOW0, l.head, l.labels, l.steps.count);

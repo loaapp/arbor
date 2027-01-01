@@ -9,14 +9,14 @@
 .frame { overflow-x: auto; min-width: 0; }
 .table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .table th {
-  padding: 0 var(--space-1) var(--space-15);
+  padding: var(--space-2) var(--space-1);
   text-align: start;
   white-space: nowrap;
   overflow: hidden;
-  border-bottom: var(--border-1) solid var(--rule-strong);
+  border-bottom: var(--border-1) solid var(--rule);
 }
 .table td {
-  padding: var(--space-1);
+  padding: var(--space-15) var(--space-1);
   vertical-align: baseline;
   white-space: nowrap;
   overflow: hidden;
@@ -28,22 +28,22 @@
   border-top: var(--border-1) solid var(--row-edge);
 }
 .table tbody tr:first-child td { border-top: 0; }
-.table th:first-child, .table td:first-child { padding-inline-start: 0; }
-.table th:last-child, .table td:last-child { padding-inline-end: 0; }
-.num, .table th.num { text-align: end; }
+.table th:first-child, .table td:first-child { padding-inline-start: var(--space-3); }
+.table th:last-child, .table td:last-child { padding-inline-end: var(--space-3); }
+.num, .table th.num, .table td.num { text-align: end; }
 
 /* The columns, in their order, each its width; the summary takes the rest. */
 .col { min-width: 0; }
-.c_time { width: var(--space-12); }
-.c_actor { width: calc(var(--space-24) + var(--space-2)); }
-.c_action { width: calc(var(--space-24) + var(--space-10)); }
+.c_time { width: calc(var(--space-16) + var(--space-4)); }
+.c_actor { width: calc(var(--space-24) + var(--space-1)); }
+.c_action { width: calc(var(--space-24) + var(--space-6)); }
 .c_summary { width: auto; }
-.c_outcome { width: calc(var(--space-24) + var(--space-10)); }
-.c_steps { width: calc(var(--space-12) + var(--space-3)); }
+.c_outcome { width: calc(var(--space-24) + var(--space-3)); }
+.c_steps { width: calc(var(--space-12) + var(--space-1)); }
 /* the steps cell's runs in the sans's tabular figures, narrower than the mono's */
 .table td.c_steps .stepLink { font-family: var(--font-sans); }
-.c_cost { width: calc(var(--space-12) + var(--space-2)); }
-.c_took { width: calc(var(--space-12) + var(--space-2)); }
+.c_cost { width: calc(var(--space-16) + var(--space-4)); }
+.c_took { width: calc(var(--space-12) + var(--space-4)); }
 .table td.c_outcome, .table th.c_outcome { padding-inline-start: var(--space-2); }
 
 /* The action: the act's icon in its tone and its phrase; on an act row the button that opens it. */
@@ -105,16 +105,18 @@ button.action:focus-visible { outline: var(--border-2) solid var(--accent); outl
 .table tbody .dayRow:first-child td { border-top: 0; padding-top: var(--space-1); }
 .dayRow + .headRow td { border-top: 0; padding-top: var(--space-2); }
 
-/* An activity's section header row: the strong rule and the room above it, a step up in size and weight. */
+/* An activity's section header row: shaded group band + strong rule, a step up in size and weight. */
 .table .headRow td {
-  padding-block: var(--space-5) var(--space-15);
+  padding-block: var(--space-2);
+  background: var(--paper-soft);
   border-top: var(--border-1) solid var(--rule-strong);
+  border-bottom: var(--border-1) solid var(--row-edge);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   vertical-align: baseline;
 }
-.table tbody .headRow:first-child td { border-top: 0; padding-top: var(--space-2); }
-.table .headRow[data-depth] td { border-top-color: var(--rule); padding-top: var(--space-3); }
+.table tbody .headRow:first-child td { border-top: 0; }
+.table .headRow[data-depth] td { border-top-color: var(--rule); }
 .headRow .phrase { font-weight: var(--weight-heavy); }
 .headSummary { color: var(--ink-soft); }
 .word { min-width: 0; }
@@ -197,6 +199,15 @@ button.action:focus-visible { outline: var(--border-2) solid var(--accent); outl
   padding: var(--space-3) var(--space-4);
 }
 .failure { border-inline-start-color: var(--bad-ink); }
+:global([data-edition]) .attention {
+  background: var(--warn-surface);
+  border: var(--border-1) solid var(--warn-edge);
+  box-shadow: var(--shadow-raise);
+}
+:global([data-edition]) .failure {
+  background: var(--bad-surface);
+  border-color: var(--bad-edge);
+}
 .attIcon { display: inline-flex; color: var(--warn-ink); }
 .failure .attIcon { color: var(--bad-ink); }
 .attText { display: flex; flex-direction: column; gap: var(--space-05); min-width: 0; }
@@ -208,8 +219,8 @@ button.action:focus-visible { outline: var(--border-2) solid var(--accent); outl
 @container activitytable (max-width: 900px) {
   .c_took { display: none; }
 }
-/* Under about 760: the time (the strip has it). */
-@container activitytable (max-width: 760px) {
+/* Under about 680: the time (the strip has it). */
+@container activitytable (max-width: 680px) {
   .c_time { display: none; }
   .detail { padding-inline-start: calc(var(--space-24) + var(--space-2)); }
 }

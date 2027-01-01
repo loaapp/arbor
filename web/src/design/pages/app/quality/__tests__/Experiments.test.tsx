@@ -30,7 +30,7 @@ describe('Experiments', () => {
     renderAt('/apps/support/quality/experiments?source=mock', <AppExperiments name="support" />);
     const title = await screen.findByRole('heading', { level: 1, name: 'support' });
     expect(title.parentElement!.previousElementSibling!.textContent).toBe('App · Quality · Experiments');
-    expect(title.closest('header')!.querySelector('button')).toBeNull();
+    expect(within(title.closest('header')!).getByRole('button', { name: 'Terminology…' })).toBeTruthy();
     const table = screen.getByRole('table', { name: 'Experiments' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((r) => within(r).getAllByRole('link')[0]!.textContent)).toEqual([
@@ -40,9 +40,11 @@ describe('Experiments', () => {
     expect(within(rows[1]!).getByText('Run to read')).toBeTruthy();
     expect(within(rows[2]!).getByText('Ready')).toBeTruthy();
     expect(within(rows[0]!).getByText(/c2 not run yet/)).toBeTruthy();
-    // the steps explained on the page a newcomer meets them on; confirmation, never holdout
+    // the steps explained inside the Terminology drawer; confirmation, never holdout; CLI recipes in the CLI tab
+    fireEvent.click(screen.getByRole('button', { name: 'Terminology…' }));
     expect(screen.getByText(/A probe answers one what-if on one conversation/)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/holdout/i);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'CLI recipes' }));
     expect(screen.getByText(/arbor quality experiment add --app support --question/)).toBeTruthy();
   });
 
@@ -76,7 +78,7 @@ describe('the experiment', () => {
 
   it('the scorecard: the deciding evals × the base and the live candidates (the dropped one hidden), deltas, the lineage per eval', async () => {
     renderAt('/apps/support/quality/experiments/shorter-replies?source=mock', <AppExperiment name="support" id="shorter-replies" />);
-    const sc = await screen.findByRole('table', { name: 'Run 3, on the 8 tuning cases' });
+    const sc = await screen.findByRole('table', { name: 'Run 3 · 8 tuning cases' });
     const heads = within(sc).getAllByRole('columnheader').map((h) => h.textContent);
     expect(heads).toEqual(['Eval', 'r2base', 'c2', 'c3']);
     expect(within(sc).getByRole('link', { name: 'resolution' })).toBeTruthy();
@@ -111,7 +113,7 @@ describe('the experiment', () => {
     expect(within(ask).getByText(/its 2 keys go into support's draft/)).toBeTruthy();
     fireEvent.click(within(ask).getByRole('button', { name: 'Promote' }));
     expect(log).toHaveBeenCalledWith('[console] promote the candidate into the draft → quality.experiment.promote', { app: 'support', experiment: 'lookup-first', candidate: 'c2' });
-    expect(screen.getByRole('table', { name: 'On the 2 confirmation cases' })).toBeTruthy();
+    expect(screen.getByRole('table', { name: 'Confirmation (2 cases)' })).toBeTruthy();
   });
 
   it('Run is a light form: which candidates, which evals, its CLI line; Run logs its route', async () => {
@@ -140,7 +142,7 @@ describe('Candidates and Cases', () => {
   it('every candidate, the dropped one greyed and shown, Drop and Restore logging their routes', async () => {
     const log = vi.spyOn(console, 'info').mockImplementation(() => {});
     renderAt('/apps/support/quality/experiments/shorter-replies/candidates?source=mock', <AppExperimentCandidates name="support" id="shorter-replies" />);
-    const table = await screen.findByRole('table', { name: 'Every candidate' });
+    const table = await screen.findByRole('table', { name: 'Candidates' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.querySelector('th')!.textContent!.slice(0, 2))).toEqual(['c3', 'c2', 'c1']);
     expect(rows[2]!.getAttribute('data-dropped')).not.toBeNull();

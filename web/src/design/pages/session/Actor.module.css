@@ -8,7 +8,7 @@
   container: actor / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-10);
+  gap: var(--space-5);
   min-width: 0;
   max-width: var(--width-page);
 }
@@ -22,22 +22,120 @@
 .link:focus-visible, .nameLink:focus-visible, .stepNo:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
 
 /* The title row: the kind mark, the name, its kind, its state; what it says under it; its address line. */
-.title { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.title {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+}
 .titleLine { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); min-width: 0; }
 .state { display: inline-flex; align-items: center; gap: var(--space-2); }
 .address { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); min-width: 0; }
 
-/* A figure's card: the caption, the figure, then its lines; in the 2-row card the last pinned to the foot. */
-.stat { display: flex; flex-direction: column; flex: 1; gap: var(--space-2); min-width: 0; }
-[data-rows="2"] .stat > :last-child { margin-top: auto; }
-/* the spend line takes the height the figure leaves in the 2-row card (the stroke never scales) */
-[data-rows="2"] .cost .spark { flex: 1 1 auto; height: auto; min-height: var(--space-6); }
-.spark { display: block; width: 100%; height: var(--space-6); overflow: visible; }
-.spark polyline { stroke: var(--ink-soft); stroke-width: var(--border-2); stroke-linejoin: round; stroke-linecap: round; }
-/* the cost figure at lg's size while its card is one column wide (the grid clamps it at a phone's width) */
-.cost { --figure-xl: var(--text-2xl); --figure-xl-leading: var(--leading-2xl); }
-@container actor (min-width: 600px) {
-  .cost { --figure-xl: var(--text-3xl); --figure-xl-leading: var(--leading-3xl); }
+/*
+ * Figures: Steps (with its full-width Core sample) is the dominant hero across Row 1;
+ * Spent of cap, Inbox, Outbox, Tokens, and Calls pack into one compact telemetry strip beneath it.
+ */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3);
+  min-width: 0;
+}
+.figures[data-compact-count="5"] {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(0, 0.85fr) minmax(0, 0.75fr);
+}
+.figures[data-compact-count="4"] {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.15fr) minmax(0, 0.85fr) minmax(0, 0.75fr);
+}
+.figures[data-compact-count="3"] {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.stepsHero {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+:global([data-edition]) .stepsHero > * {
+  background: var(--hero-card-surface);
+}
+.stepsHeroBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.stepsHeroHead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+.stepsHeroMeta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-05);
+  min-width: 0;
+}
+.coreLegend {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.coreStage {
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper-deep);
+  border: var(--border-1) solid var(--rule);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+.coreStage svg {
+  height: var(--space-10);
+  color: var(--ink);
+}
+
+.compactCard { min-width: 0; }
+.compactCard > * { height: 100%; box-sizing: border-box; }
+.compactStat {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.spentTop {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.miniSpark {
+  width: var(--space-12);
+  flex: none;
+}
+.spark { display: block; width: 100%; height: var(--space-5); overflow: visible; }
+.spark polyline { stroke: var(--accent-ink); stroke-width: var(--border-2); stroke-linejoin: round; stroke-linecap: round; }
+
+@container actor (max-width: 820px) {
+  .figures,
+  .figures[data-compact-count="5"],
+  .figures[data-compact-count="4"],
+  .figures[data-compact-count="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stepsHeroMeta { align-items: flex-start; }
 }
 
 /* Needs me: the Overview's lifted block, an item a row (the kind's icon, its word, what it is), ruled between items. */
@@ -50,6 +148,11 @@
   border-radius: var(--radius-surface);
   border-inline-start: var(--border-2) solid var(--warn-ink);
   padding: var(--space-5);
+}
+:global([data-edition]) .needs {
+  background: var(--warn-surface);
+  border: var(--border-1) solid var(--warn-edge);
+  box-shadow: var(--shadow-raise);
 }
 .blockHeadStart { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
 .blockHead { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-3); min-width: 0; }
@@ -80,35 +183,216 @@
 /* a held call's deadline keeps the meta line's right edge */
 .deadline { margin-inline-start: auto; }
 
-/* State: its title, then the blocks two abreast, each a label and its facts. */
-.stateBlock { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.blocks {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-8) var(--space-10);
-  align-items: start;
+/* State: Chapter Ledger — 4 compact horizontal chapter strips with internal hairline columns. */
+.stateBlock { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.stateHeader {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
 }
-.blocks > section { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.block { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); }
+
+.block {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.block[data-quiet] {
+  background: var(--paper-soft);
+}
+.blockHeadBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-1) solid var(--row-edge);
+  min-width: 0;
+}
+.blockTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-15);
+  min-width: 0;
+}
+.blockIcon {
+  display: inline-flex;
+  color: var(--accent-ink);
+}
+.block[data-tone="warn"] .blockIcon { color: var(--warn-ink); }
+.block[data-tone="bad"] .blockIcon { color: var(--bad-ink); }
+.block[data-tone="ok"] .blockIcon { color: var(--ok-ink); }
+.block[data-quiet] .blockIcon { color: var(--ink-mute); }
+.blockTitle {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-heavy);
+  color: var(--ink);
+}
+.blockBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-05) var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-soft);
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--rule);
+  border-radius: var(--radius-control);
+  white-space: nowrap;
+}
+.blockBadge[data-tone="accent"] {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: var(--current-edge);
+}
+.blockBadge[data-tone="ok"] {
+  color: var(--ok-ink);
+  background: var(--ok-soft);
+  border-color: var(--ok-ink);
+}
+.blockBadge[data-tone="warn"] {
+  color: var(--warn-ink);
+  background: var(--warn-surface);
+  border-color: var(--warn-edge);
+}
+.blockBadge[data-tone="bad"] {
+  color: var(--bad-ink);
+  background: var(--bad-surface);
+  border-color: var(--bad-edge);
+}
+.blockContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+/* Visual Spend Cap threshold meter inside Budget */
+.capMeter { display: flex; width: 100%; }
+.capSvg { display: block; width: 100%; height: var(--space-15); overflow: visible; }
+.capTrack { fill: var(--rule); }
+.capFill { fill: var(--accent); }
+.capTickWarn { stroke: var(--warn-ink); stroke-width: var(--border-1); vector-effect: non-scaling-stroke; }
+.capTickBad { stroke: var(--bad-ink); stroke-width: var(--border-1); vector-effect: non-scaling-stroke; }
+
+.chapterLedger {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.chapterRow {
+  display: grid;
+  grid-template-columns: minmax(0, 0.46fr) minmax(0, 2fr);
+  min-width: 0;
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  overflow: hidden;
+}
+.chapterRow[data-tone="accent"] {
+  border-top-color: var(--accent);
+}
+.chapterMeta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-05);
+  padding: var(--space-3);
+  background: var(--paper-soft);
+  border-inline-end: var(--border-1) solid var(--rule);
+  min-width: 0;
+}
+.chapterIndex {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-xs);
+  color: var(--accent-ink);
+  letter-spacing: var(--tracking-wide);
+}
+.chapterName {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-heavy);
+  color: var(--ink);
+}
+.chapterCols1 { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.chapterCols2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; }
+.chapterCols2Wide { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.45fr); min-width: 0; }
+.chapterColsAuto { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); min-width: 0; }
+.chapterRow .block + .block {
+  border-inline-start: var(--border-1) solid var(--row-edge);
+}
+
+@container actor (max-width: 860px) {
+  .chapterRow,
+  .chapterCols2,
+  .chapterCols2Wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chapterMeta { border-inline-end: none; border-bottom: var(--border-1) solid var(--rule); }
+  .chapterRow .block + .block { border-inline-start: none; border-top: var(--border-1) solid var(--row-edge); }
+}
+
+.facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-15) var(--space-3); }
 .inline { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-3); min-width: 0; }
 .nameLink { display: inline-flex; min-width: 0; color: inherit; text-decoration: none; border-radius: var(--radius-control); }
 .nameLink:hover { text-decoration: underline; }
-/* the edges that touch it, a line each, as the Topology's Edges block says them */
-.edgeList { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.edge { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); padding-block: var(--space-15); }
-.edge + .edge { border-top: var(--border-1) solid var(--row-edge); }
-/* the inbox's waiting messages and the outbox's pending sends, a line each */
-.lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.lineRow { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); padding-block: var(--space-15); }
-.lineRow + .lineRow { border-top: var(--border-1) solid var(--row-edge); }
+/* the edges that touch it, a line each, styled as distinct wiring rows */
+.edgeList { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-15); }
+.edge {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-15) var(--space-2);
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--row-edge);
+  border-radius: var(--radius-control);
+}
+/* the inbox's waiting messages and the outbox's pending sends, styled as queue items */
+.lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-15); }
+.lineRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-15) var(--space-2);
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--row-edge);
+  border-radius: var(--radius-control);
+}
 .lineEnd { margin-inline-start: auto; }
 
 /*
  * Recent steps: one grid for the list, each row a subgrid of it, so the columns line up as the Ledger's: the step,
- * the time, the kind, the line (the rest), the marks, the cost. Ruled between rows.
+ * the time, the kind, the line (the rest), the marks, the cost. Framed as a ledger surface.
  */
-.recent { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.recent {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  overflow: hidden;
+}
+.recent > .blockHead {
+  padding: var(--space-3) var(--space-4);
+  background: var(--paper-soft);
+  border-bottom: var(--border-1) solid var(--rule);
+}
+.recent > p, .recent > span {
+  padding: var(--space-4);
+}
 .steps {
   margin: 0;
   padding: 0;
@@ -123,11 +407,12 @@
   grid-template-columns: subgrid;
   align-items: center;
   min-height: var(--control-md);
-  padding-block: var(--space-1);
+  padding: var(--space-15) var(--space-4);
 }
+.stepRow:hover { background: var(--paper-soft); }
 .stepRow + .stepRow { border-top: var(--border-1) solid var(--row-edge); }
-.stepNo { font-family: var(--font-mono); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--ink-soft); text-decoration: none; border-radius: var(--radius-control); }
-.stepNo:hover { color: var(--ink); text-decoration: underline; }
+.stepNo { font-family: var(--font-mono); font-size: var(--text-xs); line-height: var(--leading-xs); color: var(--accent-ink); text-decoration: none; border-radius: var(--radius-control); }
+.stepNo:hover { text-decoration: underline; }
 .stepTime { white-space: nowrap; }
 .stepKind { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink-soft); white-space: nowrap; }
 .kindIcon { display: inline-flex; }
@@ -143,7 +428,17 @@
 .stepCost { text-align: end; white-space: nowrap; }
 
 /* The state document: a disclosure, its summary a line with a turning arrow. */
-.doc { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.doc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+}
 .docSummary {
   display: flex;
   align-items: baseline;
@@ -163,7 +458,11 @@
 /* 390: the State blocks one under another; needs me on three lines; a step row on two. */
 @container actor (max-width: 520px) {
   .page { gap: var(--space-8); }
-  .blocks { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+  .figures,
+  .figures[data-compact-count="5"],
+  .figures[data-compact-count="4"],
+  .figures[data-compact-count="3"],
+  .chapterColsAuto { grid-template-columns: minmax(0, 1fr); }
   .needsList { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); }
   .needText { grid-column: 1 / -1; padding-inline-start: 0; }
   .steps { grid-template-columns: max-content max-content minmax(0, 1fr) max-content; column-gap: var(--space-2); }

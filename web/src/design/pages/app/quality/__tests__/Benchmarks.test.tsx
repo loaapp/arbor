@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import { AppBenchmarks } from '../Benchmarks';
 import { AppBenchmark } from '../Benchmark';
 import { AppProbes } from '../Probes';
+import { AppProbe } from '../Probe';
 import { resetLiveQualityMock } from '../../../../data/mock/quality';
 import { resetLiveAppMocks } from '../../../../data/mock/app';
 import heatmap from '../../../../data/api/__fixtures__/quality-benchmarks.json';
@@ -30,8 +31,10 @@ describe('Benchmarks', () => {
     renderAt('/apps/support/quality/benchmarks?source=mock', <AppBenchmarks name="support" />);
     const title = await screen.findByRole('heading', { level: 1, name: 'support' });
     expect(title.parentElement!.previousElementSibling!.textContent).toBe('App · Quality · Benchmarks');
-    expect(title.closest('header')!.querySelector('button')).toBeNull();
+    expect(within(title.closest('header')!).getByRole('button', { name: 'CLI recipes…' })).toBeTruthy();
     expect(screen.getByText(/the newest, serving latest and canary: 2 green · 1 yellow ·/)).toBeTruthy();
+    const suites = screen.getByRole('region', { name: 'Benchmark suites' });
+    expect(within(suites).getAllByRole('link').length).toBe(4);
     const map = screen.getByRole('table', { name: 'Revisions × benchmarks' });
     expect(within(map).getAllByRole('columnheader').map((h) => h.querySelector('a')?.textContent ?? h.textContent)).toEqual(['Revision', 'order status', 'refunds', 'returns', 'handoff']);
     expect(Array.from(map.querySelectorAll('tbody th'), (t) => t.textContent!.slice(0, 2))).toEqual(['r2', 'r1']);
@@ -82,6 +85,7 @@ describe('the benchmark', () => {
     const history = screen.getByRole('table', { name: 'The history by revision' });
     expect(within(history).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Revision', 'Score', 'triage-handoffline 0.80', 'first-replyline 0.75', 'Cost', 'Run']);
     expect(screen.getByRole('img', { name: /^score by revision: r1 0\.7\d, r2 0\.6\d$/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Guide & CLI…' }));
     expect(screen.getByText(/arbor quality benchmark set handoff --app support --good 0\.85 --acceptable 0\.70/)).toBeTruthy();
   });
 
@@ -106,12 +110,13 @@ describe('Probes', () => {
     renderAt('/apps/support/quality/probes?source=mock', <AppProbes name="support" />);
     const title = await screen.findByRole('heading', { level: 1, name: 'support' });
     expect(title.parentElement!.previousElementSibling!.textContent).toBe('App · Quality · Probes');
-    const list = screen.getByRole('list', { name: 'Probes' });
-    const rows = Array.from(list.children);
+    const table = screen.getByRole('table', { name: 'Probes' });
+    const rows = Array.from(table.querySelectorAll('tbody tr'));
     expect(rows.length).toBe(3);
+    expect(within(rows[0] as HTMLElement).getByRole('link', { name: 'Open probe p_0b41 fork replay' }).getAttribute('href')).toMatch(/\/apps\/support\/quality\/probes\/p_0b41$/);
     expect(within(rows[0] as HTMLElement).getByRole('link', { name: 'support-main at step 20' }).getAttribute('href')).toMatch(/\/sessions\/0ee431f0-[^/]+\/ledger\?step=20$/);
-    expect(within(rows[0] as HTMLElement).getByText('kept as a case of the order status benchmark')).toBeTruthy();
-    expect(within(rows[2] as HTMLElement).getByText(/^formalized as/)).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText('Case → order status')).toBeTruthy();
+    expect(within(rows[2] as HTMLElement).getByText('Formalized →')).toBeTruthy();
     // only the probe nothing was kept from offers the exits
     expect(within(rows[0] as HTMLElement).queryByRole('button', { name: 'Keep as case' })).toBeNull();
     expect(within(rows[1] as HTMLElement).getByRole('button', { name: 'Keep as case' })).toBeTruthy();
@@ -137,9 +142,30 @@ describe('the Probes\' refs', () => {
 
   it('the revision a probe ran on is an EntityRef to the revision', async () => {
     renderAt('/apps/support/quality/probes?source=mock', <AppProbes name="support" />);
-    const list = await screen.findByRole('list', { name: 'Probes' });
-    const ref = list.querySelector('li a[data-kind="revision"]')!;
+    const table = await screen.findByRole('table', { name: 'Probes' });
+    const ref = table.querySelector('tbody tr a[data-kind="revision"]')!;
     expect(ref.parentElement!.textContent).toMatch(new RegExp(` on ${ref.textContent}$`));
     expect(ref.getAttribute('href')).toMatch(new RegExp(`/apps/support/revisions/${ref.textContent}$`));
+  });
+});
+
+describe('the probe fork page', () => {
+  it('renders fork & config override, evaluation scores, and side-by-side fork replay comparison', async () => {
+    renderAt('/apps/support/quality/probes/p_0b41?source=mock', <AppProbe name="support" id="p_0b41" />);
+    const title = await screen.findByRole('heading', { level: 1, name: 'p_0b41' });
+    expect(title.parentElement!.previousElementSibling!.textContent).toBe('App · Quality · Probe');
+    expect(screen.getByRole('heading', { name: 'Fork & config override' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Evaluation scores' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Fork replay comparison' })).toBeTruthy();
+    expect(screen.getByText('diverged at step 20')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Original session · support-main' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Probed fork · p_0b41' })).toBeTruthy();
+  });
+
+  it('offers Keep as case and Formalize actions on an unkept probe', async () => {
+    renderAt('/apps/support/quality/probes/p_07c2?source=mock', <AppProbe name="support" id="p_07c2" />);
+    await screen.findByRole('heading', { level: 1, name: 'p_07c2' });
+    expect(screen.getByRole('button', { name: 'Keep as case' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Formalize' })).toBeTruthy();
   });
 });

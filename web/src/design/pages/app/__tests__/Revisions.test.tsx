@@ -28,6 +28,7 @@ const APP = 'care';
 
 function wrap(path: string, node: ReactNode) {
   const { hook, searchHook } = memoryLocation({ path });
+  window.history.replaceState(null, '', path);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -39,18 +40,22 @@ function wrap(path: string, node: ReactNode) {
 const BASE = '/apps/support/revisions';
 
 describe('Revisions, the list', () => {
-  it('the head: the eyebrow, the app, the fact line, the draft\'s verbs in the action bar', async () => {
+  it('the head: the eyebrow, the app, the fact line, Releases & How do I change this? in the head while Draft verbs live inside the Draft card', async () => {
     wrap(`${BASE}?source=mock`, <Revisions name="support" />);
     const title = await screen.findByRole('heading', { level: 1, name: 'support' });
     const header = title.closest('header')!;
     expect(title.parentElement!.previousElementSibling!.textContent).toBe('App · Revisions');
-    expect(header.querySelector('p')!.textContent).toMatch(/environment local.*latest → r2.*2 revisions.*Releases/);
-    const bar = within(header).getByRole('group', { name: 'Draft actions' });
-    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Publish as r3', 'Discard']);
+    expect(header.querySelector('p')!.textContent).toMatch(/environment local.*latest → r2.*2 revisions.*draft → r3.*Releases/);
+    expect(within(header).queryByRole('button', { name: 'Publish as r3' })).toBeNull();
+    expect(within(header).getByRole('button', { name: 'How do I change this?' })).toBeTruthy();
+
+    const draft = screen.getByRole('region', { name: /^Draft/ });
+    const bar = within(draft).getByRole('group', { name: 'Draft actions' });
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Discard', 'Publish as r3']);
     expect(within(bar).getByRole('button', { name: 'Publish as r3' }).className).toMatch(/primary/);
   });
 
-  it('the draft first: its line, each staged key with who, how and when, its warning and the ingress move', () => {
+  it('the draft first: its line, each staged key with who, how and when, its warning, ingress move, and attached unpinned release strip', () => {
     wrap(BASE, <RevisionsBody view={revisionsView()} />);
     const draft = screen.getByRole('region', { name: /^Draft/ });
     expect(draft.hasAttribute('data-staged')).toBe(true);
@@ -67,6 +72,15 @@ describe('Revisions, the list', () => {
     expect(rows[0]!.querySelector('a')!.getAttribute('href')).toMatch(/\/revisions\/draft\?key=prompt\.triage$/);
     expect(within(draft).getByText(/the budget stops a session first/)).toBeTruthy();
     expect(within(draft).getByText(/Publishing moves the ingress/).textContent).toBe('Publishing moves the ingress canary r2 → r3');
+  });
+
+  it('the live Bundle architecture blueprint: shows declared roles, schedules, actors, endpoints, and switches across pinned & unpinned releases', async () => {
+    wrap(`${BASE}?source=mock`, <Revisions name="support" />);
+    const bundleBp = await screen.findByRole('region', { name: 'Declares' });
+    expect(within(bundleBp).getByText('Bundle architecture')).toBeTruthy();
+    expect(within(bundleBp).getByText('front')).toBeTruthy();
+    fireEvent.click(within(bundleBp).getByRole('radio', { name: /0\.1\.0-dev\.2/ }));
+    expect(await screen.findByText(/check_warranty/)).toBeTruthy();
   });
 
   it('nothing staged: the draft says so and the action bar is gone', () => {
@@ -113,21 +127,21 @@ describe('Revisions, the list', () => {
     expect(within(search).getByText('no key has “nope”')).toBeTruthy();
   });
 
-  it('the history: newest first, each its number, note, labels, serving ingresses, release, change line, sessions, profile, when', () => {
+  it('the history: single-line table newest first, each its number, note, labels, serving ingresses, release, diff badge, sessions, benchmark pill, when', () => {
     wrap(BASE, <RevisionsBody view={revisionsView()} />);
     const history = screen.getByRole('region', { name: 'History' });
-    const rows = within(history).getAllByRole('listitem');
+    const rows = Array.from(history.querySelectorAll<HTMLElement>('tbody tr'));
     expect(rows.map((r) => r.querySelector('a')!.textContent)).toEqual(['r2', 'r1']);
     const r2 = rows[0]!;
     expect(r2.querySelector('a')!.getAttribute('href')).toMatch(/\/revisions\/r2$/);
     expect(r2.textContent).toContain('“escalate role; triage prompt v4; a bigger pool”');
-    expect(r2.textContent).toContain('label:latest');
-    expect(r2.textContent).toMatch(/servinglatestcanarypartners/);
-    expect(r2.textContent).toContain('code:0.1.0-dev.1');
-    expect(r2.textContent).toContain('+1 key · ~2 keys · release 0.1.0-dev.0 → 0.1.0-dev.1, 3 files');
-    expect(r2.textContent).toMatch(/41 sessions11 running/);
+    expect(r2.textContent).toContain('latest');
+    expect(r2.textContent).toContain('canary');
+    expect(r2.textContent).toContain('0.1.0-dev.1');
+    expect(r2.textContent).toContain('+1 · ~2 · 3 files');
+    expect(r2.textContent).toMatch(/41 · 11 live/);
     expect(within(r2).getByRole('link', { name: /benchmarks on r2: 3 green, 1 yellow, 0 red, 1 not run/ }).getAttribute('href')).toMatch(/\/quality\/benchmarks$/);
-    expect(r2.textContent).toMatch(/3d ago.*by richard/);
+    expect(r2.textContent).toMatch(/3d ago · by richard/);
     expect(rows[1]!.textContent).toContain('the first revision · 49 keys');
     expect(rows[1]!.textContent).toContain('1 warning');
   });
@@ -378,14 +392,14 @@ describe('the API source', () => {
     answer({ [`/v1/admin/apps/${APP}/view/revisions`]: revisionsJson });
     wrap(`${CARE}?source=api`, <Revisions name="care" />);
     const history = await screen.findByRole('region', { name: 'History' });
-    const rows = within(history).getAllByRole('listitem');
+    const rows = Array.from(history.querySelectorAll<HTMLElement>('tbody tr'));
     expect(rows.map((r) => r.querySelector('a')!.textContent)).toEqual(['r3', 'r2', 'r1']);
     expect(rows[0]!.textContent).toMatch(/release 0\.1\.0-dev\.1 → 0\.1\.0-dev\.2(?!,)/);
     expect(rows[0]!.textContent).toMatch(/by arbor-node/);
     expect(rows[2]!.textContent).toMatch(/the first revision/);
     expect(history.textContent).not.toMatch(/green|not run/);
-    // nothing staged: how a change gets here is the change guide's
-    expect(within(screen.getByRole('region', { name: 'Draft' })).getByRole('button', { name: 'How do I change this?' })).toBeTruthy();
+    // nothing staged: how a change gets here is the change guide's in the header
+    expect(screen.getByRole('button', { name: 'How do I change this?' })).toBeTruthy();
   });
 
   it('the change guide, deep-linked (?peek=change:draft): stage, review, publish, each a prompt with its command on the environment the view names', async () => {
@@ -450,5 +464,50 @@ describe('the API source', () => {
     expect(screen.queryByRole('region', { name: 'Declares' })).toBeNull();
     const files = within(screen.getByRole('region', { name: 'Files' })).getAllByRole('listitem');
     expect(files.map((f) => f.textContent)).toEqual([expect.stringMatching(/^app\.ts/)]);
+  });
+
+  it('a release\'s page hydrates bundle source code and manifest on the API when releases.source and releases.manifest answer', async () => {
+    const VER = '0.1.0-dev.1';
+    const multiTree = {
+      ...tree,
+      files: 2,
+      tree: [
+        { name: 'prompts', path: 'prompts', kind: 'dir', size: 42, children: [{ name: 'grader.md', path: 'prompts/grader.md', kind: 'md', size: 42 }] },
+        { name: 'app.ts', path: 'app.ts', kind: 'ts', size: 120 },
+      ],
+    };
+    answer({
+      [`/v1/admin/apps/${APP}/view/release-tree`]: multiTree,
+      [`/v1/admin/apps/${APP}/releases/${VER}/source`]: {
+        app: APP,
+        version: VER,
+        hash: tree.digest,
+        entry: 'app.ts',
+        files: {
+          'app.ts': "import { bundle } from '@arbor/sdk';\nexport default bundle({ app: 'care' });\n",
+          'prompts/grader.md': '# Grader rubric\nScore precision and tone.\n',
+        },
+      },
+      [`/v1/admin/apps/${APP}/releases/${VER}/manifest`]: {
+        app: APP,
+        version: '0.1.0-dev.1',
+        hash: tree.digest,
+        manifest: {
+          roots: ['grader'],
+          session: { roles: { operator: {} }, exposed: [{ root: 'grader' }] },
+          agents: { grader: { kind: 'agent', model: 'smart', tool_params: { record_score: ['grade'] } } },
+        },
+      },
+    });
+    wrap(`${CARE}/releases/0.1.0-dev.1?source=api`, <Release name="care" version="0.1.0-dev.1" />);
+    expect(await screen.findByRole('heading', { level: 1, name: '0.1.0-dev.1' })).toBeTruthy();
+    const declares = await screen.findByRole('region', { name: 'Declares' });
+    expect(within(declares).getAllByText('grader').length).toBeGreaterThan(0);
+    expect(within(declares).getByText(/record_score/)).toBeTruthy();
+    await vi.waitFor(() => {
+      expect(document.querySelector('pre')?.textContent).toContain("export default bundle({ app: 'care' })");
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'prompts/grader.md source' }));
+    expect(document.querySelector('pre')!.textContent).toContain('# Grader rubric');
   });
 });

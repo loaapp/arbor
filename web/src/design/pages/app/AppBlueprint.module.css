@@ -1,0 +1,219 @@
+/*
+ * AppBlueprint: interactive visual schematic of an app's ingresses, participant
+ * roles, root actors, and spawned sub-actor hierarchy. Preserved as a reusable
+ * app-level component for Deployments / Revisions / Releases.
+ */
+
+.deck {
+  container: bp / inline-size;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-surface);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  min-width: 0;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-1) solid var(--row-edge);
+}
+.headStart {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+.canvas {
+  display: grid;
+  grid-template-columns: calc(var(--card-col) + var(--space-12)) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.entryCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.laneBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-15);
+}
+.entryCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-15) var(--space-2);
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-raise);
+}
+.inlineGroup {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.roleCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-05);
+  width: 100%;
+  padding: var(--space-15) var(--space-2);
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-raise);
+  font-family: var(--font-sans);
+  text-align: start;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+.roleCard:hover { border-color: var(--accent); }
+.roleTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.busArrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  user-select: none;
+}
+.busLine {
+  width: var(--space-4);
+  height: var(--border-1);
+  background: var(--rule-strong);
+}
+
+.rootsStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.treeBranch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.childrenCol {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--border-1) solid var(--rule-strong);
+  min-width: 0;
+}
+.spawnConnector {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-05);
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+.spawnWire {
+  width: var(--space-3);
+  height: var(--border-1);
+  background: var(--rule-strong);
+}
+
+.actorNode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  flex: 0 1 auto;
+  min-width: calc(var(--card-col) + var(--space-4));
+  max-width: calc(var(--card-col) + var(--space-20));
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  font-family: var(--font-sans);
+  text-align: start;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.actorNode:hover {
+  border-color: var(--accent);
+  background: var(--paper-float);
+}
+.actorNode:focus-visible {
+  outline: var(--border-2) solid var(--accent);
+  outline-offset: var(--border-1);
+}
+.actorNodeTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+.actorNodeName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-15);
+  min-width: 0;
+}
+.actorNodeBadges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.guardrailsBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  background: var(--paper-soft);
+  border-top: var(--border-1) solid var(--row-edge);
+}
+.guardrailsList {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+.guardrailItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-15);
+}
+
+@container bp (max-width: 860px) {
+  .canvas { grid-template-columns: minmax(0, 1fr); }
+  .busArrow { display: none; }
+}

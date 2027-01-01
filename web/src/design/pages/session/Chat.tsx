@@ -50,9 +50,9 @@
  * 900, one under; at 390 the tile's head wraps, the composer's choice above
  * its box, the actor tile's columns one over the other.
  */
-import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
-  ActionBar, ActorName, Avatar, Button, Bytes, Drawer, DrawerBody, DrawerDocument, DrawerFact, DrawerFacts, DrawerFoot, DrawerHead, DrawerSection, DrawerTabs, Icon, IconButton, KindMark, Label, Segmented, Status, Tag, Text, TextInput, Time,
+  ActionBar, ActorName, Avatar, Button, Bytes, Drawer, DrawerBody, DrawerDocument, DrawerFact, DrawerFacts, DrawerFoot, DrawerHead, DrawerSection, DrawerTabs, Icon, IconButton, KindMark, Label, Segmented, Status, Tag, Text, Time,
   type TextTone,
 } from '../..';
 import { Alert, ArrowDown, Attachment, Called, ChevronLeft, ChevronRight, Held, Joined, Left, Plus, Refused, Send, X } from '../../icons';
@@ -105,7 +105,12 @@ export function ChatBody({ view }: { view: SessionChatView }) {
         {view.participants.length} {view.participants.length === 1 ? 'participant' : 'participants'} · {active} active
         {view.dev.on ? (joinable(view).length > 0 ? ` · development node: a conversation tile joins as ${joinable(view).map((r) => r.name).join(' or ')}` : ' · development node') : ''}
       </Text>
-      <section className={s.board} aria-label="Board">
+      <section
+        className={s.board}
+        aria-label="Board"
+        data-count={tiles.length}
+        data-even={(tiles.length > 0 && tiles.length % 2 === 0) || undefined}
+      >
         {tiles.map((t, i) => (
           <TileBox
             key={`${tokenOf(t)}#${i}`}
@@ -296,21 +301,28 @@ function Item({ view, item: it, mode, onPeek }: { view: SessionChatView; item: C
   // who: in a conversation the speaker (a participant) or the root; in a stream the other end
   const other = mode === 'inbox' ? it.from : mode === 'outbox' ? it.to : it.from;
   const otherActor = actor(other);
+  const isUserTurn = mode === 'conversation' && Boolean(it.speaker);
   return (
-    <li className={s.message} data-what={it.what} data-item={it.id}>
+    <li className={s.message} data-what={it.what} data-mode={mode} data-side={isUserTurn ? 'user' : 'actor'} data-item={it.id}>
       <span className={s.who}>
         {it.speaker
           ? <Avatar subject={it.speaker.participant} presence={presenceOf(view, it.speaker.participant)} />
-          : otherActor ? <KindMark kind={otherActor.kind} instanced={false} /> : <span className={s.outside} aria-hidden="true" />}
+          : otherActor ? <span className={s.actorAvatar}><KindMark kind={otherActor.kind} instanced={false} /></span> : <span className={s.outside} aria-hidden="true" />}
       </span>
       <span className={s.body}>
         <span className={s.byline}>
           {it.speaker ? (
-            <><Text size="sm" weight="medium">{it.speaker.participant}</Text><Text size="xs" tone="tertiary">{it.speaker.role}</Text></>
+            <>
+              <Text size="sm" weight="heavy">{it.speaker.participant}</Text>
+              <span className={s.userRolePill}>{it.speaker.role}</span>
+            </>
           ) : mode === 'conversation' ? (
-            <ActorName name={it.from ?? 'the session'} lane={otherActor?.lane} />
+            <>
+              <ActorName name={it.from ?? 'the session'} lane={otherActor?.lane} emphasis />
+              {otherActor && <span className={s.actorRolePill} aria-hidden="true">{otherActor.kind}</span>}
+            </>
           ) : (
-            <Text size="sm" tone="secondary">{mode === 'inbox' ? 'from ' : 'to '}{other === null ? (mode === 'outbox' ? 'the outside' : 'outside') : <ActorName name={other} lane={otherActor?.lane} />}</Text>
+            <Text size="xs" tone="secondary">{mode === 'inbox' ? 'from ' : 'to '}{other === null ? (mode === 'outbox' ? 'the outside' : 'outside') : <ActorName name={other} lane={otherActor?.lane} size="xs" />}</Text>
           )}
           {mode !== 'conversation' && <Tag mono>{it.kind}</Tag>}
           {it.for && <Tag name="only for">{it.for}</Tag>}
@@ -358,11 +370,20 @@ function Composer({ view, root }: { view: SessionChatView; root: ChatRoot }) {
   const refused = root.refuses.includes(identity.audience);
   const posters = view.roles.filter((r) => !root.refuses.includes(r.name)).map((r) => r.name);
   const dev = view.dev.on;
+  const sendNow = () => {
+    const t = text.trim();
+    if (!t || w.busy) return;
+    void w.run(() => writes.post(view.head.app, view.head.id, root.name, t)).then((ok) => { if (ok) setText(''); });
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const t = text.trim();
-    if (!t) return;
-    void w.run(() => writes.post(view.head.app, view.head.id, root.name, t)).then((ok) => { if (ok) setText(''); });
+    sendNow();
+  };
+  const onComposerKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      sendNow();
+    }
   };
   const join = dev && joinable(view).length > 0 && (
     <span className={s.actAs}>
@@ -393,20 +414,37 @@ function Composer({ view, root }: { view: SessionChatView; root: ChatRoot }) {
   const tone: TextTone = w.error ? 'bad' : refused ? 'warn' : 'tertiary';
   return (
     <footer className={s.foot}>
-      {join}
-      <form className={s.composer} onSubmit={submit} aria-label={`Post to ${root.name}`}>
-        <span className={s.input}>
-          <TextInput size="sm" aria-label={`Message to ${root.name}`} placeholder={`Message ${root.name} as ${identity.identity}`} value={text} onChange={(e) => setText(e.target.value)} disabled={w.busy} />
-        </span>
-        <Button size="sm" type="submit" icon={Send} disabled={text.trim() === '' || w.busy}>Post</Button>
+      <div className={s.footBar}>
+        {join}
+        <Text as="p" size="xs" tone={tone}>
+          {w.error
+            ? `The node did not take the post: ${w.error}`
+            : refused
+              ? `${root.name} refuses ${identity.audience} at its door: a post as ${identity.identity} will bounce.`
+              : `posts as ${identity.identity} · ${identity.audience}${dev && !admitted ? ` (no role admits ${identity.audience}: join as one first)` : ''}`}
+        </Text>
+      </div>
+      <form className={s.composerShell} onSubmit={submit} aria-label={`Post to ${root.name}`}>
+        <textarea
+          className={s.textarea}
+          rows={2}
+          aria-label={`Message to ${root.name}`}
+          placeholder={`Message ${root.name} as ${identity.identity}…`}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onComposerKey}
+          disabled={w.busy}
+        />
+        <button
+          type="submit"
+          className={s.sendIconBtn}
+          aria-label="Post"
+          title="Post (Enter · Shift+Enter for new line)"
+          disabled={text.trim() === '' || w.busy}
+        >
+          <Icon icon={Send} size="md" />
+        </button>
       </form>
-      <Text as="p" size="xs" tone={tone}>
-        {w.error
-          ? `The node did not take the post: ${w.error}`
-          : refused
-            ? `${root.name} refuses ${identity.audience} at its door: a post as ${identity.identity} will bounce.`
-            : `posts as ${identity.identity} · ${identity.audience}${dev && !admitted ? ` (no role admits ${identity.audience}: join as one first)` : ''}`}
-      </Text>
     </footer>
   );
 }

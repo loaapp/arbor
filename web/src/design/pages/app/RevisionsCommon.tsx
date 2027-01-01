@@ -99,7 +99,7 @@ export function Fact({ children }: { children: ReactNode }) {
 
 /** A value's parts on one line with a middot between them; a part that starts a line has its middot clipped. */
 export function Parts({ children }: { children: ReactNode }) {
-  return <span className={s.parts}><span className={s.partsIn}>{children}</span></span>;
+  return <span className={s.parts}><span className={s.partsIn} data-slot="parts">{children}</span></span>;
 }
 
 /** An in-page link to a console route. */

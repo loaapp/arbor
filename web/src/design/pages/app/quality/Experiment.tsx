@@ -52,7 +52,7 @@ import { QUALITY_ROUTES, type Candidate, type DecidingEval, type ExperimentView,
 import { Lineage } from './Charts';
 import { STAGE } from './Experiments';
 import { CasePeek, CellPeek, Changes, Delta, RunPeek, RunsList, Terms, casePath, pageHref, peekOf, runPath } from './Offline';
-import { Explain, Fact, PEEK, QualityHead, Recipes, RouteLink, would } from './QualityCommon';
+import { Fact, PEEK, QualityHead, RouteLink, would } from './QualityCommon';
 import { EXPLAIN, boundsWords, deltaText, gradeText, listWords, recipes, whenWords } from './words';
 import s from './Quality.module.css';
 
@@ -126,24 +126,50 @@ export function AppExperimentBody({ view }: { view: ExperimentView }) {
             <Button variant="tertiary" danger onClick={() => setAsking('abandon')}>Abandon</Button>
           </ActionBar>
         )}
+        guideTitle="How an experiment decides & confirms"
+        guide={(
+          <Terms items={[
+            ['Base', EXPLAIN.base],
+            ['Candidate', EXPLAIN.candidate],
+            ['Objective', <>{EXPLAIN.objective} Here: {x.decides.map((d) => (d.weight !== undefined ? `${d.eval} × ${d.weight}` : d.eval)).join(', ')}{x.costWeight !== undefined ? `, less ${x.costWeight} per dollar a replay costs` : ''}.</>],
+            ['Confirmation cases', EXPLAIN.confirmation],
+            ['Run', EXPLAIN.run],
+            ['Replay', EXPLAIN.replay],
+          ]} />
+        )}
+        cli={{
+          title: 'Every verb, as the CLI says it',
+          note: "The verbs above call these; writing a candidate's overlay or changing the evals that decide is the CLI's alone.",
+          lines: [
+            { what: 'Run', line: recipes.runExperiment(app, x.id, live.map((c) => c.id), x.decides.map((d) => d.eval)) },
+            { what: 'Confirm', line: recipes.confirm(app, x.id) },
+            ...(best ? [{ what: 'Promote', line: recipes.promote(app, x.id, best) }] : []),
+            { what: 'Abandon', line: recipes.abandon(app, x.id) },
+            { what: 'A new candidate', line: recipes.newCandidate(app, x.id) },
+          ],
+        }}
       />
-      {x.stage === 'ready' && <Text as="p" size="sm" tone="ok">Confirmed: {best} held up on the confirmation cases, green on every deciding eval. Promoting it is still a person’s call.</Text>}
-      {x.stage === 'awaiting_run' && <Text as="p" size="sm" tone="warn">{x.current?.id ?? 'The newest candidate'} has not been run yet: Run gives it a result against the base.</Text>}
-      {x.note && <Text as="p" tone="secondary">{x.note}</Text>}
-      <Explain>
-        <Terms items={[
-          ['Base', EXPLAIN.base],
-          ['Candidate', EXPLAIN.candidate],
-          ['Objective', <>{EXPLAIN.objective} Here: {x.decides.map((d) => (d.weight !== undefined ? `${d.eval} × ${d.weight}` : d.eval)).join(', ')}{x.costWeight !== undefined ? `, less ${x.costWeight} per dollar a replay costs` : ''}.</>],
-          ['Confirmation cases', EXPLAIN.confirmation],
-        ]} />
-      </Explain>
+      {x.stage === 'ready' && (
+        <div className={cn(s.qRibbon, s.qRibbonOk)}>
+          <Text as="p" size="sm" tone="ok">Confirmed: {best} held up on the confirmation cases, green on every deciding eval. Promoting it is still a person’s call.</Text>
+        </div>
+      )}
+      {x.stage === 'awaiting_run' && (
+        <div className={cn(s.qRibbon, s.qRibbonWarn)}>
+          <Text as="p" size="sm" tone="warn">{x.current?.id ?? 'The newest candidate'} has not been run yet: Run gives it a result against the base.</Text>
+        </div>
+      )}
+      {x.note && (
+        <div className={s.qRibbon}>
+          <Text as="p" size="sm" tone="secondary">{x.note}</Text>
+        </div>
+      )}
 
       <div className={s.strip}>
-        <section className={s.stripPart} aria-labelledby="exp-candidates">
+        <section className={cn(s.qCard, s.qCardPad, s.stripPart)} aria-labelledby="exp-candidates">
           <div className={s.blockHead}>
-            <Title level="section" id="exp-candidates">Live candidates</Title>
-            <RouteLink to={routes.quality(app, `experiments/${x.id}/candidates`)}>All {view.candidates.length} candidates{x.dropped > 0 ? `, ${x.dropped} dropped` : ''}</RouteLink>
+            <Title level="section" id="exp-candidates">Active candidates</Title>
+            <RouteLink to={routes.quality(app, `experiments/${x.id}/candidates`)}>All {view.candidates.length} candidates{x.dropped > 0 ? ` (${x.dropped} dropped)` : ''} →</RouteLink>
           </div>
           <ul className={s.candidateStrip}>
             {live.map((c) => (
@@ -155,84 +181,80 @@ export function AppExperimentBody({ view }: { view: ExperimentView }) {
                 </button>
               </li>
             ))}
-            {live.length === 0 && <li><Text size="sm" tone="tertiary">No live candidate: add one with the CLI.</Text></li>}
+            {live.length === 0 && <li><Text size="sm" tone="tertiary">No active candidate: add one with the CLI.</Text></li>}
           </ul>
         </section>
-        <section className={s.stripPart} aria-labelledby="exp-gather">
+        <section className={cn(s.qCard, s.qCardPad, s.stripPart)} aria-labelledby="exp-gather">
           <div className={s.blockHead}>
-            <Title level="section" id="exp-gather">The gather</Title>
-            <RouteLink to={routes.quality(app, `experiments/${x.id}/cases`)}>{casesCount(x.cases)}</RouteLink>
+            <Title level="section" id="exp-gather">Case selection</Title>
+            <RouteLink to={routes.quality(app, `experiments/${x.id}/cases`)}>{casesCount(x.cases)} →</RouteLink>
           </div>
           <GatherLine x={x} asOf={view.asOf} />
         </section>
       </div>
 
-      <section className={s.block} aria-labelledby="exp-evidence">
-        <Title level="section" id="exp-evidence">Is it getting better</Title>
-        <div className={s.halves}>
-          <div className={s.half}>
-            {view.scorecard ? <ScorecardTable app={app} sc={view.scorecard} decides={x.decides} title={`Run ${view.scorecard.run}, on the ${x.cases.tuning !== undefined ? `${x.cases.tuning} ` : ''}tuning cases`} onRun={() => { const r = view.runs.find((k) => k.kind === 'run' && k.number === view.scorecard!.run); if (r) open(`run:${r.id}`); }} /> : <Text as="p" tone="tertiary">Not run yet: Run replays the cases under the base and each candidate.</Text>}
-            <div className={s.confirmBand}>
-              <Label>Confirmation cases</Label>
-              {view.confirmation
+      <section className={s.qCard} aria-labelledby="exp-evidence">
+        <div className={s.qCardHead}>
+          <Title level="section" id="exp-evidence">Candidate comparison</Title>
+        </div>
+        <div className={s.qCardBody}>
+          <div className={s.halves}>
+            <div className={s.half}>
+              {view.scorecard ? <ScorecardTable app={app} sc={view.scorecard} decides={x.decides} title={`Run ${view.scorecard.run} · ${x.cases.tuning !== undefined ? `${x.cases.tuning} ` : ''}tuning cases`} onRun={() => { const r = view.runs.find((k) => k.kind === 'run' && k.number === view.scorecard!.run); if (r) open(`run:${r.id}`); }} /> : <Text as="p" tone="tertiary">Not run yet: Run replays the cases under the base and each candidate.</Text>}
+              <div className={s.confirmBand}>
+                <Label>Confirmation cases</Label>
+                {view.confirmation
+                  ? (
+                    <>
+                      <Text as="p" size="sm" tone={view.confirmation.green ? 'ok' : 'warn'}>
+                        Confirmed <Time form="relative" at={view.confirmation.at} now={view.asOf} size="sm" />{view.confirmation.green === undefined ? '.' : view.confirmation.green ? ': passing on every deciding eval, and at or above baseline.' : ': below threshold on one or more deciding evals.'}
+                      </Text>
+                      <ScorecardTable app={app} sc={view.confirmation} decides={x.decides} title={`Confirmation (${x.cases.confirmation ?? 0} cases)`} compact />
+                    </>
+                  )
+                  : <Text as="p" size="sm" tone="tertiary">Not confirmed yet. {x.cases.confirmation !== undefined ? `${x.cases.confirmation} ${x.cases.confirmation === 1 ? 'case is' : 'cases are'}` : 'Confirmation cases are'} held back; Confirm grades them once when a candidate looks ready.</Text>}
+              </div>
+            </div>
+            <div className={s.half}>
+              <Label>Score by run</Label>
+              <Text as="p" size="xs" tone="tertiary">Per target eval: baseline mean (dashed) vs. top candidate across runs.</Text>
+              {view.lineage[0]?.points.length
                 ? (
-                  <>
-                    <Text as="p" size="sm" tone={view.confirmation.green ? 'ok' : 'warn'}>
-                      Confirmed <Time form="relative" at={view.confirmation.at} now={view.asOf} size="sm" />{view.confirmation.green === undefined ? '.' : view.confirmation.green ? ': green on every deciding eval, and at or over the base.' : ': not green on every deciding eval.'}
-                    </Text>
-                    <ScorecardTable app={app} sc={view.confirmation} decides={x.decides} title={`On the ${x.cases.confirmation !== undefined ? `${x.cases.confirmation} ` : ''}confirmation cases`} compact />
-                  </>
+                  <div className={s.lineages}>
+                    {view.lineage.map((l) => <Lineage key={l.eval} evalName={l.eval} points={l.points} threshold={x.decides.find((d) => d.eval === l.eval)?.threshold} />)}
+                  </div>
                 )
-                : <Text as="p" size="sm" tone="tertiary">Not confirmed yet. {x.cases.confirmation !== undefined ? `${x.cases.confirmation} ${x.cases.confirmation === 1 ? 'case is' : 'cases are'}` : 'The confirmation cases are'} held back; Confirm grades them once, when a candidate looks like the winner.</Text>}
+                : <Text as="p" size="sm" tone="tertiary">No runs recorded yet.</Text>}
             </div>
           </div>
-          <div className={s.half}>
-            <Label>Across the runs</Label>
-            <Text as="p" size="xs" tone="tertiary">Per deciding eval, the base’s mean (dashed) and the best candidate’s in each run: rising means the tweaks are working.</Text>
-            {view.lineage[0]?.points.length
-              ? (
-                <div className={s.lineages}>
-                  {view.lineage.map((l) => <Lineage key={l.eval} evalName={l.eval} points={l.points} threshold={x.decides.find((d) => d.eval === l.eval)?.threshold} />)}
-                </div>
-              )
-              : <Text as="p" size="sm" tone="tertiary">No run yet.</Text>}
-          </div>
         </div>
       </section>
 
-      <section className={s.block} aria-labelledby="exp-runs">
-        <div className={s.blockHead}>
-          <Title level="section" id="exp-runs">Runs</Title>
-          <Text size="xs" tone="tertiary">newest first · a run opens its grid</Text>
+      <section className={s.qCard} aria-labelledby="exp-runs">
+        <div className={s.qCardHead}>
+          <Title level="section" id="exp-runs">Run history</Title>
+          <Text size="xs" tone="tertiary">newest first · click a run to open its case matrix</Text>
         </div>
-        <Explain label="Run"><Terms items={[['Run', EXPLAIN.run], ['Replay', EXPLAIN.replay]]} /></Explain>
-        <RunsList runs={view.runs} onOpen={(id) => open(`run:${id}`)} asOf={view.asOf} label="The run history" />
+        <div className={s.qCardBody}>
+          <RunsList runs={view.runs} onOpen={(id) => open(`run:${id}`)} asOf={view.asOf} label="The run history" />
+        </div>
       </section>
 
-      <section className={s.block} aria-labelledby="exp-decides">
-        <Title level="section" id="exp-decides">The deciding evals</Title>
-        <ul className={s.usedList}>
-          {x.decides.map((d) => (
-            <li key={d.eval} className={s.usedItem}>
-              <RouteLink to={routes.quality(app, `evals/${d.eval}`)}>{d.eval}</RouteLink>
-              <Text size="xs" tone="tertiary">{decidingWords(d)}</Text>
-            </li>
-          ))}
-        </ul>
+      <section className={s.qCard} aria-labelledby="exp-decides">
+        <div className={s.qCardHead}>
+          <Title level="section" id="exp-decides">Target evals &amp; weights</Title>
+        </div>
+        <div className={s.qCardBody}>
+          <ul className={s.usedList}>
+            {x.decides.map((d) => (
+              <li key={d.eval} className={s.usedItem}>
+                <RouteLink to={routes.quality(app, `evals/${d.eval}`)}>{d.eval}</RouteLink>
+                <Text size="xs" tone="tertiary">{decidingWords(d)}</Text>
+              </li>
+            ))}
+          </ul>
+        </div>
       </section>
-
-      <Recipes
-        id="exp-recipes"
-        title="Every verb, as the CLI says it"
-        note="The verbs above call these; writing a candidate's overlay or changing the evals that decide is the CLI's alone."
-        lines={[
-          { what: 'Run', line: recipes.runExperiment(app, x.id, live.map((c) => c.id), x.decides.map((d) => d.eval)) },
-          { what: 'Confirm', line: recipes.confirm(app, x.id) },
-          ...(best ? [{ what: 'Promote', line: recipes.promote(app, x.id, best) }] : []),
-          { what: 'Abandon', line: recipes.abandon(app, x.id) },
-          { what: 'A new candidate', line: recipes.newCandidate(app, x.id) },
-        ]}
-      />
 
       <Drawer open={peek?.kind === 'form'} onClose={() => qs.close(PEEK)}>
         <DrawerHead kind="Experiment" title="Run" />
@@ -282,16 +304,27 @@ export function decidingWords(d: DecidingEval): string {
   return parts.join(' · ');
 }
 
-/** The gather in plain words: its condition (where the view carries it), its bounds, the cases kept, when it last ran, what is new. */
+/** Case selection structured summary: match rule, scope bounds, and tuning/confirmation split. */
 export function GatherLine({ x, asOf }: { x: ExperimentView['experiment']; asOf: string }) {
   const g = x.gather;
-  if (!g) return <Text as="p" size="sm" tone="tertiary">No gather: the experiment saves no find-matches query.</Text>;
-  const kept = x.cases.tuning !== undefined && x.cases.confirmation !== undefined ? `; ${x.cases.tuning} kept for tuning and ${x.cases.confirmation} held back to confirm` : '';
-  const since = g.newSince > 0 ? `, ${g.newSince} new ${g.newSince === 1 ? 'match' : 'matches'} since` : ', nothing new since';
+  if (!g) return <Text as="p" size="sm" tone="tertiary">Manual case set (no saved match query).</Text>;
   return (
-    <Text as="p" size="sm" tone="secondary">
-      {g.when ? `When ${whenWords(g.when)} (${g.eval})` : `Where ${g.eval} matches`}, over {boundsWords(g.bounds)}{kept}; {g.lastAt ? <>gathered <Time form="relative" at={g.lastAt} now={asOf} size="sm" />{since}</> : `never gathered yet${since}`}.
-    </Text>
+    <dl className={s.specGridCompact}>
+      <dt><Label>Match rule</Label></dt>
+      <dd><Text size="xs" tone="secondary">{g.when ? `when ${whenWords(g.when)} (${g.eval})` : g.eval}</Text></dd>
+      <dt><Label>Scope</Label></dt>
+      <dd><Text size="xs" tone="secondary">{boundsWords(g.bounds)}</Text></dd>
+      <dt><Label>Dataset</Label></dt>
+      <dd>
+        <Text size="xs" tone="secondary" tnum>
+          {x.cases.tuning !== undefined && x.cases.confirmation !== undefined
+            ? `${x.cases.tuning} tuning · ${x.cases.confirmation} confirmation · `
+            : ''}
+          {g.lastAt ? <>gathered <Time form="relative" at={g.lastAt} now={asOf} size="xs" /></> : 'not gathered yet'}
+          {g.newSince > 0 ? ` · ${g.newSince} new ${g.newSince === 1 ? 'match' : 'matches'}` : ''}
+        </Text>
+      </dd>
+    </dl>
   );
 }
 
@@ -377,7 +410,7 @@ function CandidatePeek({ app, c, base }: { app: string; c: Candidate; base: stri
       <DrawerSection>
         <Text as="p" size="sm" tone="secondary">{c.id}, by {c.by}: “{c.note}”. {c.changes.length} {c.changes.length === 1 ? 'key differs' : 'keys differ'} from <EntityRef kind="revision" app={app} id={base} />; {c.runs.length > 0 ? `in ${c.runs.length === 1 ? 'run' : 'runs'} ${listWords(c.runs.map(String))}, its best delta ${c.best !== undefined ? (c.best >= 0 ? '+' : '−') + Math.abs(c.best).toFixed(2) : 'unknown'}` : 'not run yet'}.</Text>
       </DrawerSection>
-      <DrawerSection title="Its overlay">
+      <DrawerSection title="Config overrides">
         <Changes changes={c.changes} />
         <Text as="p" size="xs" tone="tertiary">Immutable: a tweak is a new candidate, so every run keeps describing what it ran.</Text>
       </DrawerSection>

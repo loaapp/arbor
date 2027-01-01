@@ -151,11 +151,9 @@ describe('the app level\'s shell: the rail\'s count and the thin operations bar'
     expect(bar()).toBeNull();
   });
 
-  it.each(['sessions', 'deployments', 'revisions', 'spend', 'settings'])('%s has the thin bar above its page, a link to Operations', async (page) => {
+  it.each(['sessions', 'deployments', 'revisions', 'spend', 'settings'])('%s draws no shell operations bar above its page header (the rail counts what waits)', async (page) => {
     renderAt(`/apps/support/${page}`);
-    const text = await screen.findByText('Operations →', {}, { timeout: 4000 });
-    const link = text.closest('a')!;
-    expect(link.getAttribute('href')).toBe(href('/apps/support/operations'));
-    expect(link.textContent).toContain('3 need you');
+    await screen.findByRole('link', { name: /^Operations\s*3$/ }, { timeout: 4000 });
+    expect(bar()).toBeNull();
   });
 });

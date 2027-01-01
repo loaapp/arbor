@@ -1,18 +1,20 @@
-// The environment's Settings as an operator meets it: on the mock, the head
-// (the page's name, where the configuration came from in words, the intro, no
-// verbs), the tabs (Model providers, Prices, Connections, Access, Secrets,
-// Tunables, Modules; URL-addressable as ?tab=, keyboard-operable), each tab's
-// intro, its counter naming what it counts, its rows and its change guide; the
-// search across the tabs; a path under /settings opening its tab with its row
-// marked; an open breaker on its model provider; on the API source, the node's
-// views/settings.
+// Environment › Settings (5-Tab Workbench: Models & Pricing · Connections ·
+// Secrets · Access · Runtime): the Unified PageHead, 5-tab strip with inline
+// filter, Provider cards + Provider Inspector Drawer, filterable single-line
+// Prices table, Connections cards + Recipe Drawer, Secrets Vault Ledger + Add
+// Secret Drawer, Access Audiences + 2-column People/Invites split, Runtime
+// Tunables + Tunable Inspector Drawer + Modules & feature flags, URL deep-link
+// compatibility (?tab=prices, ?tab=tunables, /settings/providers/anthropic,
+// /settings/tunables/runtime.lease_ttl, /settings/reference), and API source.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import envSettings from '../../../data/api/__fixtures__/views-settings.json';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Route, Router } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
-import { EnvSettings, EnvSettingsBody, INTRO, TABS, bootWords, contentsOf, counterWords, countsOf, matcher, perMillion, tabOf, targetOf } from '../Settings';
+import {
+  EnvSettings, EnvSettingsBody, INTRO, TABS, bootWords, contentsOf, counterWords, countsOf, matcher, perMillion, tabOf, targetOf,
+} from '../Settings';
 import { envSettingsView } from '../../../data/mock/settings';
 import { resetLiveEnvMock } from '../../../data/mock/env';
 import type { EnvSettingsView } from '../../../data/settingsViews';
@@ -32,33 +34,30 @@ function renderAt(path: string, search: string) {
 }
 
 function renderView(view: EnvSettingsView, child?: string, search = '') {
-  // the browser's location (jsdom's): useQueryState's set merges into the window's query, so a tab and a drawer both hold
   window.history.replaceState(null, '', `/settings${search}`);
   return render(<Router><EnvSettingsBody view={view} child={child} /></Router>);
 }
 
 const tab = (name: RegExp) => screen.getByRole('tab', { name });
 
-/** Escape, and the drawer gone (its close is the history's back, which lands a moment later). */
 async function escape() {
   fireEvent.keyDown(document, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 }
 
-/** Opens the tab's change guide, reads its commands, closes it. */
-async function guide(title: string): Promise<string[]> {
-  fireEvent.click(screen.getByRole('button', { name: 'How do I change this?' }));
-  const dialog = screen.getByRole('dialog', { name: title });
+async function guide(buttonLabel: string, dialogTitle: string): Promise<string[]> {
+  fireEvent.click(screen.getByRole('button', { name: buttonLabel }));
+  const dialog = screen.getByRole('dialog', { name: dialogTitle });
   const lines = Array.from(dialog.querySelectorAll('code'), (c) => c.textContent ?? '');
   await escape();
   return lines;
 }
 const choose = (name: RegExp) => fireEvent.click(tab(name));
 
-describe('the environment Settings on the mock', () => {
+describe('the environment Settings 5-tab workbench on the mock', () => {
   beforeEach(() => resetLiveEnvMock());
 
-  it('the head: the page\'s name, its health, where the configuration came from in words, the intro, no verbs', async () => {
+  it('the head: the page\'s name, where the configuration came from in words, the intro, no verbs', async () => {
     renderAt('/settings', '?source=mock');
     const title = await screen.findByRole('heading', { level: 1, name: 'Settings' });
     const header = title.closest('header')!;
@@ -67,7 +66,6 @@ describe('the environment Settings on the mock', () => {
     expect(facts).toHaveLength(4);
     expect(facts[0]).toMatch(/^started from \/etc\/arbor\/local\.settings\.yaml 4\s?d ago$/);
     expect(facts[1]).toMatch(/^last changed 5\s?h ago by richard: the tunable loop\.max_calls$/);
-    // the node's public origin (views/settings source.public_url)
     expect(facts[2]).toBe('public URL https://arbor.example');
     expect(facts[3]).toBe('version 0.1.0-dev.1');
     expect(within(header).getByRole('note').textContent).toBe(INTRO);
@@ -82,135 +80,120 @@ describe('the environment Settings on the mock', () => {
     expect(screen.getByText(/^started from its flags and environment variables \(no settings file\)/)).toBeTruthy();
   });
 
-  it('the tabs: their order and names, each count, the hazard marks; the first chosen; the panel named by its tab', async () => {
+  it('the 5 workbench tabs: order, counts, hazard marks; first chosen; panel named by its tab', async () => {
     renderAt('/settings', '?source=mock');
     const list = await screen.findByRole('tablist', { name: 'Settings' });
     const tabs = within(list).getAllByRole('tab');
-    expect(tabs.map((t) => t.firstChild!.textContent)).toEqual(['Model providers', 'Prices', 'Connections', 'Access', 'Secrets', 'Tunables', 'Modules']);
-    expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false', 'false']);
-    // roving tabindex: only the chosen tab is in the tab order
-    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1', '-1', '-1']);
+    expect(tabs.map((t) => t.firstChild!.textContent)).toEqual(['Models & Pricing', 'Connections', 'Secrets', 'Access', 'Runtime']);
+    expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false', 'false']);
+    expect(tabs.map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1']);
     const c = contentsOf(envSettingsView());
-    expect(c.providers.count).toBe(4);
-    expect(c.prices.hazard).toBe('1 model with no price');
+    expect(c.models.count).toBe(4);
+    expect(c.models.hazard).toBe('1 model with no price');
     expect(c.access.hazard).toBe('1 invite lapsing within a day');
-    expect(c.tunables.hazard).toBe('1 tunable not yet on every node');
-    expect(c.modules.hazard).toBeUndefined();
-    expect(within(tab(/^Prices/)).getByText('1 model with no price')).toBeTruthy();
+    expect(c.runtime.hazard).toBe('1 tunable not yet on every node');
+    expect(within(tab(/^Models & Pricing/)).getByText('1 model with no price')).toBeTruthy();
     const panel = screen.getByRole('tabpanel');
     expect(panel.getAttribute('aria-labelledby')).toBe(tabs[0]!.id);
   });
 
-  it('each tab: its intro, a counter that names what it counts, its rows, its change guide', async () => {
+  it('each workbench tab: Provider cards + Prices table, Access split, Runtime Tunables + Modules, and CLI guides', async () => {
     renderView(envSettingsView());
-    // Model providers: the tab's intro is the page's look, a note, no more than two sentences
-    const intro = screen.getByRole('tabpanel').querySelector('[role="note"]')!;
-    expect(intro.textContent).toMatch(/^A model provider is a service the nodes call to run models/);
-    expect(intro.textContent!.split(/(?<=\.) /)).toHaveLength(2);
-    expect(screen.getByText('4 model providers')).toBeTruthy();
+    // Models & Pricing: Provider cards + filterable single-line Prices table
     const providers = screen.getByRole('list', { name: 'Model providers' });
     expect(within(providers).getAllByRole('listitem')).toHaveLength(4);
     expect(within(providers).getByText('${CF_AIG_TOKEN}')).toBeTruthy();
     expect(within(providers).getByText('secret:anthropic-key')).toBeTruthy();
     expect(within(providers).queryByText('Calls failing')).toBeNull();
-    // the lines that change it are in the change guide, not on the page
-    expect(screen.queryByText('arbor admin provider refresh cf')).toBeNull();
-    expect(await guide('Change the model providers')).toContain('arbor admin provider refresh cf');
-    // the price sheet is its own tab, its explanation readable
-    choose(/^Prices/);
-    expect(screen.getByText(/dollars per million tokens/).className).not.toMatch(/tertiary|secondary/);
-    expect(await guide('Change the prices')).toEqual(expect.arrayContaining(['arbor admin price get > prices.yaml', 'arbor admin price set prices.yaml']));
-    expect(screen.getByText('8 models priced, 1 not')).toBeTruthy();
-    expect(within(screen.getByRole('table', { name: 'Prices' })).getByText('nothing: unpriced')).toBeTruthy();
-    // Access
+    expect(within(screen.getByRole('table', { name: 'Prices' })).getByText('unpriced')).toBeTruthy();
+    expect(await guide('Providers CLI', 'Change the model providers')).toContain('arbor admin provider refresh cf');
+    expect(await guide('Price sheet CLI', 'Change the prices')).toEqual(
+      expect.arrayContaining(['arbor admin price get > prices.yaml', 'arbor admin price set prices.yaml']),
+    );
+
+    // Clicking a Provider card opens the Provider Inspector Drawer with models & CLI commands
+    fireEvent.click(within(providers).getAllByText('anthropic')[0]!);
+    const pDialog = screen.getByRole('dialog', { name: 'anthropic' });
+    expect(within(pDialog).getByText('claude-sonnet-5')).toBeTruthy();
+    expect(within(pDialog).getByText(/arbor admin provider refresh anthropic/)).toBeTruthy();
+    await escape();
+
+    // Access: Audiences table + 2-column People | Pending invites tables
     choose(/^Access/);
     expect(within(screen.getByRole('table', { name: 'Audiences' })).getAllByText('operator')).toHaveLength(2);
-    expect(within(screen.getByRole('list', { name: 'Pending invites' })).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(screen.getByRole('table', { name: 'People' })).getAllByRole('row')).toHaveLength(5);
+    expect(within(screen.getByRole('table', { name: 'Pending invites' })).getAllByRole('row')).toHaveLength(3);
     expect(screen.getByText(/^\d+ audiences · \d+ (person|people) · 2 invites$/)).toBeTruthy();
-    // the scopes are a code list, never a row of badges
-    expect(within(screen.getByRole('table', { name: 'Audiences' })).getAllByRole('list').length).toBeGreaterThan(0);
-    const access = await guide('Change who may sign in');
+    const access = await guide('How do I change this?', 'Change who may sign in');
     expect(access[0]).toMatch(/^--operator-audiences employee,service --audience-scopes partner=/);
     expect(access[1]).toBe('arbor admin identity invite --audience employee --name "<name>"');
-    // Tunables: what a tunable is; the CLI lines that set and unset one
-    choose(/^Tunables/);
-    expect(screen.getByText(/^A tunable is a setting of the nodes themselves/)).toBeTruthy();
-    expect(within(screen.getByRole('table', { name: 'Tunables' })).getByText(/local-1, local-2 still run 30s/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'How do I change this?' }));
-    const tunables = screen.getByRole('dialog', { name: 'Set a tunable' });
-    expect(within(tunables).getByText('arbor admin tunable set runtime.idle_hibernate 10m0s')).toBeTruthy();
-    expect(within(tunables).getByText('arbor admin tunable unset runtime.idle_hibernate')).toBeTruthy();
+
+    // Runtime: Tunables table + Tunable Inspector Drawer + Modules & Runtime feature flags
+    choose(/^Runtime/);
+    const tunablesTable = screen.getByRole('table', { name: 'Tunables' });
+    expect(within(tunablesTable).getByText('2 drifted')).toBeTruthy();
+    expect(await guide('Tunables CLI', 'Set a tunable')).toEqual(
+      expect.arrayContaining(['arbor admin tunable set runtime.idle_hibernate 10m0s', 'arbor admin tunable unset runtime.idle_hibernate']),
+    );
+    // Clicking a drifted tunable row opens its Tunable Inspector Drawer with node drift & CLI commands
+    fireEvent.click(within(tunablesTable).getByText('runtime.lease_ttl'));
+    const tDialog = screen.getByRole('dialog', { name: 'runtime.lease_ttl' });
+    expect(within(tDialog).getByText('local-1')).toBeTruthy();
+    expect(within(tDialog).getAllByText(/still running 30s/)).toHaveLength(2);
+    expect(within(tDialog).getByText('arbor admin tunable set runtime.lease_ttl 45s')).toBeTruthy();
     await escape();
-    // Modules
-    choose(/^Modules/);
-    expect(screen.getByText(/^A resource module is a capability built into Arbor/)).toBeTruthy();
-    expect(screen.getByText(`${envSettingsView().reference.modules.length} modules`)).toBeTruthy();
-    expect(await guide('Change the modules')).toContain('--http-allow 10.20.0.0/16,orders.internal:8443');
+
+    expect(screen.getByRole('table', { name: 'Modules' })).toBeTruthy();
+    expect(await guide('Modules CLI', 'Change the modules')).toContain('--http-allow 10.20.0.0/16,orders.internal:8443');
   });
 
-  it('the change guide: a secondary button beside the counter opens the drawer (in the URL), focus moves in, Escape closes it and focus returns', async () => {
-    renderView(envSettingsView());
-    const button = screen.getByRole('button', { name: 'How do I change this?' });
-    button.focus();
-    fireEvent.click(button);
-    expect(window.location.search).toMatch(/peek=change%3Aproviders|peek=change:providers/);
-    const dialog = screen.getByRole('dialog', { name: 'Change the model providers' });
-    expect(dialog.contains(document.activeElement)).toBe(true);
-    // one sentence on how it is changed, then the steps, each a sentence and its command to copy
-    expect(within(dialog).getByText(/^A model provider is added or changed with the Arbor CLI/)).toBeTruthy();
-    expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
-    await escape();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'How do I change this?' }));
-  });
-
-  it('the tabs changed in place (Connections, Secrets) have no change guide', () => {
+  it('the tabs changed in place (Connections, Secrets) have no CLI change guide', () => {
     renderView(envSettingsView(), undefined, '?tab=connections');
-    expect(screen.queryByRole('button', { name: 'How do I change this?' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /How do I change this\?|CLI/ })).toBeNull();
     choose(/^Secrets/);
-    expect(screen.queryByRole('button', { name: 'How do I change this?' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /How do I change this\?|CLI/ })).toBeNull();
   });
 
-  it('the tabs by keyboard: the arrow keys, Home and End move and choose; the choice is the URL\'s ?tab=', () => {
+  it('the tabs by keyboard and legacy ?tab= aliases', () => {
     renderView(envSettingsView());
-    const first = tab(/^Model providers/);
-    // the choice is the URL's ?tab= (the tab chosen is read back from the query)
+    const first = tab(/^Models & Pricing/);
     fireEvent.keyDown(first, { key: 'ArrowRight' });
-    expect(tab(/^Prices/).getAttribute('aria-selected')).toBe('true');
-    fireEvent.keyDown(tab(/^Prices/), { key: 'End' });
-    expect(tab(/^Modules/).getAttribute('aria-selected')).toBe('true');
-    fireEvent.keyDown(tab(/^Modules/), { key: 'ArrowRight' });
-    expect(tab(/^Model providers/).getAttribute('aria-selected')).toBe('true');
-    fireEvent.keyDown(tab(/^Model providers/), { key: 'ArrowLeft' });
-    expect(tab(/^Modules/).getAttribute('aria-selected')).toBe('true');
-    fireEvent.keyDown(tab(/^Modules/), { key: 'Home' });
-    expect(tab(/^Model providers/).getAttribute('aria-selected')).toBe('true');
-    expect(tabOf('tunables', undefined)).toBe('tunables');
+    expect(tab(/^Connections/).getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(tab(/^Connections/), { key: 'End' });
+    expect(tab(/^Runtime/).getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(tab(/^Runtime/), { key: 'ArrowRight' });
+    expect(tab(/^Models & Pricing/).getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(tab(/^Models & Pricing/), { key: 'ArrowLeft' });
+    expect(tab(/^Runtime/).getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(tab(/^Runtime/), { key: 'Home' });
+    expect(tab(/^Models & Pricing/).getAttribute('aria-selected')).toBe('true');
+    expect(tabOf('tunables', undefined)).toBe('runtime');
+    expect(tabOf('modules', undefined)).toBe('runtime');
+    expect(tabOf('prices', undefined)).toBe('models');
+    expect(tabOf('providers', undefined)).toBe('models');
     expect(tabOf('nonsense', 'access')).toBe('access');
-    expect(tabOf(null, undefined)).toBe('providers');
-    expect(TABS).toEqual(['providers', 'prices', 'connections', 'access', 'secrets', 'tunables', 'modules']);
+    expect(tabOf(null, undefined)).toBe('models');
+    expect(TABS).toEqual(['models', 'connections', 'secrets', 'access', 'runtime']);
   });
 
-  it('a ?tab= in the URL opens its tab', () => {
+  it('a ?tab= in the URL (including ?tab=tunables) opens its workbench tab', () => {
     renderView(envSettingsView(), undefined, '?tab=tunables');
-    expect(tab(/^Tunables/).getAttribute('aria-selected')).toBe('true');
+    expect(tab(/^Runtime/).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('table', { name: 'Tunables' })).toBeTruthy();
   });
 
-  it('the search works across the tabs: each tab says how many match, and a tab with none points at the ones with some', () => {
+  it('the inline search filters across the 5 tabs and points empty tabs to matching ones', () => {
     renderView(envSettingsView());
     fireEvent.change(screen.getByRole('textbox', { name: 'Find a setting' }), { target: { value: 'anthropic' } });
     expect(within(screen.getByRole('list', { name: 'Model providers' })).getAllByRole('listitem')).toHaveLength(1);
-    expect(screen.getByText('1 of 4 model providers')).toBeTruthy();
-    expect(within(tab(/^Prices/)).getByText('3')).toBeTruthy();
+    expect(within(screen.getByRole('table', { name: 'Prices' })).getAllByRole('row')).toHaveLength(4);
     expect(within(tab(/^Access/)).getByText('0')).toBeTruthy();
     choose(/^Access/);
     expect(screen.getByText('Nothing here matches. Matches in')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Prices (3)' }));
-    expect(tab(/^Prices/).getAttribute('aria-selected')).toBe('true');
-    expect(within(screen.getByRole('table', { name: 'Prices' })).getAllByRole('row')).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: 'Models & Pricing (4)' }));
+    expect(tab(/^Models & Pricing/).getAttribute('aria-selected')).toBe('true');
     const counts = countsOf(envSettingsView(), matcher('anthropic'));
-    expect(counts).toMatchObject({ providers: 1, prices: 3, access: 0 });
-    expect(counts.connections).toBeUndefined();
+    expect(counts).toMatchObject({ models: 4, access: 0, runtime: 0 });
   });
 
   it('counters name what they count and match what is listed', () => {
@@ -219,22 +202,23 @@ describe('the environment Settings on the mock', () => {
     expect(counterWords(2, 5, 'person', 'people')).toBe('2 of 5 people');
   });
 
-  it('a path under /settings opens its tab and marks its row: the attention\'s link to a model provider lands on it', () => {
-    expect(targetOf('providers/anthropic')).toEqual({ tab: 'providers', row: 'anthropic' });
-    expect(targetOf('reference')).toEqual({ tab: 'modules' });
+  it('a path under /settings opens its workbench tab and marks its card or row', () => {
+    expect(targetOf('providers/anthropic')).toEqual({ tab: 'models', kind: 'provider', row: 'anthropic' });
+    expect(targetOf('tunables/runtime.lease_ttl')).toEqual({ tab: 'runtime', kind: 'tunable', row: 'runtime.lease_ttl' });
+    expect(targetOf('reference')).toEqual({ tab: 'runtime' });
     expect(targetOf('nowhere')).toEqual({});
     renderView(envSettingsView(), 'providers/anthropic');
     const marked = screen.getByRole('list', { name: 'Model providers' }).querySelectorAll('[data-mark]');
     expect(Array.from(marked, (m) => m.textContent!.slice(0, 9))).toEqual(['anthropic']);
   });
 
-  it('an open breaker: its model provider says its calls are failing, and its tab carries the mark', () => {
+  it('an open breaker: its model provider card says its calls are failing, and Models & Pricing carries the hazard mark', () => {
     const v = envSettingsView();
     const open: EnvSettingsView = { ...v, providers: v.providers.map((p) => (p.name === 'anthropic' ? { ...p, breaker: { state: 'open', since: v.asOf } } : p)) };
-    expect(contentsOf(open).providers.hazard).toBe('anthropic: calls failing (circuit open)');
+    expect(contentsOf(open).models.hazard).toContain('anthropic: calls failing (circuit open)');
     renderView(open);
     expect(within(screen.getByRole('list', { name: 'Model providers' })).getByText('Calls failing')).toBeTruthy();
-    expect(within(tab(/^Model providers/)).getByText('anthropic: calls failing (circuit open)')).toBeTruthy();
+    expect(within(tab(/^Models & Pricing/)).getByText(/anthropic: calls failing \(circuit open\)/)).toBeTruthy();
   });
 
   it('helpers: the matcher and a price', () => {
@@ -248,18 +232,22 @@ describe('the environment Settings on the mock', () => {
 describe('the environment Settings on the API source', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('reads the node\'s views/settings and draws the page on it: the boot file, the sections, the recipes on the environment\'s name', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(envSettings), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  it('reads the node\'s views/settings and draws the 5-tab workbench on it', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/v1/admin/recipes')) return new Response(JSON.stringify({ callback: { path: ['/v1', 'connections', 'callback'].join('/') }, recipes: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (url.includes('/v1/admin/secrets')) return new Response(JSON.stringify({ scope: 'env', secrets: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify(envSettings), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
     renderAt('/settings', '?source=api&tab=modules');
     expect(await screen.findByRole('tablist', { name: 'Settings' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
     expect(screen.getByText('examples/settings/cloudflare-ai-gateway.yaml')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'How do I change this?' }));
-    expect(within(screen.getByRole('dialog')).getByText('arbor settings schema --env local')).toBeTruthy();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    choose(/^Tunables/);
+    expect(tab(/^Runtime/).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('table', { name: 'Tunables' })).toBeTruthy();
-    expect(new URL(String(fetchSpy.mock.calls[0]![0]), 'http://console.test').pathname).toBe('/v1/admin/views/settings');
+    fireEvent.click(screen.getByRole('button', { name: 'Modules CLI' }));
+    expect(within(screen.getByRole('dialog')).getByText('arbor settings schema --env local')).toBeTruthy();
+    expect(fetchSpy.mock.calls.some(([u]) => new URL(String(u), 'http://console.test').pathname === '/v1/admin/views/settings')).toBe(true);
   });
 });

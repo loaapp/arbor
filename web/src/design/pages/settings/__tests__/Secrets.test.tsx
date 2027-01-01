@@ -101,14 +101,14 @@ describe('Secrets on the mock', () => {
     await waitFor(() => expect(document.querySelector('[data-secret="env/github-client"]')).toBeNull());
   });
 
-  it('on the environment\'s Settings, its own tab after Access, counted by name', async () => {
+  it('on the environment\'s Settings, its own Secrets vault tab after Connections, counted by name', async () => {
     const { hook, searchHook } = memoryLocation({ path: '/settings?source=mock&tab=secrets' });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={qc}><Router hook={hook} searchHook={searchHook}><Route path="/:page"><EnvSettings /></Route></Router></QueryClientProvider>);
-    await screen.findByRole('list', { name: 'Secrets' });
-    const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(tabs.findIndex((t) => t?.startsWith('Secrets'))).toBe(tabs.findIndex((t) => t?.startsWith('Access')) + 1);
-    expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Secrets');
+    await screen.findByRole('table', { name: 'Secrets' });
+    const tabs = screen.getAllByRole('tab').map((t) => t.firstChild?.textContent);
+    expect(tabs.indexOf('Secrets')).toBe(tabs.indexOf('Connections') + 1);
+    expect(screen.getByRole('tab', { selected: true }).firstChild!.textContent).toBe('Secrets');
     expect(screen.getByText(/^\d+ secrets?$/)).toBeTruthy();
   });
 });

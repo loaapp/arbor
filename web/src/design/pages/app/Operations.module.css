@@ -1,97 +1,388 @@
 /*
- * An app's Operations (Operations.tsx), on the session Overview's template (pages/session/Overview.module.css has the long
- * form): the kit's head, needs me on its surface, the band of the sessions beside the cards, then the ways out. Space sets the
- * blocks apart; lists are ruled between their rows (--row-edge), never above the first or under the last.
+ * App › Operations (Operations.tsx):
+ *   1) PageHead introduction + live fact chips (including staged draft chip).
+ *   2) 4-cell Aggregate Operational Telemetry Deck (Intraday Pulse, Fleet Load,
+ *      Throughput, Reliability).
+ *   3) Ruler-straight 6-column single-line "Needs me" Triage Ledger + ?peek=
+ *      Inspector Drawer.
+ *   Also retains styles for the exported `NeedsList` atom used inside the Apps
+ *   and Sessions drawers.
  */
 
 .page {
   container: operations / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-10);
+  gap: var(--space-5);
   min-width: 0;
   max-width: var(--width-page);
 }
 
-/* The band: the sessions (2fr, borderless) beside the metrics (3fr), both from the top. */
-.band {
+.parts { display: block; overflow: hidden; }
+.partsIn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  row-gap: var(--space-05);
+  margin-inline-start: calc(var(--space-4) * -1);
+}
+.partsIn > *::before {
+  content: "·";
+  display: inline-block;
+  width: var(--space-4);
+  text-align: center;
+  color: var(--ink-mute);
+  text-decoration: none;
+}
+
+/* ============================================================================
+ * 4-CELL AGGREGATE TELEMETRY DECK
+ * ============================================================================ */
+.telemetryDeck {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  align-items: start;
-  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1.35fr) repeat(3, minmax(0, 1fr));
+  background: var(--panel-surface);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
   min-width: 0;
 }
-.metrics { container: metrics / inline-size; min-width: 0; }
-/* spend at lg's size while the grid is one column, xl once its card has two */
-.cost { --figure-xl: var(--text-2xl); --figure-xl-leading: var(--leading-2xl); }
-@container metrics (min-width: 316px) {
-  .cost { --figure-xl: var(--text-3xl); --figure-xl-leading: var(--leading-3xl); }
+.teleCell {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-inline-start: var(--border-1) solid var(--row-edge);
+  min-width: 0;
 }
-.stat { display: flex; flex-direction: column; flex: 1; gap: var(--space-3); min-width: 0; }
-[data-rows="2"] .stat > :last-child { margin-top: auto; }
-/* the needs-me card's count in the hazard's ink while anything waits */
-.warnInk { color: var(--warn-ink); }
+.teleCell:first-child { border-inline-start: 0; }
 
-/* The hours: a bar an hour across the whole day, the one filling in the accent; the axis's three times under it. */
+.cellTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--leading-xs);
+  white-space: nowrap;
+}
+.metricMain {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-15);
+}
+.bigNum {
+  font-family: var(--font-title);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.okNum { color: var(--ok-ink); }
+.subRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+/* Intraday spend by the hour (00:00 → 24:00) */
 .hours { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-[data-rows="2"] .cost .hours { flex: 1 1 auto; margin-top: 0; }
 .bars { display: block; width: 100%; height: var(--space-8); }
-[data-rows="2"] .cost .bars { flex: 1 1 auto; height: auto; min-height: var(--space-8); }
 .bars rect { fill: var(--ink-mute); }
 .bars rect[data-now] { fill: var(--accent); }
 .bars line { stroke: var(--rule-strong); stroke-width: var(--border-1); }
+.bars [data-slot="hours-grid"],
+.bars [data-slot="hours-peak"],
+.bars [data-slot="hours-curve"],
+.bars [data-slot="hours-caps"] {
+  display: none;
+}
 .axis { display: flex; justify-content: space-between; }
 
-/*
- * The sessions' card, on no surface: no inset at its top or start, so its title sits level with the cards' top edge
- * and its rows on the page's content edge. A row a session on one line, spaced, not ruled (a short list): one grid,
- * each row a subgrid of it, so the states, the participants, the spend and the times line up as columns.
- */
-.sessionsCard { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: 0 calc(var(--space-5) + var(--border-1)) calc(var(--space-5) + var(--border-1)) 0; }
-.cardHead { display: flex; align-items: center; gap: var(--space-2); }
-.sessions {
+/* Proportional 4-state Fleet Load & Reliability SVG meters */
+.meterWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-15);
+  min-width: 0;
+}
+.meterSvg {
+  display: block;
+  width: 100%;
+  height: var(--space-15);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: var(--paper-deep);
+}
+.segRunning { fill: var(--accent); }
+.segWaiting { fill: var(--warn-ink); }
+.segParked { fill: var(--warn-ink); opacity: var(--opacity-disabled); }
+.segIdle { fill: var(--rule-strong); }
+.segOk { fill: var(--ok-ink); }
+.segBad { fill: var(--bad-ink); }
+
+.legendGrid {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+.dotRunning, .dotWaiting, .dotParked, .dotIdle {
+  width: var(--space-15);
+  height: var(--space-15);
+  border-radius: var(--radius-full);
+  flex: none;
+}
+.dotRunning { background: var(--accent); }
+.dotWaiting { background: var(--warn-ink); }
+.dotParked { background: var(--warn-ink); opacity: var(--opacity-disabled); }
+.dotIdle { background: var(--rule-strong); }
+
+/* ============================================================================
+ * "NEEDS ME" SINGLE-LINE TRIAGE LEDGER + INSPECTOR DRAWER
+ * ============================================================================ */
+.triageCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-surface);
+  border: var(--border-1) solid var(--panel-edge);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raise);
+  min-width: 0;
+}
+
+.triageBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-1) solid var(--row-edge);
+}
+.barStart {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.barTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.triageTitle {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-weight: var(--weight-medium);
+  color: var(--ink);
+}
+.barEnd {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.searchBox {
+  width: calc(var(--card-col) + var(--space-16));
+  min-width: var(--card-col);
+}
+
+.tableWrap {
+  padding: 0 var(--space-4);
+  overflow-x: auto;
+  min-width: 0;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+.table th {
+  padding: var(--space-2) var(--space-2);
+  text-align: start;
+  white-space: nowrap;
+  border-bottom: var(--border-1) solid var(--rule-strong);
+}
+.table td {
+  padding: var(--space-2) var(--space-2);
+  vertical-align: middle;
+  white-space: nowrap;
+  border-top: var(--border-1) solid var(--row-edge);
+}
+.table tbody tr:first-child td { border-top: 0; }
+.table th:first-child, .table td:first-child { padding-inline-start: 0; }
+.table th:last-child, .table td:last-child { padding-inline-end: 0; }
+
+.clickRow { cursor: pointer; }
+.clickRow:hover td { background: var(--hover-surface); }
+.groupHeadRow td { background: var(--paper-soft); }
+
+.table td.cDetail {
+  width: 100%;
+  max-width: var(--space-0);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.detailLine {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detailSep {
+  margin-inline: var(--space-15);
+  color: var(--ink-mute);
+}
+.end {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.typeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-15);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+.toneWarn { color: var(--warn-ink); }
+.toneAccent { color: var(--accent-ink); }
+.toneBad { color: var(--bad-ink); }
+.toneMuted { color: var(--ink-soft); }
+
+.actionsGroup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-15);
+}
+
+.groupRowBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  cursor: pointer;
+}
+.groupRowBtn:hover { color: var(--accent-ink); }
+
+.triageFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--paper-soft);
+  border-top: var(--border-1) solid var(--row-edge);
+}
+.emptyState {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-4);
+}
+
+/* Triage Inspector Drawer helpers */
+.drawerPrompt {
+  margin: 0;
+  padding: var(--space-3);
+  background: var(--paper-soft);
+  border: var(--border-1) solid var(--row-edge);
+  border-radius: var(--radius-control);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.kvList {
   margin: 0;
   padding: 0;
   list-style: none;
-  display: grid;
-  /* the label as wide as the widest (shrinking first when short), the id beside it, then the room, then the figures at the right */
-  grid-template-columns: max-content minmax(0, max-content) max-content minmax(0, 1fr) max-content max-content max-content;
-  column-gap: var(--space-2);
-  row-gap: var(--space-2);
+  display: flex;
+  flex-direction: column;
 }
-.srow { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; white-space: nowrap; }
-.sstate { grid-column: 1; display: inline-flex; }
-.sid { grid-column: 3; display: inline-flex; }
-.slink { grid-column: 2; display: inline-flex; min-width: 0; color: inherit; text-decoration: none; border-radius: var(--radius-control); }
-.slink:hover { text-decoration: underline; }
-.speople { grid-column: 5; display: inline-flex; align-items: center; gap: var(--space-1); justify-self: end; padding-inline-start: var(--space-2); color: var(--ink-mute); }
-/* a word for assistive technology only; positioned, so it takes no room */
-.hidden { position: absolute; width: var(--border-1); height: var(--border-1); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.sspent { grid-column: 6; justify-self: end; }
-.swhen { grid-column: 7; justify-self: end; }
-.more {
-  align-self: flex-start;
+.kvItem {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-15);
+  border-top: var(--border-1) solid var(--row-edge);
+}
+.kvItem:first-child { border-top: 0; }
+.drawerFootRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.inlineLink {
+  font-family: var(--font-sans);
+  font-size: inherit;
+  color: var(--accent-ink);
+  text-decoration: none;
+  border-radius: var(--radius-control);
+}
+.inlineLink:hover { text-decoration: underline; }
+.inlineLink:focus-visible, .sessionLink:focus-visible, .actorLink:focus-visible {
+  outline: var(--border-2) solid var(--accent);
+  outline-offset: var(--border-1);
+}
+
+.sessionLink {
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
-  color: var(--accent-ink);
+  font-weight: var(--weight-medium);
+  color: var(--ink);
   text-decoration: none;
 }
-.more:hover { text-decoration: underline; }
-
-/* A block's head: its title at the start, its count or link at the end. */
-.block { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.blockHead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); min-width: 0; }
-.blockHeadStart { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
-
-/* Needs me: the session page's anatomy, an item a row, ruled between items, one grid for the list. */
-.needs { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.waiting {
-  background: var(--paper-soft);
-  border-radius: var(--radius-surface);
-  border-inline-start: var(--border-2) solid var(--warn-ink);
-  padding: var(--space-5);
+.sessionLink:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
 }
+
+.actorLink {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+.actorLink:hover {
+  color: var(--accent-ink);
+  text-decoration: underline;
+}
+
+/* ============================================================================
+ * EXPORTED `NeedsList` STYLES (Used inside Apps & Sessions peek drawers)
+ * ============================================================================ */
 .needsHost { container: needs / inline-size; min-width: 0; }
 .needsList {
   margin: 0;
@@ -110,75 +401,28 @@
   padding-block: var(--space-3);
 }
 .need + .need { border-top: var(--border-1) solid var(--row-edge); }
-.waiting .need:last-child { padding-bottom: 0; }
 .needIcon { display: inline-flex; color: var(--warn-ink); }
 .failed .needIcon { color: var(--bad-ink); }
 .needText { display: flex; flex-direction: column; gap: var(--space-05); min-width: 0; padding-inline-start: var(--space-3); }
 .needLine { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); min-width: 0; }
-/* a held call's prompt is prose of several lines (a push's approval): its line breaks and indents are kept, long paths wrap */
+.needLine .inlineLink { font-size: var(--text-xs); line-height: var(--leading-xs); }
 .prompt { white-space: pre-wrap; overflow-wrap: anywhere; }
-/* a held call's deadline keeps the meta line's right edge */
 .deadline { margin-inline-start: auto; }
 .verbs { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .need .verbs { justify-content: flex-end; justify-self: end; }
 
-.link, .inlineLink {
-  font-family: var(--font-sans);
-  color: var(--accent-ink);
-  text-decoration: none;
-  border-radius: var(--radius-control);
+@container operations (max-width: 960px) {
+  .telemetryDeck { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .teleCell:nth-child(3) { border-inline-start: 0; }
+  .teleCell:nth-child(n + 3) { border-top: var(--border-1) solid var(--row-edge); }
 }
-.link { font-size: var(--text-sm); line-height: var(--leading-sm); }
-.inlineLink { font-size: inherit; }
-.needLine .inlineLink { font-size: var(--text-xs); line-height: var(--leading-xs); }
-.link:hover, .inlineLink:hover, .more:hover { text-decoration: underline; }
-.link:focus-visible, .inlineLink:focus-visible, .slink:focus-visible, .more:focus-visible { outline: var(--border-2) solid var(--accent); outline-offset: var(--border-1); }
-
-/* The ways out: the deployments as a ruled list, then the Revisions line. */
-.fold { display: flex; flex-direction: column; gap: var(--space-6); }
-.deploys {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  column-gap: var(--space-6);
+@container operations (max-width: 560px) {
+  .telemetryDeck { grid-template-columns: minmax(0, 1fr); }
+  .teleCell { border-inline-start: 0; border-top: var(--border-1) solid var(--row-edge); }
+  .teleCell:first-child { border-top: 0; }
 }
-.deploy {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: subgrid;
-  align-items: baseline;
-  padding-block: var(--space-15);
-}
-.deploy + .deploy { border-top: var(--border-1) solid var(--row-edge); }
-.dwhat { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); min-width: 0; }
-.dby, .dwhen { justify-self: end; }
-
-/* At or under 1100: the sessions, then the metrics at the full width. */
-@container operations (max-width: 1100px) {
-  .band { grid-template-columns: minmax(0, 1fr); }
-}
-
-/* Needs me's rows, by the list's own width (the page at 390, the Sessions page's drawer): the icon and kind, then what, then the verbs. */
 @container needs (max-width: 520px) {
   .needsList { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); }
   .needText { grid-column: 1 / -1; padding-inline-start: 0; }
   .need .verbs { grid-column: 1 / -1; justify-content: flex-start; justify-self: start; }
-}
-
-/* 390: a session on two lines; the deployments on two lines. */
-@container operations (max-width: 520px) {
-  .page { gap: var(--space-8); }
-  .sessions { grid-template-columns: max-content minmax(0, 1fr) max-content max-content; row-gap: var(--space-3); }
-  .srow { grid-template-rows: auto auto; row-gap: var(--space-1); }
-  .sstate { grid-column: 1; grid-row: 1; }
-  .slink { grid-column: 2 / 4; grid-row: 1; }
-  .sid { grid-column: 4; grid-row: 1; justify-self: end; }
-  .speople { grid-column: 2; grid-row: 2; justify-self: start; padding-inline-start: 0; }
-  .sspent { grid-column: 3; grid-row: 2; }
-  .swhen { grid-column: 4; grid-row: 2; }
-  .deploys { grid-template-columns: minmax(0, 1fr) auto; }
-  .dwhat { grid-column: 1 / -1; }
-  .dby { justify-self: start; }
 }

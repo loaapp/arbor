@@ -22,9 +22,3 @@
 @container shell (max-width: 600px) {
   .actingWho { display: none; }
 }
-
-/* The operations bar, above every app page but the Overview and Operations. */
-.appBar { margin: calc(-1 * var(--space-6)) calc(-1 * var(--space-6)) var(--space-4); min-width: 0; }
-@container shell (max-width: 768px) {
-  .appBar { margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--space-4); }
-}

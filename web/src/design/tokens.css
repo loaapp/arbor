@@ -71,8 +71,8 @@
      a 1280 cap left a quarter of a wide screen empty). Prose keeps its own measure, --width-prose. */
   --width-page: none;
   /* CardGrid's increments: a column (the narrowest a card goes) and a row (a caption, an md figure and a line of foot in a panel's padding) */
-  --card-col: 150px;
-  --card-row: 136px;
+  --card-col: 128px;
+  --card-row: 162px;
 
   /* Figures: the height of a page head's drawing, wide (two cards across) and narrow (one card). */
   --figure-head: 150px;

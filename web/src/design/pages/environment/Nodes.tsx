@@ -57,7 +57,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import {
-  Bytes, Button, Drawer, DrawerBody, DrawerFigures, DrawerHead, DrawerSection, Figure, Label, PageHead, Cyanotype, PageIntro, Status, Tag, Text, Time, Title, Tooltip, type StatusTone,
+  Bytes, Button, Drawer, DrawerBody, DrawerFact, DrawerFacts, DrawerFigures, DrawerHead, DrawerSection, Figure, Label, PageHead, Cyanotype, PageIntro, Status, Tag, Text, Time, Title, Tooltip, type StatusTone,
 } from '../..';
 import { cn } from '../../cn';
 import { formatBytes, formatDuration, formatRelative } from '../../values/format';
@@ -69,7 +69,6 @@ import type {
 } from '../../data/envViews';
 import { circuitStateWords } from '../../data/api/words';
 import { href, routes } from '../../console/paths';
-import { nodeSessionsWords } from './Overview';
 import { ViewFailed, ViewLoading } from '../../console/ViewState';
 import s from './Nodes.module.css';
 
@@ -94,10 +93,12 @@ export function EnvNodesBody({ view }: { view: EnvNodesView }) {
         <Trouble view={view} />
         <NodesTable view={view} onOpen={(id) => q.set({ [PEEK]: `node:${id}` })} />
       </section>
-      <Stores view={view} />
+      <div className={s.split} data-single={view.placements.length === 0 || undefined}>
+        <Stores view={view} />
+        <Placements view={view} />
+      </div>
       {view.backlog && <Backlog backlog={view.backlog} asOf={view.asOf} />}
       <ProviderHealth view={view} />
-      <Placements view={view} />
       <Activity view={view} />
       <Drawer open={opening !== undefined} onClose={() => q.close(PEEK)}>
         {opening && (node ? <NodePeekBody node={node} view={view} /> : (
@@ -146,7 +147,7 @@ function Fact({ children }: { children: ReactNode }) {
 
 /** A value's parts on one line with a middot between them; a part that starts a line has its middot clipped. */
 function Parts({ children }: { children: ReactNode }) {
-  return <span className={s.parts}><span className={s.partsIn}>{children}</span></span>;
+  return <span className={s.parts}><span className={s.partsIn} data-slot="parts">{children}</span></span>;
 }
 
 /* Trouble: the nodes gone quiet, lost or losing leases, named first. */
@@ -278,72 +279,53 @@ function NodesTable({ view, onOpen }: { view: EnvNodesView; onOpen: (id: string)
         <tr>
           <th className={s.cState} scope="col"><Label>State</Label></th>
           <th className={s.cNode} scope="col"><Label>Node</Label></th>
-          <th className={cn(s.cHeard, s.num)} scope="col"><Label>Heard</Label></th>
-          <th className={s.cResidents} scope="col"><Tooltip label={RESIDENTS_TIP}><span tabIndex={0}><Label>Actors on it</Label></span></Tooltip></th>
+          <th className={cn(s.cSessions, s.num)} scope="col"><Label>Sessions</Label></th>
+          <th className={s.cResidents} scope="col"><Tooltip label={RESIDENTS_TIP}><span tabIndex={0}><Label>Actors</Label></span></Tooltip></th>
           <th className={cn(s.cSteps, s.num)} scope="col"><Label>Steps/s</Label></th>
           <th className={cn(s.cCpu, s.num)} scope="col"><Label>CPU</Label></th>
           <th className={cn(s.cMemory, s.num)} scope="col"><Label>Memory</Label></th>
-          <th className={s.cStorage} scope="col"><Label>Storage</Label></th>
           <th className={cn(s.cUp, s.num)} scope="col"><Label>Up</Label></th>
-          <th className={s.cPlacements} scope="col"><Label>Placements</Label></th>
-          <th className={s.cStores} scope="col"><Label>Stores</Label></th>
+          <th className={cn(s.cHeard, s.num)} scope="col"><Label>Heard</Label></th>
         </tr>
       </thead>
-      <tbody>{view.nodes.map((n) => <NodeRow key={n.id} node={n} asOf={view.asOf} onOpen={() => onOpen(n.id)} />)}</tbody>
+      <tbody>{view.nodes.map((n) => <NodeRow key={n.id} node={n} fleetVersion={view.head.version} asOf={view.asOf} onOpen={() => onOpen(n.id)} />)}</tbody>
     </table>
   );
 }
 
-function NodeRow({ node: n, asOf, onOpen }: { node: EnvNodeDetail; asOf: string; onOpen: () => void }) {
+function NodeRow({ node: n, fleetVersion, asOf, onOpen }: { node: EnvNodeDetail; fleetVersion: string; asOf: string; onOpen: () => void }) {
   const st = NODE_STATE[n.state];
   // a node not reporting keeps its last report in the view: its counts say so, never "now"
   const reporting = n.state === 'up';
-  const reach = reachWords(n.stores, asOf);
+  const actors = residentWords(n.residents, reporting);
+  const actorsIdle = reporting && n.residents.turn === 0 && n.residents.idle === 0 && n.residents.held === 0;
+  const downStores = n.stores.filter((x) => x.health === 'unreachable');
   return (
     <tr className={s.row} onClick={onOpen} data-state={n.state}>
       <td className={s.cState} title={st.title}><Status tone={st.tone} size="sm" pulse={n.state !== 'up'}>{st.word}</Status></td>
       <td className={s.cNode}>
-        <span className={s.stack}>
-          <span className={s.nodeLine}>
-            <button type="button" className={s.id} onClick={(e) => { e.stopPropagation(); onOpen(); }}><Text weight="medium">{n.id}</Text></button>
-            {warningsOf(n).map((w) => <Tooltip key={w.code} label={w.reason}><span><Tag tone="warn">{warningWords(w.code)}</Tag></span></Tooltip>)}
-          </span>
-          <span className={s.version}><Text size="xs" tone="tertiary" mono>{n.version.version}</Text></span>
+        <span className={s.nodeLine}>
+          <button type="button" className={s.id} onClick={(e) => { e.stopPropagation(); onOpen(); }}><Text weight="medium">{n.id}</Text></button>
+          {n.version.version !== fleetVersion && <Tooltip label={`Fleet version is ${fleetVersion}`}><span><Tag>{n.version.version}</Tag></span></Tooltip>}
+          {downStores.map((x) => {
+            const label = `${STORE_KIND[x.kind]} unreachable${x.since ? ` since ${formatRelative(new Date(x.since), new Date(asOf))}` : ''}`;
+            return <Tooltip key={x.kind} label={label}><span><Tag tone="bad">{STORE_KIND[x.kind]} unreachable</Tag></span></Tooltip>;
+          })}
+          {warningsOf(n).map((w) => <Tooltip key={w.code} label={w.reason}><span><Tag tone="warn">{warningWords(w.code)}</Tag></span></Tooltip>)}
         </span>
       </td>
-      <td className={cn(s.cHeard, s.num)}><span className={s.unit}><Text size="xs" tone="tertiary">heard </Text></span><Time form="relative" at={n.seen} now={asOf} size="xs" /></td>
+      <td className={cn(s.cSessions, s.num)} title={reporting ? 'sessions whose actors this node holds a lease on' : 'as of its last report'}>
+        <Text size="sm" tone={!reporting || n.sessions === 0 ? 'tertiary' : undefined} tnum>{n.sessions}</Text>
+      </td>
       <td className={s.cResidents}>
-        <span className={s.stack}>
-          <Text size="sm" tone={reporting ? 'secondary' : 'tertiary'}>{residentWords(n.residents, reporting)}</Text>
-          <span title="the sessions whose actors this node holds a lease on, as of its last report"><Text size="xs" tone="tertiary" tnum>{nodeSessionsWords(n.sessions, reporting)}</Text></span>
-        </span>
+        <Text size="sm" tone={!reporting || actorsIdle ? 'tertiary' : 'secondary'}>{actors}</Text>
       </td>
-      <td className={cn(s.cSteps, s.num)} title={reporting ? undefined : 'as of its last report'}><Text size="sm" tone={reporting ? undefined : 'tertiary'} tnum>{n.stepsPerSecond.toFixed(1)}</Text><span className={s.unit}><Text size="xs" tone="tertiary"> steps/s</Text></span></td>
+      <td className={cn(s.cSteps, s.num)} title={reporting ? undefined : 'as of its last report'}><Text size="sm" tone={!reporting || n.stepsPerSecond === 0 ? 'tertiary' : undefined} tnum>{n.stepsPerSecond.toFixed(1)}</Text><span className={s.unit}><Text size="xs" tone="tertiary"> steps/s</Text></span></td>
       <td className={cn(s.cCpu, s.num)} title={reporting ? undefined : 'as of its last report'}><Text size="sm" tone={reporting ? undefined : 'tertiary'} tnum>{cpuWords(n.process.cpu)}</Text></td>
       <td className={cn(s.cMemory, s.num)} title={reporting ? undefined : 'as of its last report'}><Memory process={n.process} /></td>
-      <td className={s.cStorage}><StorageCell storage={n.storage} /></td>
       <td className={cn(s.cUp, s.num)} title={reporting ? undefined : ranWords(n)}><Text size="sm" tone={reporting ? 'secondary' : 'tertiary'} tnum>{reporting ? formatDuration(Date.parse(asOf) - Date.parse(n.startedAt)) ?? '—' : '—'}</Text></td>
-      <td className={s.cPlacements} title={reporting ? undefined : 'as of its last report'}><Text size="sm" tone={reporting ? 'secondary' : 'tertiary'}>{nodePlacementWords(n.placements, reporting)}</Text></td>
-      <td className={s.cStores}>
-        <Tooltip label={n.stores.map((x) => `${STORE_KIND[x.kind]}: ${STORE_HEALTH[x.health].word.toLowerCase()}`).join(' · ') + (reach.words === 'unknown' ? ' (no probe exists yet)' : '')}>
-          <span className={s.reach}><Text size="sm" tone={reach.tone}>{reach.words}</Text></span>
-        </Tooltip>
-      </td>
+      <td className={cn(s.cHeard, s.num)}><span className={s.unit}><Text size="xs" tone="tertiary">heard </Text></span><Time form="relative" at={n.seen} now={asOf} size="xs" /></td>
     </tr>
-  );
-}
-
-/** What a node keeps: `db — · blobs 1.8 GB`, a dash where it cannot measure. */
-function StorageCell({ storage }: { storage: EnvNodeDetail['storage'] }) {
-  return (
-    <span className={s.storage}>
-      {storage.map((x) => (
-        <span key={x.kind} title={x.bytes === undefined ? `${x.backend}: the node cannot measure it` : x.backend}>
-          <Text size="xs" tone="tertiary">{x.kind === 'database' ? 'db' : 'blobs'} </Text>
-          <Text size="sm" tone="secondary" tnum>{x.bytes === undefined ? '—' : formatBytes(x.bytes)}</Text>
-        </span>
-      ))}
-    </span>
   );
 }
 
@@ -377,7 +359,9 @@ function Stores({ view }: { view: EnvNodesView }) {
                 <td className={s.cAddress}><Text size="xs" tone="tertiary" mono truncate title={x.address}>{x.address ?? '—'}</Text></td>
                 <td>
                   <span className={s.health}>
-                    <Status tone={h.tone} size="sm">{h.word}</Status>
+                    {x.health === 'unknown'
+                      ? <Text size="xs" tone="tertiary">{h.word}</Text>
+                      : <Status tone={h.tone} size="sm">{h.word}</Status>}
                     {x.health === 'unreachable' && x.since && <Text size="xs" tone="bad">since <Time form="relative" at={x.since} now={view.asOf} size="xs" /></Text>}
                   </span>
                 </td>
@@ -739,77 +723,108 @@ function ProviderHealth({ view }: { view: EnvNodesView }) {
 /** How many of its own events the drawer shows. */
 const PEEK_EVENTS = 8;
 
+/** Sub-caption under the drawer's Actors total so single-state counts read `all idle` instead of repeating `6 · 6 idle`. */
+function actorsSubWords(r: EnvNodeDetail['residents']): string {
+  const total = r.turn + r.idle + r.held;
+  if (total === 0) return 'none';
+  if (r.idle === total) return total === 1 ? 'idle' : 'all idle';
+  if (r.turn === total) return total === 1 ? 'running' : 'all running';
+  if (r.held === total) return total === 1 ? 'waiting' : 'all waiting';
+  return residentWords(r);
+}
+
 export function NodePeekBody({ node: n, view }: { node: EnvNodeDetail; view: EnvNodesView }) {
   const st = NODE_STATE[n.state];
   const events = useMemo(() => view.events.filter((e) => e.node === n.id).slice(0, PEEK_EVENTS), [view.events, n.id]);
   const v = n.version;
+  const warnings = warningsOf(n);
+  const uptime = n.state === 'up' ? `up ${formatDuration(Date.parse(view.asOf) - Date.parse(n.startedAt)) ?? '—'}` : ranWords(n);
+  const heard = formatRelative(new Date(n.seen), new Date(view.asOf));
   return (
     <>
       <DrawerHead kind="Node" title={n.id} state={<Status tone={st.tone} pulse={n.state !== 'up'}>{st.word}</Status>} />
       <DrawerBody>
         <DrawerSection>
-          <Text as="p" size="sm" tone="secondary">
-            <Parts>
-              <span>version <Fact>{v.version}</Fact></span>
-              {v.commit && <span>commit <Fact>{v.commit}</Fact></span>}
-              {v.builtAt && <span>built <Fact>{formatRelative(new Date(v.builtAt), new Date(view.asOf))}</Fact></span>}
-              {v.provider && <span>on <Fact>{v.provider}</Fact></span>}
-              <span>host <Fact>{n.hostname}</Fact></span>
-              {n.state === 'up' ? <span>up <Fact>{formatDuration(Date.parse(view.asOf) - Date.parse(n.startedAt)) ?? '—'}</Fact></span> : <span>{ranWords(n)}</span>}
-              <span>heard <Fact>{formatRelative(new Date(n.seen), new Date(view.asOf))}</Fact></span>
-            </Parts>
-          </Text>
+          <DrawerFacts>
+            <DrawerFact name="Host">
+              <Text size="sm" weight="medium">{n.hostname}</Text>
+              {v.provider && <Text size="xs" tone="tertiary"> · on {v.provider}</Text>}
+            </DrawerFact>
+            <DrawerFact name="Build">
+              <Text size="sm" mono>{v.version}</Text>
+              {v.commit && <Text size="xs" tone="tertiary" mono> · {v.commit}</Text>}
+              {v.builtAt && <Text size="xs" tone="tertiary"> · built {formatRelative(new Date(v.builtAt), new Date(view.asOf))}</Text>}
+            </DrawerFact>
+            <DrawerFact name="Uptime">
+              <Text size="sm" tone="secondary">{uptime}</Text>
+              <Text size="xs" tone="tertiary"> · heard {heard}</Text>
+            </DrawerFact>
+          </DrawerFacts>
         </DrawerSection>
-        {warningsOf(n).length > 0 && (
+        {warnings.length > 0 && (
           <DrawerSection title="Warnings">
-            <div className={s.warnings}>
-              {warningsOf(n).map((w) => (
-                <span key={w.code} className={s.warning}>
-                  <Tag tone="warn">{warningWords(w.code)}</Tag>
-                  <Text size="sm">{n.id} {w.reason}</Text>
-                </span>
+            <ul className={s.warnings}>
+              {warnings.map((w) => (
+                <li key={w.code} className={s.warning}>
+                  <span className={s.warningTag}><Tag tone="warn">{warningWords(w.code)}</Tag></span>
+                  <Text size="sm">{w.reason}</Text>
+                </li>
               ))}
-            </div>
+            </ul>
           </DrawerSection>
         )}
-        <DrawerFigures>
-          <Figure size="sm" label={n.state === 'up' ? 'Actors on it' : 'Actors on it, last reported'} value={String(n.residents.turn + n.residents.idle + n.residents.held)} sub={residentWords(n.residents)} />
-          <Figure size="sm" label={n.state === 'up' ? 'Sessions on it now' : 'Sessions on it, last reported'} value={String(n.sessions)} sub={n.placements.join(', ') || 'none placed'} />
-          <Figure size="sm" label="Steps per second" value={n.stepsPerSecond.toFixed(1)} sub={n.state === 'up' ? 'last minute' : 'the minute before its last report'} />
-          <Figure size="sm" label="Goroutines" value={String(n.process.goroutines)} sub={n.state === 'up' ? 'now' : 'at its last report'} />
-          {n.books && <Figure size="sm" label="Session views held" value={booksWords(n.books)} sub={`${n.books.evictions} evicted since the node started`} />}
-          {n.books && slowReadsOf(n.books) && (
-            <div title="Reads of Ledger and Activity the node assembled whole, since it started.">
-              <Figure size="sm" label="Slow reads" value={String(slowReadsOf(n.books)!.total)} sub={slowReadsOf(n.books)!.causes} />
-            </div>
-          )}
-          {n.followers && <Figure size="sm" label="Follows open" value={String(n.followers.outbox + n.followers.ledger + n.followers.tail)} sub={followerWords(n.followers)} />}
-          {n.process.maxRss !== undefined && <Figure size="sm" label="Memory peak" value={formatBytes(n.process.maxRss)} sub={n.process.rss !== undefined ? `${formatBytes(n.process.rss)} now` : 'resident, since it started'} />}
-        </DrawerFigures>
         {n.series && (
-          <DrawerSection title="Its last reports">
+          <DrawerSection title="Resource history" aside={<Text size="xs" tone="tertiary">last {n.series.length} reports</Text>}>
             <div className={s.series}>
               <Series label="CPU" values={n.series.map((x) => x.cpu)} now={cpuWords(n.process.cpu)} words={cpuWords} />
               <Series label="Memory" values={n.series.map((x) => x.rss)} now={n.process.rss !== undefined ? formatBytes(n.process.rss) : '—'} words={formatBytes} />
             </div>
           </DrawerSection>
         )}
-        <DrawerSection title="Stores it reaches">
+        <DrawerSection title="Runtime">
+          <DrawerFigures>
+            <Figure size="sm" label={n.state === 'up' ? 'Actors on it' : 'Actors on it, last reported'} value={String(n.residents.turn + n.residents.idle + n.residents.held)} sub={actorsSubWords(n.residents)} />
+            <Figure size="sm" label={n.state === 'up' ? 'Sessions on it now' : 'Sessions on it, last reported'} value={String(n.sessions)} sub={n.placements.join(', ') || 'none placed'} />
+            <Figure size="sm" label="Steps per second" value={n.stepsPerSecond.toFixed(1)} sub={n.state === 'up' ? 'last minute' : 'the minute before its last report'} />
+            <Figure size="sm" label="Goroutines" value={String(n.process.goroutines)} sub={n.state === 'up' ? 'now' : 'at its last report'} />
+            {n.books && <Figure size="sm" label="Session views held" value={String(n.books.held)} sub={`${formatBytes(n.books.bytes)} of ${formatBytes(n.books.budget)} · ${n.books.evictions} evicted`} />}
+            {n.books && slowReadsOf(n.books) && (
+              <div title="Reads of Ledger and Activity the node assembled whole, since it started.">
+                <Figure size="sm" label="Slow reads" value={String(slowReadsOf(n.books)!.total)} sub={slowReadsOf(n.books)!.causes} />
+              </div>
+            )}
+            {n.followers && <Figure size="sm" label="Follows open" value={String(n.followers.outbox + n.followers.ledger + n.followers.tail)} sub={followerWords(n.followers)} />}
+            {n.process.maxRss !== undefined && <Figure size="sm" label="Memory peak" value={formatBytes(n.process.maxRss)} sub={n.process.rss !== undefined ? `${formatBytes(n.process.rss)} now` : 'resident, since it started'} />}
+          </DrawerFigures>
+        </DrawerSection>
+        <DrawerSection title="Stores & local storage">
           <ul className={s.reachList}>
             {n.stores.map((x) => {
               const h = STORE_HEALTH[x.health];
               return (
                 <li key={x.kind} className={s.reachItem}>
                   <Text size="sm">{STORE_KIND[x.kind]}</Text>
-                  <Status tone={h.tone} size="sm">{h.word}</Status>
-                  {x.since && <Text size="xs" tone="tertiary">since <Time form="relative" at={x.since} now={view.asOf} size="xs" /></Text>}
+                  <span className={s.reachMeta}>
+                    {x.health === 'unknown'
+                      ? <Text size="xs" tone="tertiary">{h.word}</Text>
+                      : <Status tone={h.tone} size="sm">{h.word}</Status>}
+                    {x.since && <Text size="xs" tone="tertiary">since <Time form="relative" at={x.since} now={view.asOf} size="xs" /></Text>}
+                  </span>
                 </li>
               );
             })}
+            {n.storage.map((x) => (
+              <li key={`storage:${x.kind}`} className={s.reachItem} title={x.bytes === undefined ? `${x.backend}: the node cannot measure it` : x.backend}>
+                <Text size="sm" tone="secondary">local {x.kind}</Text>
+                <span className={s.reachMeta}>
+                  <Text size="xs" tone="tertiary">{x.backend}</Text>
+                  <Text size="sm" tone={x.bytes === undefined ? 'tertiary' : 'secondary'} tnum>{x.bytes === undefined ? '—' : formatBytes(x.bytes)}</Text>
+                </span>
+              </li>
+            ))}
           </ul>
-          <span className={s.storageLine}><StorageCell storage={n.storage} /></span>
         </DrawerSection>
-        <DrawerSection title="Its events">
+        <DrawerSection title="Recent events">
           <div className={s.peekEvents}>
             {events.length === 0 ? <Text size="sm" tone="tertiary">nothing in the window</Text> : <EventList events={events} asOf={view.asOf} tagged={false} />}
           </div>
@@ -819,25 +834,29 @@ export function NodePeekBody({ node: n, view }: { node: EnvNodeDetail; view: Env
   );
 }
 
-/** A value over the node's last reports (its reflections), oldest at the left, the newest marked: a line against its own range, its range in words. */
+/** A value over the node's last reports (its reflections), oldest at the left, the newest marked: a line with soft area fill against its own range. */
 function Series({ label, values, now, words }: { label: string; values: readonly number[]; now: string; words: (v: number) => string }) {
   const lo = Math.min(...values);
   const hi = Math.max(...values);
   const span = hi - lo || 1;
   const step = values.length > 1 ? 120 / (values.length - 1) : 0;
-  const points = values.map((v, i) => `${(i * step).toFixed(1)},${(30 - ((v - lo) / span) * 28).toFixed(1)}`).join(' ');
-  const last = values.length - 1;
+  const coords = values.map((v, i) => [i * step, 28 - ((v - lo) / span) * 24] as const);
+  const points = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const area = coords.length > 1 ? `M 0,32 L ${coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' L ')} L ${(coords[coords.length - 1]![0]).toFixed(1)},32 Z` : '';
+  const last = coords[coords.length - 1];
   return (
     <div className={s.seriesOne}>
       <span className={s.seriesHead}>
         <Label>{label}</Label>
-        <Text size="sm" weight="medium" tnum>{now}</Text>
+        <Text size="md" weight="heavy" tnum>{now}</Text>
       </span>
-      <svg className={s.spark} viewBox="-2 -2 124 34" preserveAspectRatio="none" role="img" aria-label={`${label} over its last ${values.length} reports, from ${words(lo)} to ${words(hi)}`}>
+      <svg className={s.spark} viewBox="-2 -2 124 36" preserveAspectRatio="none" role="img" aria-label={`${label} over its last ${values.length} reports, from ${words(lo)} to ${words(hi)}`}>
+        <line className={s.sparkBase} x1="0" y1="16" x2="120" y2="16" vectorEffect="non-scaling-stroke" />
+        {area && <path className={s.sparkArea} d={area} />}
         <polyline points={points} vectorEffect="non-scaling-stroke" />
-        {last >= 0 && <circle cx={(last * step).toFixed(1)} cy={(30 - ((values[last]! - lo) / span) * 28).toFixed(1)} r="2" />}
+        {last && <circle cx={last[0].toFixed(1)} cy={last[1].toFixed(1)} r="2.2" />}
       </svg>
-      <Text size="2xs" tone="tertiary" tnum>{words(lo)} – {words(hi)}</Text>
+      <Text size="2xs" tone="tertiary" tnum>range {words(lo)} – {words(hi)}</Text>
     </div>
   );
 }

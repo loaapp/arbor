@@ -85,6 +85,7 @@ export function Drawer({ open, onClose, label, children }: DrawerProps) {
         <div
           ref={panel}
           className={s.panel}
+          data-slot="drawer-panel"
           role="dialog"
           aria-modal="true"
           aria-labelledby={label ? undefined : titleId}
@@ -119,8 +120,8 @@ export interface DrawerHeadProps {
 export function DrawerHead({ kind, title, mark, id, state, page, children }: DrawerHeadProps) {
   const { titleId, close } = useDrawer('DrawerHead');
   return (
-    <header className={s.head}>
-      <div className={s.eyebrow}>
+    <header className={s.head} data-slot="drawer-head">
+      <div className={s.eyebrow} data-slot="drawer-eyebrow">
         <Label>{kind}</Label>
         <span className={s.actions}>
           {page && <a className={s.open} href={page.href}>{page.label ?? 'Open page'}</a>}
@@ -195,7 +196,7 @@ export function DrawerFact({ name, children }: { name: ReactNode; children?: Rea
 
 /** The figure row: small Figures, unboxed (a drawer is a peek, not a page of cards). */
 export function DrawerFigures({ children }: { children?: ReactNode }) {
-  return <div className={s.figures} role="group" aria-label="Figures">{children}</div>;
+  return <div className={s.figures} data-slot="drawer-figures" role="group" aria-label="Figures">{children}</div>;
 }
 
 /** A list: its rows (li, drawn as the pages draw them), ruled between them. */

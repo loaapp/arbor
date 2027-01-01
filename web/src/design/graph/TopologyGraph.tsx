@@ -148,14 +148,15 @@ export function TopologyGraph({ graph, label, onNodeClick, empty = 'no actors', 
     });
   }, [cw, ch]);
 
-  // the wheel zooms: a listener that is not passive, so the page does not scroll under it
+  // pinch-to-zoom (ctrlKey on trackpads) or Cmd/Ctrl + wheel zooms; plain scroll scrolls the page
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
-      zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+      zoomAt(Math.exp(-e.deltaY * 0.0025), e.clientX - r.left, e.clientY - r.top);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -259,8 +260,8 @@ export function TopologyGraph({ graph, label, onNodeClick, empty = 'no actors', 
             <IconButton icon={Fit} label="Fit" size="sm" onClick={() => { touched.current = false; fit(); }} />
           </div>
         )}
-        {hover && lit && <HoverCard hover={hover} graph={graph} nodes={nodes} edges={edges} cw={cw} ch={ch} />}
       </div>
+      {hover && lit && <HoverCard hover={hover} graph={graph} nodes={nodes} edges={edges} cw={cw} ch={ch} />}
       {graph.nodes.length > 0 && <Legend graph={graph} />}
     </div>
   );
@@ -385,7 +386,7 @@ const nameOf = (nodes: Map<string, TopoNode>, id: string) => (id === OUTSIDE_ID 
 function HoverCard({ hover, graph, nodes, edges, cw, ch }: { hover: NonNullable<Hover>; graph: TopoGraph; nodes: Map<string, TopoNode>; edges: Map<string, TopoEdge>; cw: number; ch: number }) {
   // the card opens away from the nearer edges: left of the pointer where the right has no room, above it in the lower half
   const left = hover.x + 14 + CARD_W > cw && hover.x > CARD_W;
-  const up = ch > 0 && hover.y > ch / 2;
+  const up = ch > 0 && hover.y > ch * 0.45;
   const place = ({ '--card-x': `${left ? hover.x - 14 : hover.x + 14}px`, '--card-y': `${up ? hover.y - 12 : hover.y + 12}px` }) as CSSProperties;
   let body: ReactNode = null;
   if (hover.type === 'edge') {
@@ -506,7 +507,7 @@ function Legend({ graph }: { graph: TopoGraph }) {
     <p className={s.legend}>
       {items.map(([k, word]) => <span key={k} className={s.legendItem}><Swatch kind={k} /><Text size="xs" tone="tertiary">{word}</Text></span>)}
       {graph.edges.some((e) => e.flow) && <span className={s.legendItem}><Text size="xs" tone="tertiary">n/min: messages a minute since the session opened</Text></span>}
-      <span className={s.legendItem}><Text size="xs" tone="tertiary">drag to pan · scroll to zoom</Text></span>
+      <span className={s.legendItem}><Text size="xs" tone="tertiary">drag to pan · pinch or ⌘-scroll to zoom</Text></span>
     </p>
   );
 }

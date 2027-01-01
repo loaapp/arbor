@@ -34,7 +34,7 @@ span.truncate { display: inline-block; max-width: 100%; vertical-align: bottom; 
 
 .label {
   margin: 0;
-  font-family: var(--font-sans);
+  font-family: var(--font-label);
   font-size: var(--label-size);
   line-height: var(--label-leading);
   font-weight: var(--label-weight);
@@ -47,6 +47,17 @@ span.truncate { display: inline-block; max-width: 100%; vertical-align: bottom; 
 /* a page's title a clear step over a section's (24 over 17), so the two tiers never read as one */
 .title-page { font-size: var(--text-xl); line-height: var(--leading-xl); letter-spacing: var(--tracking-tight); }
 .title-section { font-size: var(--text-md); line-height: var(--leading-md); }
+:global([data-edition]) .title-page {
+  font-size: calc(var(--text-2xl) - var(--space-05));
+  letter-spacing: calc(var(--tracking-tight) * 1.5);
+}
+:global([data-edition]) .title-section {
+  letter-spacing: var(--tracking-tight);
+}
+:global([data-edition]) .figure-sm {
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+}
 
 .figure { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .figure-line { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--space-2); }

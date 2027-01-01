@@ -29,7 +29,7 @@ export type ButtonProps = ButtonBase &
  */
 export function Button({ variant = 'secondary', size = 'md', danger, icon, type = 'button', children, ...rest }: ButtonProps) {
   return (
-    <button {...rest} type={type} className={cn(s.button, s[size], s[variant], danger && s.danger)}>
+    <button {...rest} type={type} data-slot="button" data-variant={variant} data-danger={danger || undefined} className={cn(s.button, s[size], s[variant], danger && s.danger)}>
       {icon && <Icon icon={icon} size="sm" />}
       {children}
     </button>

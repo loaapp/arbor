@@ -403,3 +403,45 @@ export interface WireReleaseTree {
   size: number;
   tree: WireSourceNode[];
 }
+
+/** httpapi.bundleSourceJSON: GET /v1/admin/apps/{app}/releases/{version}/source. */
+export interface WireBundleSource {
+  app: string;
+  version: string;
+  hash: string;
+  entry: string;
+  files: Record<string, string>;
+  source_map?: string;
+}
+
+/** domain.Manifest subset read by ReleaseBlueprint (`GET /v1/admin/apps/{app}/releases/{version}/manifest`). */
+export interface WireDomainManifest {
+  app?: string;
+  summary?: string;
+  roots?: string[];
+  session?: {
+    roles?: Record<string, unknown>;
+    exposed?: { root: string }[];
+  };
+  agents?: Record<string, {
+    kind?: string;
+    relay?: boolean;
+    model?: string;
+    ends_session?: boolean;
+    tool_params?: Record<string, string[]>;
+    client_tools?: { name: string }[];
+  }>;
+  labels?: Record<string, string | { type: string; enum?: string[]; required?: boolean }>;
+  imports?: string[];
+  uses?: Record<string, unknown>;
+  http?: Record<string, unknown>;
+  schedules?: Record<string, { kind?: string; root?: string; text?: string }>;
+}
+
+/** httpapi.bundleManifestJSON: GET /v1/admin/apps/{app}/releases/{version}/manifest. */
+export interface WireBundleManifest {
+  app: string;
+  version: string;
+  hash: string;
+  manifest: WireDomainManifest;
+}

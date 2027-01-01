@@ -4,7 +4,7 @@
 // and the configuration's origins), and the draft's mapping against a body
 // written to the handoff's shape (no app on the node had a draft).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { compare, compareOf, release, releaseOf, releasesOf, revision, revisionOf, revisionsList, revisionsListOf } from '../revisions';
+import { bundleManifestOf, compare, compareOf, release, releaseOf, releasesOf, revision, revisionOf, revisionsList, revisionsListOf } from '../revisions';
 import type { WireCompare, WireConfigurationO as WireConfiguration, WireReleaseTreeO as WireReleaseTree, WireReleasesO as WireReleases, WireRevisions } from '../appWire';
 import revisionsJson from '../__fixtures__/view-revisions-care.json';
 import compare12 from '../__fixtures__/view-compare-care-1-2.json';
@@ -258,5 +258,25 @@ describe('the loaders', () => {
     const spy = stub(CONFIG);
     await expect(revision('care', 'latest')).rejects.toMatchObject({ code: 'req.invalid.params' });
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('bundleManifestOf', () => {
+  it('shows only the roles and schedule fields the manifest declares, inventing neither user nor user_msg', () => {
+    const empty = bundleManifestOf({
+      roots: ['front'],
+      agents: { front: { kind: 'agent', model: 'fast' } },
+      schedules: {
+        sweep: { root: 'front' },
+        bare: {},
+        ping: { kind: 'tick', root: 'front' },
+      },
+    });
+    expect(empty.roles).toEqual([]);
+    expect(empty.schedules).toEqual([
+      { name: 'sweep', posts: 'to front' },
+      { name: 'bare', posts: '' },
+      { name: 'ping', posts: 'tick to front' },
+    ]);
   });
 });

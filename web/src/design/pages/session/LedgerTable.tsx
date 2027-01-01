@@ -230,16 +230,26 @@ function StepRows({ day, view, row: r, open, selected, hot, onToggle, onHover, o
   );
 }
 
-/** A step opened in place: what it recorded, a line a slot, then its ways on. */
+/** A step opened in place: quiet aligned slot lines and understated inline links. */
 function StepDetail({ view, row: r, onPeek }: { view: SessionLedgerView; row: LedgerStep; onPeek: (step: number) => void }) {
   const { app, id } = view.head;
   return (
     <div className={t.detail}>
       <Record row={r} view={view} />
       <nav className={t.ways} aria-label={`Step ${r.step}'s pages`}>
-        <a className={t.way} href={href(routes.step(app, id, r.step))}>step {r.step} whole</a>
-        <a className={t.way} href={href(routes.turn(app, id, r.actor, r.epoch))}>{r.actor}&apos;s turn {r.epoch}</a>
-        <button type="button" className={t.way} onClick={() => onPeek(r.step)}>{r.model ? 'commit and model exchange' : 'commit'}</button>
+        <button
+          type="button"
+          className={t.way}
+          aria-label={r.model ? 'commit and model exchange' : 'commit'}
+          onClick={() => onPeek(r.step)}
+        >
+          Quick peek
+        </button>
+        <span className={t.sep} aria-hidden="true">·</span>
+        <a className={t.way} href={href(routes.step(app, id, r.step))}>Step {r.step} →</a>
+        <span className={t.sep} aria-hidden="true">·</span>
+        <a className={t.way} href={href(routes.turn(app, id, r.actor, r.epoch))}>{r.actor} turn {r.epoch} →</a>
+        {r.activity && <span className={t.sep} aria-hidden="true">·</span>}
         <ActivityLink row={r} app={app} session={id} />
       </nav>
     </div>

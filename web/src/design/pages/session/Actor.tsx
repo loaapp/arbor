@@ -75,9 +75,11 @@
  */
 import { useState, type ReactNode } from 'react';
 import {
-  ActionBar, ActorName, Button, Card, CardGrid, Core, Deadline, EntityRef, Figure, Icon, IdTag, JsonInput, KindMark, kindWords, Label, Money, Panel, Text, Time, Title, Tooltip, type IconGlyph,
+  ActionBar, ActorName, Button, Core, Deadline, EntityRef, Figure, Icon, IdTag, JsonInput, KindMark, kindWords, Money, Panel, Text, Time, Title, Tooltip, type IconGlyph,
 } from '../..';
-import { Alert, ArrowRight, Coin, Held, Pause, Play } from '../../icons';
+import {
+  Alert, ArrowRight, Bound, Clock, Coin, Consumed, Held, KindAgent, Pause, Play, Refresh, Remembered, Send, Server,
+} from '../../icons';
 import { cn } from '../../cn';
 import { formatDuration, formatMoney, formatNum } from '../../values/format';
 import { useQueryState } from '../../console/query';
@@ -91,7 +93,7 @@ import { SessionHead } from './SessionHead';
 import { AnswerDrawer, answerPeek, answeringOf, modeWords } from './Overview';
 import { HeldVerbs, heldWaits, heldWord } from './HeldVerbs';
 import { ConnectVerbs, holdOf, holdWords } from './Connect';
-import { ActorState, Fact, NeedsMark, PrincipalMark, Says, lineOf } from './ActorPeek';
+import { ActorState, Fact, NeedsMark, PrincipalMark, SaysFacts, lineOf } from './ActorPeek';
 import { KIND, MARK, summaryOf } from './LedgerWords';
 import s from './Actor.module.css';
 
@@ -209,64 +211,92 @@ function Cards({ view }: { view: SessionActorRead }) {
   const mode = modeWords(view.spend.mode, view.spend.onExhausted, view.spend.session);
   const inbox = view.inbox;
   const outbox = view.outbox;
+  const hasOutbox = !!(outbox || a.outbox !== undefined);
   const waitingKinds = inbox ? byKind(inbox.waiting.map((m) => m.kind)) : '';
   const scheduled = inbox ? inbox.waiting.filter((m) => m.dueAt !== undefined).length : 0;
   const nextPending = outbox?.pending ? [...outbox.pending].sort((x, y) => x.dueAt.localeCompare(y.dueAt))[0] : undefined;
+  const compactCount = 3 + (inbox ? 1 : 0) + (hasOutbox ? 1 : 0);
+  const hasHeldMark = view.ledger?.marks.some((m) => m.tone === 'warn');
+  const hasBadMark = view.ledger?.marks.some((m) => m.tone === 'bad');
+
   return (
-    <CardGrid label="Figures" columns={6}>
-      <Card cols={2} rows={2}>
-        <Panel surface="panel" padding="md" label="Spent of cap">
-          <div className={cn(s.stat, s.cost)}>
-            <Figure size="xl" label="Spent of cap" value={formatMoney(figure)} sub={sub} />
-            {/* the other sum, where it has children to make them differ */}
+    <section className={s.figures} aria-label="Figures" data-compact-count={compactCount}>
+      <div className={s.compactCard}>
+        <Panel surface="panel" padding="sm" label="Spent of cap">
+          <div className={s.compactStat}>
+            <div className={s.spentTop}>
+              <Figure size="sm" label="Spent of cap" value={formatMoney(figure)} sub={sub} />
+              {view.spend.series && (
+                <span className={s.miniSpark}>
+                  <Spark series={view.spend.series} label={`its spend over its ${view.spend.series.length} steps`} />
+                </span>
+              )}
+            </div>
             {view.bindings.children.length > 0 && (
-              <Text size="xs" tone="tertiary" tnum>
+              <Text size="xs" tone="tertiary" tnum truncate>
                 {inclusiveFirst ? `${formatMoney(a.own)} its own` : `${formatMoney(a.inclusive)} with its children`}
               </Text>
             )}
-            {view.spend.series && <Spark series={view.spend.series} label={`its spend over its ${view.spend.series.length} steps`} />}
-            {mode && <Text size="xs" weight="medium" tone={view.spend.mode === 'exhausted' ? 'bad' : 'warn'}>{mode}</Text>}
+            {mode && <Text size="xs" weight="medium" tone={view.spend.mode === 'exhausted' ? 'bad' : 'warn'} truncate>{mode}</Text>}
           </div>
         </Panel>
-      </Card>
-      <Card cols={2}>
+      </div>
+
+      <div className={s.stepsHero}>
         <Panel surface="panel" padding="md" label="Steps">
-          <div className={s.stat}>
-            <Figure size="sm" label="Steps" value={String(a.steps)} sub={`${view.turns.count} ${view.turns.count === 1 ? 'turn' : 'turns'}${view.turns.failed ? `, ${view.turns.failed} failed` : ''}`} />
-            {view.ledger && view.ledger.costs.length > 0 && <Core costs={view.ledger.costs} marks={view.ledger.marks} />}
-            <Text size="xs" tone="tertiary">
-              {a.lastStep !== undefined
-                ? <>last step {a.lastStep}{a.lastAt && <> · <Time form="relative" at={a.lastAt} now={view.asOf} size="xs" /></>}</>
-                // the node names a step within its tail alone: one whose steps are all older says when its last turn ran
-                : a.steps > 0 && a.lastTurnAt ? <>last turn <Time form="relative" at={a.lastTurnAt} now={view.asOf} size="xs" /></>
-                  : a.steps > 0 ? 'its steps are older than the newest the view reads' : 'no steps yet'}
-            </Text>
+          <div className={s.stepsHeroBody}>
+            <div className={s.stepsHeroHead}>
+              <Figure
+                size="lg"
+                label="Steps · Core sample"
+                value={String(a.steps)}
+                sub={`${view.turns.count} ${view.turns.count === 1 ? 'turn' : 'turns'}${view.turns.failed ? `, ${view.turns.failed} failed` : ''}`}
+              />
+              <div className={s.stepsHeroMeta}>
+                <span className={s.coreLegend} aria-hidden="true">
+                  <Text size="xs" tone="tertiary">band width = step cost</Text>
+                  {hasHeldMark && <Text size="xs" tone="warn">▲ held</Text>}
+                  {hasBadMark && <Text size="xs" tone="bad">◆ failed</Text>}
+                </span>
+                <Text size="xs" tone="tertiary">
+                  {a.lastStep !== undefined
+                    ? <>last step {a.lastStep}{a.lastAt && <> · <Time form="relative" at={a.lastAt} now={view.asOf} size="xs" /></>}</>
+                    : a.steps > 0 && a.lastTurnAt ? <>last turn <Time form="relative" at={a.lastTurnAt} now={view.asOf} size="xs" /></>
+                      : a.steps > 0 ? 'its steps are older than the newest the view reads' : 'no steps yet'}
+                </Text>
+              </div>
+            </div>
+            {view.ledger && view.ledger.costs.length > 0 && (
+              <div className={s.coreStage}>
+                <Core size="md" costs={view.ledger.costs} marks={view.ledger.marks} />
+              </div>
+            )}
           </div>
         </Panel>
-      </Card>
+      </div>
+
       {/* the inbox's waiting messages are an actor view's; the node's topology does not read them */}
       {inbox && (
-        <Card cols={2}>
-          <Panel surface="panel" padding="md" label="Inbox">
-            <div className={s.stat}>
+        <div className={s.compactCard}>
+          <Panel surface="panel" padding="sm" label="Inbox">
+            <div className={s.compactStat}>
               <Figure size="sm" label="Inbox" value={String(inbox.waiting.length)} sub={scheduled > 0 ? `waiting, ${scheduled} scheduled` : 'waiting'} />
-              {/* what waits, by kind, and the roles its door turns away; nothing more to say of an empty inbox */}
               {(waitingKinds || inbox.refuses.length > 0) && (
-                <Text size="xs" tone="tertiary">
+                <Text size="xs" tone="tertiary" truncate>
                   {[waitingKinds, inbox.refuses.length > 0 ? `refuses ${inbox.refuses.join(', ')}` : ''].filter(Boolean).join(' · ')}
                 </Text>
               )}
             </div>
           </Panel>
-        </Card>
+        </div>
       )}
-      {(outbox || a.outbox !== undefined) && (
-        <Card cols={2}>
-          <Panel surface="panel" padding="md" label="Outbox">
-            <div className={s.stat}>
+      {hasOutbox && (
+        <div className={s.compactCard}>
+          <Panel surface="panel" padding="sm" label="Outbox">
+            <div className={s.compactStat}>
               <Figure size="sm" label="Outbox" value={String(outbox ? outbox.sent : a.outbox)} sub={outbox ? 'sent' : 'sent in the tail'} />
               {outbox?.pending && (
-                <Text size="xs" tone="tertiary">
+                <Text size="xs" tone="tertiary" truncate>
                   {outbox.pending.length === 0
                     ? 'none pending'
                     : <>{outbox.pending.length} pending · the next <Time form="relative" at={nextPending!.dueAt} now={view.asOf} size="xs" /></>}
@@ -274,24 +304,24 @@ function Cards({ view }: { view: SessionActorRead }) {
               )}
             </div>
           </Panel>
-        </Card>
+        </div>
       )}
-      <Card>
-        <Panel surface="panel" padding="md" label="Tokens">
-          <div className={s.stat}>
+      <div className={s.compactCard}>
+        <Panel surface="panel" padding="sm" label="Tokens">
+          <div className={s.compactStat}>
             <Figure size="sm" label="Tokens" value={formatNum(a.tokens.input)} sub="in" />
             <Text size="xs" tone="tertiary" tnum>{formatNum(a.tokens.output)} out</Text>
           </div>
         </Panel>
-      </Card>
-      <Card>
-        <Panel surface="panel" padding="md" label="Calls">
-          <div className={s.stat}>
+      </div>
+      <div className={s.compactCard}>
+        <Panel surface="panel" padding="sm" label="Calls">
+          <div className={s.compactStat}>
             <Figure size="sm" label="Calls" value={String(a.calls)} sub="tool calls" />
           </div>
         </Panel>
-      </Card>
-    </CardGrid>
+      </div>
+    </section>
   );
 }
 
@@ -390,34 +420,121 @@ function argsLine(args: Record<string, unknown>): string {
   return Object.entries(args).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join(', ');
 }
 
-/* State: its full state in blocks of facts. */
+/* State: Chapter Ledger — 4 horizontal chapter strips (Execution, Limits & lifecycle, Placement & wiring, Queues & memory). */
 
 function State({ view }: { view: SessionActorRead }) {
+  const hasInbox = !!(view.inbox && (view.inbox.waiting.length > 0 || view.inbox.refuses.length > 0 || view.inbox.refused.length > 0));
+
+  const saysBlock = view.actor.says ? (
+    <Block title="Says" id="actor-says" icon={KindAgent} badge={view.actor.says.phase ?? 'self-report'} tone="accent">
+      <dl className={s.facts}><SaysFacts says={view.actor.says} /></dl>
+    </Block>
+  ) : (
+    <Block title="Says" id="actor-says" icon={KindAgent} badge={view.actor.kind}>
+      <Text tone="tertiary">it says nothing of itself (a plain {view.actor.kind})</Text>
+    </Block>
+  );
+
+  const historyBlock = <History view={view} />;
+  const budgetBlock = <Budget view={view} />;
+  const lifetimeBlock = view.lifetime ? <Lifetime view={view} lifetime={view.lifetime} /> : null;
+  const claimBlock = view.claim ? <Claim view={view} claim={view.claim} /> : null;
+  const bindingsBlock = <Bindings view={view} />;
+  const inboxBlock = hasInbox && view.inbox ? <Inbox view={view} inbox={view.inbox} /> : null;
+  const outboxBlock = view.outbox ? <Outbox view={view} outbox={view.outbox} /> : null;
+  const memoryBlock = view.memory ? <Memory view={view} memory={view.memory} /> : null;
+
   return (
     <section className={s.stateBlock} aria-labelledby="actor-state">
-      <Title level="section" id="actor-state">State</Title>
-      <div className={s.blocks}>
-        {view.actor.says
-          ? <Says says={view.actor.says} id="actor-says" status={false} />
-          : <Block title="Says" id="actor-says"><Text tone="tertiary">it says nothing of itself (a plain {view.actor.kind})</Text></Block>}
-        <History view={view} />
-        <Budget view={view} />
-        {view.lifetime && <Lifetime view={view} lifetime={view.lifetime} />}
-        {view.claim && <Claim view={view} claim={view.claim} />}
-        <Bindings view={view} />
-        {view.inbox && (view.inbox.waiting.length > 0 || view.inbox.refuses.length > 0 || view.inbox.refused.length > 0) && <Inbox view={view} inbox={view.inbox} />}
-        {view.outbox && <Outbox view={view} outbox={view.outbox} />}
-        {view.memory && <Memory view={view} memory={view.memory} />}
+      <div className={s.stateHeader}>
+        <Title level="section" id="actor-state">State</Title>
+        <Text size="xs" tone="tertiary">execution, limits, placement, and queues</Text>
+      </div>
+
+      <div className={s.chapterLedger}>
+        <div className={s.chapterRow} data-tone="accent">
+          <div className={s.chapterMeta}>
+            <span className={s.chapterIndex}>01</span>
+            <span className={s.chapterName}>Execution</span>
+            <Text size="xs" tone="tertiary">Self-reported task, phase, and turn counts</Text>
+          </div>
+          <div className={s.chapterCols2}>
+            {saysBlock}
+            {historyBlock}
+          </div>
+        </div>
+
+        <div className={s.chapterRow}>
+          <div className={s.chapterMeta}>
+            <span className={s.chapterIndex}>02</span>
+            <span className={s.chapterName}>Limits &amp; lifecycle</span>
+            <Text size="xs" tone="tertiary">Spend caps, thresholds, and wake/idle policy</Text>
+          </div>
+          <div className={lifetimeBlock ? s.chapterCols2 : s.chapterCols1}>
+            {budgetBlock}
+            {lifetimeBlock}
+          </div>
+        </div>
+
+        <div className={s.chapterRow}>
+          <div className={s.chapterMeta}>
+            <span className={s.chapterIndex}>03</span>
+            <span className={s.chapterName}>Placement &amp; wiring</span>
+            <Text size="xs" tone="tertiary">Active node lease, hierarchy, and streams</Text>
+          </div>
+          <div className={claimBlock ? s.chapterCols2Wide : s.chapterCols1}>
+            {claimBlock}
+            {bindingsBlock}
+          </div>
+        </div>
+
+        {(inboxBlock || outboxBlock || memoryBlock) && (
+          <div className={s.chapterRow}>
+            <div className={s.chapterMeta}>
+              <span className={s.chapterIndex}>04</span>
+              <span className={s.chapterName}>Queues &amp; memory</span>
+              <Text size="xs" tone="tertiary">Waiting inbox, scheduled sends, and saved notes</Text>
+            </div>
+            <div className={s.chapterColsAuto}>
+              {inboxBlock}
+              {outboxBlock}
+              {memoryBlock}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );
 }
 
-function Block({ title, id, children }: { title: string; id: string; children: ReactNode }) {
+function Block({
+  title, id, icon, badge, tone, quiet, children,
+}: {
+  title: string;
+  id: string;
+  icon: IconGlyph;
+  badge?: string;
+  tone?: 'accent' | 'warn' | 'bad' | 'ok';
+  quiet?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <section className={s.block} aria-labelledby={id}>
-      <Label as="h3" id={id}>{title}</Label>
-      {children}
+    <section
+      className={s.block}
+      aria-labelledby={id}
+      data-tone={tone}
+      data-quiet={quiet || undefined}
+    >
+      <div className={s.blockHeadBar}>
+        <span className={s.blockTitleRow}>
+          <span className={s.blockIcon}><Icon icon={icon} size="sm" /></span>
+          <h3 id={id} className={s.blockTitle}>{title}</h3>
+        </span>
+        {badge && <span className={s.blockBadge} data-tone={tone} aria-hidden="true">{badge}</span>}
+      </div>
+      <div className={s.blockContent}>
+        {children}
+      </div>
     </section>
   );
 }
@@ -425,8 +542,15 @@ function Block({ title, id, children }: { title: string; id: string; children: R
 /** Its history: when it was spawned and its turns (its definition urn is the title row's address line). */
 function History({ view }: { view: SessionActorRead }) {
   const t = view.turns;
+  const failed = t.failed !== undefined && t.failed > 0;
   return (
-    <Block title="History" id="actor-history">
+    <Block
+      title="History"
+      id="actor-history"
+      icon={Clock}
+      badge={`${t.count} ${t.count === 1 ? 'turn' : 'turns'}`}
+      tone={failed ? 'bad' : undefined}
+    >
       <dl className={s.facts}>
         <Fact name="Spawned">
           {view.spawned.step !== undefined && <Text>{view.spawned.step === 0 ? 'at the session\'s boot' : <>at <a className={s.link} href={href(routes.step(view.head.app, view.head.id, view.spawned.step))}>step {view.spawned.step}</a></>}</Text>}
@@ -446,10 +570,30 @@ function capLine(c: SpendCap): string {
 
 const CAP_NAME: Record<SpendCap['kind'], string> = { money: 'Money', steps: 'Steps', counter: 'A counter', actor: 'Its own', subtree: 'Its subtree' };
 
+function CapMeter({ cap }: { cap: SpendCap }) {
+  if (cap.limit <= 0) return null;
+  const pct = Math.min(100, Math.max(1.5, (cap.used / cap.limit) * 100));
+  const softPct = cap.soft !== undefined ? Math.min(100, (cap.soft / cap.limit) * 100) : undefined;
+  const wrapPct = cap.wrapUp !== undefined ? Math.min(100, (cap.wrapUp / cap.limit) * 100) : undefined;
+  return (
+    <div className={s.capMeter} aria-hidden="true">
+      <svg className={s.capSvg} viewBox="0 0 100 6" preserveAspectRatio="none">
+        <rect className={s.capTrack} x={0} y={1} width={100} height={4} rx={2} />
+        <rect className={s.capFill} x={0} y={1} width={pct} height={4} rx={2} />
+        {softPct !== undefined && <line className={s.capTickWarn} x1={softPct} y1={0} x2={softPct} y2={6} />}
+        {wrapPct !== undefined && <line className={s.capTickBad} x1={wrapPct} y1={0} x2={wrapPct} y2={6} />}
+      </svg>
+    </div>
+  );
+}
+
 function Budget({ view }: { view: SessionActorRead }) {
   const sp = view.spend;
+  const activeCap = sp.caps[0] ?? sp.session;
+  const tone = sp.mode === 'exhausted' ? 'bad' : sp.mode === 'normal' ? undefined : 'warn';
   return (
-    <Block title="Budget" id="actor-budget">
+    <Block title="Budget" id="actor-budget" icon={Coin} badge={sp.mode} tone={tone}>
+      {activeCap && <CapMeter cap={activeCap} />}
       <dl className={s.facts}>
         <Fact name="Mode">
           <Text tone={sp.mode === 'normal' ? 'primary' : sp.mode === 'exhausted' ? 'bad' : 'warn'}>{sp.mode === 'normal' ? 'normal' : modeWords(sp.mode, sp.onExhausted, sp.session) ?? sp.mode}</Text>
@@ -464,8 +608,9 @@ function Budget({ view }: { view: SessionActorRead }) {
 }
 
 function Lifetime({ view, lifetime: l }: { view: SessionActorRead; lifetime: NonNullable<SessionActorRead['lifetime']> }) {
+  const idleBadge = l.idleMs !== undefined ? `${formatDuration(l.idleMs) ?? '—'} idle` : 'persistent';
   return (
-    <Block title="Lifetime" id="actor-lifetime">
+    <Block title="Lifetime" id="actor-lifetime" icon={Refresh} badge={idleBadge}>
       <dl className={s.facts}>
         {l.wake && <Fact name="Wakes on"><Text>{l.wake}</Text></Fact>}
         {l.crash && <Fact name="On a crash"><Text>{l.crash}</Text></Fact>}
@@ -479,7 +624,7 @@ function Lifetime({ view, lifetime: l }: { view: SessionActorRead; lifetime: Non
 
 function Claim({ view, claim: c }: { view: SessionActorRead; claim: NonNullable<SessionActorRead['claim']> }) {
   return (
-    <Block title="Claim" id="actor-claim">
+    <Block title="Claim" id="actor-claim" icon={Server} badge={c.open ? `${c.node} · active` : 'released'} tone={c.open ? 'ok' : undefined}>
       <dl className={s.facts}>
         <Fact name="Node"><Text mono><EntityRef kind="node" id={c.node} /></Text><Text tone="tertiary">{c.open ? ' · holds it now' : ' · released; its last turn\'s'}</Text></Fact>
         <Fact name="Turn"><Text tnum>{c.epoch === 0 ? 'none yet' : `turn ${c.epoch}`}</Text></Fact>
@@ -500,8 +645,12 @@ function Bindings({ view }: { view: SessionActorRead }) {
       ? <ActorName name={name} lane={view.actor.lane} />
       : <a className={s.nameLink} href={href(routes.actor(view.head.app, view.head.id, name))}><ActorName name={name} lane={o?.lane} /></a>;
   };
+  const summary = [
+    b.children.length > 0 ? `${b.children.length} ${b.children.length === 1 ? 'child' : 'children'}` : 'leaf',
+    ...(b.edges.length > 0 ? [`${b.edges.length} ${b.edges.length === 1 ? 'edge' : 'edges'}`] : []),
+  ].join(' · ');
   return (
-    <Block title="Bindings" id="actor-bindings">
+    <Block title="Bindings" id="actor-bindings" icon={Bound} badge={summary}>
       <dl className={s.facts}>
         <Fact name="Parent">
           {b.parent
@@ -543,7 +692,13 @@ function Bindings({ view }: { view: SessionActorRead }) {
 
 function Inbox({ view, inbox: i }: { view: SessionActorRead; inbox: NonNullable<SessionActorRead['inbox']> }) {
   return (
-    <Block title="Inbox" id="actor-inbox">
+    <Block
+      title="Inbox"
+      id="actor-inbox"
+      icon={Consumed}
+      badge={`${i.waiting.length} waiting`}
+      tone={i.waiting.length > 0 ? 'accent' : undefined}
+    >
       {i.waiting.length === 0 ? <Text tone="tertiary">nothing waiting</Text> : (
         <ul className={s.lines} aria-label="Waiting">
           {i.waiting.map((m) => (
@@ -574,8 +729,10 @@ function Inbox({ view, inbox: i }: { view: SessionActorRead; inbox: NonNullable<
 }
 
 function Outbox({ view, outbox: o }: { view: SessionActorRead; outbox: NonNullable<SessionActorRead['outbox']> }) {
+  const pendingCount = o.pending?.length ?? 0;
+  const badge = pendingCount > 0 ? `${o.sent} sent · ${pendingCount} pending` : `${o.sent} sent`;
   return (
-    <Block title="Outbox" id="actor-outbox">
+    <Block title="Outbox" id="actor-outbox" icon={Send} badge={badge}>
       <Text tone="secondary" tnum>{o.sent === 0 ? 'nothing sent' : byKind(Object.entries(o.byKind).flatMap(([k, n]) => Array<string>(n).fill(k)))}</Text>
       {o.pending && o.pending.length > 0 && (
         <ul className={s.lines} aria-label="Pending">
@@ -594,7 +751,13 @@ function Outbox({ view, outbox: o }: { view: SessionActorRead; outbox: NonNullab
 
 function Memory({ view, memory }: { view: SessionActorRead; memory: NonNullable<SessionActorRead['memory']> }) {
   return (
-    <Block title="Memory" id="actor-memory">
+    <Block
+      title="Memory"
+      id="actor-memory"
+      icon={Remembered}
+      badge={memory.length === 0 ? 'empty' : `${memory.length} ${memory.length === 1 ? 'note' : 'notes'}`}
+      quiet={memory.length === 0}
+    >
       {memory.length === 0 ? <Text tone="tertiary">no notes</Text> : (
         <dl className={s.facts}>
           {memory.map((m) => (

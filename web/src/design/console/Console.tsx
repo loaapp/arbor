@@ -20,7 +20,7 @@
  */
 import type { MouseEvent, ReactNode } from 'react';
 import { Route, Switch, useLocation, useParams, useSearch } from 'wouter';
-import { Bar, Button, EnvCrumb, Id, PaletteTrigger, Panel, Rail, Shell, Status, Tag, Text, useShellState, type Crumb, type StatusTone, type Vital, useScheme, applyTheme } from '..';
+import { Bar, Button, EnvCrumb, Id, PaletteTrigger, Panel, Rail, Shell, Status, Tag, Text, useShellState, type Crumb, type StatusTone, type Vital, useScheme, applyTheme, applyEdition } from '..';
 import { formatMoney, formatPercent, formatVersion, sessionName } from '../values/format';
 
 /** The rail's head on the environment level: the build's short form, the whole version on hover. */
@@ -29,6 +29,7 @@ function VersionHead({ version }: { version: string }) {
 }
 import { environment } from '../story/shells/fixture';
 import { SourceSwitch } from '../data/SourceSwitch';
+import { useConsoleEdition } from './edition';
 import { ViewRefresh } from '../data/ViewRefresh';
 import { overviewLoaders } from '../data/session';
 import { appOverviewLoaders } from '../data/app';
@@ -47,7 +48,6 @@ import { AppOverview } from '../pages/app/Overview';
 import { AppSessions } from '../pages/app/Sessions';
 import { AppDeployments } from '../pages/app/Deployments';
 import { AppOperations } from '../pages/app/Operations';
-import { OpsBar } from '../pages/app/OpsBar';
 import { AppSettings } from '../pages/app/Settings';
 import { Revisions } from '../pages/app/Revisions';
 import { Revision } from '../pages/app/Revision';
@@ -71,20 +71,24 @@ import { AppExperimentCandidates, AppExperimentCases } from '../pages/app/qualit
 import { AppBenchmarks } from '../pages/app/quality/Benchmarks';
 import { AppBenchmark } from '../pages/app/quality/Benchmark';
 import { AppProbes } from '../pages/app/quality/Probes';
+import { AppProbe } from '../pages/app/quality/Probe';
 import { SessionQuality } from '../pages/session/Quality';
 import { APP_ROW, ENV_ROW, HOME, SESSION_ROW, href, routes, routeOf } from './paths';
 import { SignInDrawer, actingWords, useSignIn } from './SignIn';
 import { Join } from './Join';
 import { offersSignIn, useActAs, useMe, youOf, type Acting } from './identity';
 import s from './Console.module.css';
+import '../variants.css';
 
-// the stored theme on <html> as the module loads, before the console's first paint
+// the stored theme and edition on <html> as the module loads, before the console's first paint
 applyTheme();
+applyEdition();
 
 export default function Console() {
   const [, navigate] = useLocation();
   const search = useSearch();
   const scheme = useScheme();
+  const [edition] = useConsoleEdition();
 
   const onClickCapture = (e: MouseEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -97,7 +101,7 @@ export default function Console() {
   };
 
   return (
-    <div className={`${s.root} ground`} data-scheme={scheme} data-ground="rings" onClickCapture={onClickCapture}>
+    <div className={`${s.root} ground`} data-scheme={scheme} data-ground="rings" data-edition={edition} onClickCapture={onClickCapture}>
       <Switch>
         <Route path={`/join`}><Join /></Route>
         {/* a session is its app's: its addresses are under the app, matched before the app's own pages */}
@@ -114,8 +118,8 @@ export default function Console() {
   );
 }
 
-/** The query keys that travel with the operator between pages: the data source. */
-const CARRIED = ['source'] as const;
+/** The query keys that travel with the operator between pages: the data source and visual edition. */
+const CARRIED = ['source', 'v'] as const;
 
 /** A route with the current ?source= carried onto it, unless it names its own. */
 function withSource(route: string, search: string): string {
@@ -299,9 +303,8 @@ function AppPage() {
   const view = q.data;
   const state = useShellState('console.app');
   const env = view?.head.environment ?? environment.name;
-  // what waits on the reader is counted on the rail's Operations; the thin operations bar is above every app page but the Overview (which has its own) and Operations itself
+  // what waits on the reader is counted on the rail's Operations entry on every app page
   const needs = view ? waitingOn(view.needsMe).length : 0;
-  const barred = page !== '' && page !== 'operations';
 
   return (
     <Shell
@@ -321,7 +324,6 @@ function AppPage() {
         />
       }
     >
-      {barred && view && <div className={s.appBar}><OpsBar view={view} thin /></div>}
       {page === '' ? <AppOverview name={app} /> : page === 'operations' && !childPath ? <AppOperations name={app} /> : page === 'sessions' ? <AppSessions name={app} /> : page === 'revisions' ? <RevisionsSection app={app} child={childPath ?? ''} /> : page === 'deployments' ? (childPath ? <Unbuilt what="The ingress's page" /> : <AppDeployments name={app} />) : page === 'quality' ? <QualitySection app={app} child={childPath ?? ''} /> : page === 'spend' && !childPath ? <AppSpend name={app} /> : page === 'settings' && !childPath ? <AppSettings name={app} /> : <NotFound />}
       <SignInDrawer />
     </Shell>
@@ -361,7 +363,7 @@ function QualitySection({ app, child }: { app: string; child: string }): ReactNo
     return <Unbuilt what={rest[1] === 'runs' ? "The run's page (its drawer is on the experiment)" : rest[1] === 'cases' ? "The case's page (its drawer is on the Cases)" : "The candidate's page (its drawer is on the experiment)"} />;
   }
   if (first === 'benchmarks') return rest.length === 0 ? <AppBenchmarks name={app} /> : rest.length === 1 ? <AppBenchmark name={app} id={rest[0]!} /> : <Unbuilt what={rest[1] === 'runs' ? "The run's page (its drawer is on the benchmark)" : "The case's page (its drawer is on the benchmark)"} />;
-  if (first === 'probes') return rest.length === 0 ? <AppProbes name={app} /> : <Unbuilt what="The probe's page" />;
+  if (first === 'probes') return rest.length === 0 ? <AppProbes name={app} /> : rest.length === 1 ? <AppProbe name={app} id={rest[0]!} /> : <NotFound />;
   return <NotFound />;
 }
 

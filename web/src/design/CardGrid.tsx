@@ -10,7 +10,7 @@ export interface CardGridProps {
    * whose cards span exactly this many columns, so it ends on the grid's
    * right edge instead of short of it. Without it, as many as fit.
    */
-  columns?: 4 | 5 | 6;
+  columns?: 3 | 4 | 5 | 6;
   /** Cards, in priority order: the packing keeps the order where it can and fills holes after. */
   children: ReactNode;
 }
@@ -24,7 +24,7 @@ export interface CardGridProps {
  * columns' width every card is one column, under three at most two.
  */
 export function CardGrid({ label, columns, children }: CardGridProps) {
-  return <section className={s.grid} aria-label={label} data-columns={columns}>{children}</section>;
+  return <section className={s.grid} data-slot="card-grid" aria-label={label} data-columns={columns}>{children}</section>;
 }
 
 export interface CardProps {
@@ -38,5 +38,5 @@ export interface CardProps {
 
 /** A cell of a CardGrid, its size in the grid's increments. */
 export function Card({ cols = 1, rows = 1, children }: CardProps) {
-  return <div className={s.card} data-cols={cols} data-rows={rows}>{children}</div>;
+  return <div className={s.card} data-slot="card" data-cols={cols} data-rows={rows}>{children}</div>;
 }

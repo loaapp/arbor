@@ -86,6 +86,8 @@ export function Switch({ checked, onChange, label, disabled, id }: SwitchProps) 
 export interface SegmentedOption {
   value: string;
   label: string;
+  /** Optional hover tooltip when label is abbreviated. */
+  title?: string;
   /** Drawn in place of the label, which becomes its accessible name and title. */
   icon?: IconGlyph;
 }
@@ -131,7 +133,7 @@ export function Segmented({ options, value, onChange, size = 'md', label }: Segm
             tabIndex={chosen ? 0 : -1}
             className={cn(s.segment, s[`segment-${size}`], chosen && s.chosen)}
             onClick={() => onChange(o.value)}
-            {...(o.icon ? { 'aria-label': o.label, title: o.label } : {})}
+            {...(o.icon ? { 'aria-label': o.label, title: o.title ?? o.label } : o.title ? { title: o.title } : {})}
           >
             {o.icon ? <Icon icon={o.icon} size="sm" /> : o.label}
           </button>

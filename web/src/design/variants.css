@@ -1,0 +1,679 @@
+/*
+ * Arbor's two permanent Ninsei visual editions (data-edition="corporate" | "ninsei"),
+ * both featuring the horizontal yokogaki hollow-outlined Katakana アーバー ("ARBOR")
+ * watermark in the upper-right header bay:
+ *
+ *   • corporate — Ninsei Corporate (default): executive anodized carbon-slate &
+ *     brushed titanium, 3px/10px micro-asymmetric bevel, dual-depth roster well,
+ *     1px Cyan → Berry-Magenta laser glints, 01..07 indexed rail, structured
+ *     metadata fact chips, and precision dual-tone telemetry.
+ *   • ninsei    — Ninsei Raw: full-throttle street-neon cyberpunk, violet-obsidian
+ *     ground with CRT scanlines, 2px/24px sweeping kinetic blade cards, 38px/50px
+ *     800-weight display figures, inverted hot-magenta eyebrow ribbon, // rail &
+ *     section slashes, 2px top-bar laser beam, and glowing magenta peak wave.
+ */
+
+[data-edition] {
+  --plate-opacity: 0;
+  --ground-opacity: 0;
+  --ground-opacity-engraving: 0;
+}
+
+[data-edition] [role="radiogroup"][aria-label="Design edition"] button {
+  padding-inline: 7px;
+}
+
+/* Horizontal yokogaki アーバー floating cleanly in the upper-right header bay across both editions */
+[data-edition][data-ground] [data-slot="plate"] {
+  inset: 14px 26px auto auto;
+  width: 332px;
+  height: 102px;
+  aspect-ratio: auto;
+  mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 100%);
+}
+
+
+/* ============================================================================
+ * NINSEI CORPORATE (data-edition="corporate", default)
+ * ============================================================================ */
+[data-edition="corporate"] {
+  --katakana-top: oklch(0.45 0.125 208);
+  --katakana-bot: oklch(0.51 0.185 344);
+  --katakana-opacity: 0.18;
+}
+
+[data-edition="corporate"][data-scheme="dark"] {
+  --katakana-top: oklch(0.83 0.148 202);
+  --katakana-bot: oklch(0.70 0.215 344);
+  --katakana-opacity: 0.26;
+
+  /* Deep anodized carbon-slate outer shell & elevated canvas */
+  --shell-surface: oklch(0.068 0.007 256);
+  --canvas-surface: oklch(0.104 0.009 256);
+  --canvas-edge: oklch(0.228 0.013 258);
+}
+
+/* Whisper 1px optical Cyan → Berry-Magenta laser seam under top bar */
+[data-edition="corporate"][data-ground] [data-slot="bar"] {
+  position: relative;
+}
+[data-edition="corporate"][data-ground] [data-slot="bar"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 12px 0 12px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--katakana-top), var(--katakana-bot) 48%, var(--canvas-edge) 90%);
+  opacity: 0.68;
+  pointer-events: none;
+}
+[data-edition="corporate"][data-scheme="dark"][data-ground] [data-slot="bar"]::after {
+  opacity: 0.82;
+}
+
+/* Tailored 3px / 10px micro-asymmetric executive bevel */
+[data-edition="corporate"][data-ground] [data-slot="panel"][data-surface="panel"],
+[data-edition="corporate"][data-ground] [data-slot="roster-card"],
+[data-edition="corporate"][data-ground] [data-slot="needs-deck"],
+[data-edition="corporate"][data-ground] [data-slot="setting-card"],
+[data-edition="corporate"][data-ground] [data-slot="blueprint-deck"] {
+  border-radius: 3px 10px 3px 10px;
+  overflow: hidden;
+}
+[data-edition="corporate"][data-ground] [data-slot="button"],
+[data-edition="corporate"][data-ground] [data-slot="tag"],
+[data-edition="corporate"][data-ground] [data-slot="rail-item"] {
+  border-radius: 2px 6px 2px 6px;
+}
+
+/* Hero 2×2 card gets the signature 1.5px Cyan → Berry-Magenta optical top filament */
+[data-edition="corporate"][data-ground] [data-slot="card"][data-cols="2"][data-rows="2"] > [data-slot="panel"][data-surface="panel"]::after {
+  background:
+    linear-gradient(90deg, var(--katakana-top), var(--katakana-bot) 68%, transparent) top / 100% 1.5px no-repeat,
+    radial-gradient(circle at calc(100% - 14px) 15px, var(--katakana-bot) 0 1.8px, transparent 2.2px);
+}
+
+/* Dual-depth bento planes: precision dot-matrix optical deck (Day) & recessed obsidian well (Night) */
+[data-edition="corporate"][data-ground] [data-slot="roster-card"] {
+  background:
+    radial-gradient(115% 88% at 0% 0%, oklch(0.56 0.135 212 / 0.115), transparent 56%),
+    radial-gradient(95% 78% at 100% 100%, oklch(0.56 0.185 344 / 0.08), transparent 58%),
+    radial-gradient(circle, oklch(0.45 0.10 218 / 0.105) 0.75px, transparent 0.85px) 0 0 / 16px 16px,
+    linear-gradient(180deg, oklch(0.974 0.010 226) 0%, oklch(0.996 0.003 236) 56px, oklch(1 0 0) 100%);
+  border-color: oklch(0.83 0.020 226);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0),
+    0 2px 6px oklch(0.16 0.03 230 / 0.055),
+    0 12px 26px -10px oklch(0.18 0.04 230 / 0.11);
+}
+[data-edition="corporate"][data-scheme="dark"][data-ground] [data-slot="roster-card"] {
+  background:
+    radial-gradient(110% 85% at 0% 0%, oklch(0.83 0.148 202 / 0.08), transparent 56%),
+    radial-gradient(circle, oklch(0.83 0.12 204 / 0.07) 0.75px, transparent 0.85px) 0 0 / 16px 16px,
+    linear-gradient(180deg, oklch(0.082 0.010 254 / 0.94), oklch(0.096 0.010 256 / 0.92));
+  border-color: oklch(0.235 0.016 252);
+  box-shadow:
+    inset 0 2px 12px oklch(0 0 0 / 0.62),
+    0 1px 0 oklch(1 0 250 / 0.05);
+}
+[data-edition="corporate"][data-ground] [data-slot="roster-card"]::after {
+  background:
+    linear-gradient(90deg, var(--katakana-top), var(--katakana-bot) 54%, transparent 92%) top / 100% 1.5px no-repeat;
+}
+[data-edition="corporate"][data-ground] [data-slot="card-head"] {
+  align-items: center;
+  padding-bottom: 10px;
+  border-bottom: 1px solid color-mix(in oklch, var(--accent) 22%, var(--row-edge));
+}
+[data-edition="corporate"][data-ground] [data-slot="roster-card"] [data-slot="card-head"] h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+[data-edition="corporate"][data-ground] [data-slot="roster-card"] [data-slot="card-head"] h2::before {
+  content: "◈";
+  font-size: 11px;
+  line-height: 1;
+  color: var(--accent-ink);
+}
+[data-edition="corporate"][data-ground] [data-slot="roster-card"] [data-slot="card-head"] > a,
+[data-edition="corporate"][data-ground] [data-slot="roster-card"] > a {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 2px 6px 2px 6px;
+  background: color-mix(in oklch, var(--accent) 8%, var(--paper-float));
+  border: 1px solid color-mix(in oklch, var(--accent) 26%, var(--rule));
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--accent-ink);
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+[data-edition="corporate"][data-ground] [data-slot="roster-card"] [data-slot="card-head"] > a:hover,
+[data-edition="corporate"][data-ground] [data-slot="roster-card"] > a:hover {
+  background: color-mix(in oklch, var(--accent) 15%, var(--paper-float));
+  border-color: var(--accent);
+  text-decoration: none;
+}
+[data-edition="corporate"][data-ground] [data-slot="roster-card"] li:hover {
+  background: color-mix(in oklch, var(--accent) 7%, var(--paper-float));
+}
+
+/* Quiet technical transponder eyebrow + structured metadata fact chips */
+[data-edition="corporate"][data-ground] [data-slot="title-block"] > [data-slot="label"] {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 2px 6px 2px 6px;
+  background: var(--paper-soft);
+  border: 1px solid var(--rule-strong);
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+}
+[data-edition="corporate"][data-ground] [data-slot="title-block"] > [data-slot="label"]::before {
+  content: "◆";
+  font-size: 7.5px;
+  color: var(--katakana-bot);
+}
+[data-edition="corporate"][data-ground] [data-slot="title"][data-level="page"] {
+  font-size: 32px;
+  line-height: 36px;
+  font-weight: 650;
+  letter-spacing: -0.028em;
+}
+[data-edition="corporate"][data-ground] [data-slot="facts"] [data-slot="parts"] {
+  margin-inline-start: 0;
+  gap: 6px;
+}
+[data-edition="corporate"][data-ground] [data-slot="facts"] [data-slot="parts"] > *::before {
+  display: none;
+}
+[data-edition="corporate"][data-ground] [data-slot="facts"] [data-slot="parts"] > * {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 2px 5px 2px 5px;
+  background: var(--paper-deep);
+  border: 1px solid var(--rule);
+  font-size: 12px;
+}
+
+/* Indexed 01..07 command rail with subtle right-edge Berry-Magenta indicator */
+[data-edition="corporate"][data-ground] [data-slot="rail-list"] {
+  counter-reset: ninsei-corp-nav;
+}
+[data-edition="corporate"][data-ground] [data-slot="rail-item"] {
+  counter-increment: ninsei-corp-nav;
+}
+[data-edition="corporate"][data-ground] [data-slot="rail-item"]::before {
+  content: "0" counter(ninsei-corp-nav);
+  position: static;
+  width: auto;
+  height: auto;
+  background: transparent;
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-mute);
+  opacity: 0.72;
+}
+[data-edition="corporate"][data-ground] [data-slot="rail-item"][data-current]::before {
+  color: var(--accent-ink);
+  opacity: 1;
+}
+[data-edition="corporate"][data-ground] [data-slot="rail-item"][data-current]::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--katakana-bot);
+  box-shadow: 0 0 6px var(--katakana-bot);
+}
+
+[data-edition="corporate"][data-ground] [data-slot="figure"][data-size="xl"] [data-slot="figure-value"] {
+  font-size: 44px;
+  line-height: 46px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+/* Signature Ninsei dual-tone telemetry, tightened for executive precision */
+[data-edition="corporate"][data-ground] [data-slot="hours"] rect {
+  rx: 1.5px;
+  opacity: 0.28;
+  fill: oklch(0.62 0.08 214);
+}
+[data-edition="corporate"][data-ground] [data-slot="hours"] rect[data-now] {
+  opacity: 1;
+  fill: var(--accent);
+}
+[data-edition="corporate"][data-ground] [data-slot="hours"] [data-slot="hours-grid"],
+[data-edition="corporate"][data-ground] [data-slot="spark"] [data-slot="spark-grid"] {
+  display: block;
+  stroke: var(--rule);
+  stroke-dasharray: 2 4;
+}
+[data-edition="corporate"][data-ground] [data-slot="hours"] [data-slot="hours-curve"] {
+  display: block;
+  stroke: var(--katakana-bot);
+  stroke-width: 1.65px;
+}
+[data-edition="corporate"][data-ground] [data-slot="spark"] [data-slot="spark-area"],
+[data-edition="corporate"][data-ground] [data-slot="spark"] [data-slot="spark-dot"] {
+  display: block;
+}
+[data-edition="corporate"][data-ground] [data-slot="spark"] [data-slot="spark-dot"] {
+  stroke: var(--katakana-bot);
+  stroke-width: 7px;
+}
+
+
+/* ============================================================================
+ * NINSEI RAW (data-edition="ninsei") — Original Street-Neon Cyberpunk Edition
+ * ============================================================================ */
+[data-edition="ninsei"] {
+  --radius-control: 6px;
+  --radius-surface: 14px;
+  --radius-canvas: 16px;
+  --tag-radius: 4px;
+
+  --katakana-top: oklch(0.50 0.145 200);
+  --katakana-bot: oklch(0.56 0.235 346);
+  --katakana-opacity: 0.22;
+
+  --shell-surface: oklch(0.932 0.012 310);
+  --canvas-surface: oklch(0.996 0.004 310);
+  --canvas-edge: oklch(0.83 0.022 310);
+  --shadow-canvas:
+    0 2px 0 oklch(0.55 0.23 346 / 0.22),
+    0 18px 36px -12px oklch(0.14 0.04 310 / 0.12);
+  --canvas-mesh:
+    radial-gradient(50% 85% at 92% 0%, oklch(0.60 0.24 346 / 0.14), transparent 65%),
+    radial-gradient(52% 85% at 14% 0%, oklch(0.62 0.16 198 / 0.13), transparent 66%),
+    repeating-linear-gradient(135deg, oklch(0.18 0.03 310 / 0.022) 0 1px, transparent 1px 12px);
+
+  --paper: oklch(0.996 0.004 310);
+  --paper-soft: oklch(0.954 0.010 310);
+  --paper-deep: oklch(0.916 0.016 310);
+  --paper-float: oklch(1 0 310);
+
+  --ink: oklch(0.13 0.026 305);
+  --ink-soft: oklch(0.37 0.022 305);
+  --ink-mute: oklch(0.50 0.018 305);
+  --rule: oklch(0.88 0.014 310);
+  --rule-strong: oklch(0.70 0.028 310);
+
+  --accent: oklch(0.46 0.138 202);
+  --accent-hover: oklch(0.40 0.135 202);
+  --accent-ink: oklch(0.41 0.135 202);
+  --accent-soft: oklch(0.935 0.038 202);
+  --on-accent: oklch(0.995 0.004 202);
+
+  --primary-surface: linear-gradient(135deg, oklch(0.50 0.145 200), oklch(0.52 0.225 344));
+  --shadow-primary: 0 3px 12px -2px oklch(0.52 0.225 344 / 0.42);
+
+  --ok-ink: oklch(0.47 0.145 156);
+  --ok-soft: oklch(0.94 0.038 156);
+  --warn-ink: oklch(0.52 0.150 68);
+  --warn-soft: oklch(0.95 0.042 72);
+  --bad-ink: oklch(0.51 0.220 16);
+  --bad-soft: oklch(0.95 0.036 16);
+
+  --telemetry-glow: drop-shadow(0 2px 8px oklch(0.46 0.138 202 / 0.40));
+  --topology-surface: oklch(0.976 0.007 310);
+
+  --panel-surface: oklch(1 0 310);
+  --panel-edge: oklch(0.84 0.020 310);
+  --hero-card-surface:
+    radial-gradient(125% 105% at 100% 0%, oklch(0.56 0.235 346 / 0.11), transparent 58%),
+    radial-gradient(110% 90% at 0% 100%, oklch(0.50 0.145 200 / 0.09), transparent 58%),
+    oklch(1 0 310);
+  --card-ornament:
+    linear-gradient(90deg, oklch(0.48 0.142 200), oklch(0.56 0.235 346)) top / 100% 2px no-repeat;
+
+  --row-edge: oklch(0.90 0.012 310);
+  --secondary-surface: oklch(1 0 310);
+  --secondary-edge: oklch(0.81 0.020 310);
+  --secondary-hover: oklch(0.95 0.012 310);
+  --input-surface: oklch(1 0 310);
+  --input-edge: oklch(0.81 0.020 310);
+
+  --current-surface: linear-gradient(90deg, oklch(0.48 0.142 200 / 0.14), oklch(0.56 0.235 346 / 0.12));
+  --current-edge: oklch(0.56 0.235 346 / 0.45);
+  --hover-surface: oklch(0.56 0.235 346 / 0.06);
+
+  --warn-surface:
+    repeating-linear-gradient(-45deg, oklch(0.52 0.150 68 / 0.08) 0 6px, transparent 6px 12px) top / 100% 6px no-repeat,
+    oklch(0.972 0.028 74);
+  --warn-edge: oklch(0.76 0.095 72);
+  --bad-surface: oklch(0.965 0.032 16);
+  --bad-edge: oklch(0.76 0.120 16);
+  --draft-surface: oklch(0.955 0.035 202);
+  --draft-edge: oklch(0.74 0.088 202);
+  --shadow-raise: 0 6px 18px -8px oklch(0.14 0.04 310 / 0.10);
+}
+
+[data-edition="ninsei"][data-scheme="dark"] {
+  --katakana-top: oklch(0.84 0.160 198);
+  --katakana-bot: oklch(0.72 0.250 346);
+  --katakana-opacity: 0.32;
+
+  --shell-surface: oklch(0.078 0.022 304);
+  --canvas-surface: oklch(0.114 0.024 304);
+  --canvas-edge: oklch(0.265 0.042 316);
+  --shadow-canvas: 0 20px 44px -12px oklch(0 0 0 / 0.90);
+  --canvas-mesh:
+    radial-gradient(52% 90% at 92% 0%, oklch(0.72 0.250 346 / 0.22), transparent 65%),
+    radial-gradient(52% 85% at 12% 0%, oklch(0.83 0.162 198 / 0.18), transparent 65%),
+    repeating-linear-gradient(to bottom, oklch(1 0 320 / 0.018) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(135deg, oklch(0.83 0.162 198 / 0.03) 0 1px, transparent 1px 14px);
+
+  --paper: oklch(0.114 0.024 304);
+  --paper-soft: oklch(0.156 0.028 304);
+  --paper-deep: oklch(0.088 0.020 304);
+  --paper-float: oklch(0.174 0.032 304);
+
+  --ink: oklch(0.972 0.008 320);
+  --ink-soft: oklch(0.78 0.020 312);
+  --ink-mute: oklch(0.59 0.022 312);
+  --rule: oklch(0.24 0.032 308);
+  --rule-strong: oklch(0.40 0.058 326);
+
+  --accent: oklch(0.84 0.160 198);
+  --accent-hover: oklch(0.89 0.148 198);
+  --accent-ink: oklch(0.86 0.154 198);
+  --accent-soft: oklch(0.24 0.062 198);
+  --on-accent: oklch(0.09 0.026 206);
+
+  --primary-surface: linear-gradient(125deg, oklch(0.86 0.160 198), oklch(0.74 0.245 346));
+  --shadow-primary:
+    inset 0 1px 0 oklch(1 0 320 / 0.45),
+    0 0 20px -2px oklch(0.74 0.245 346 / 0.55);
+
+  --ok-ink: oklch(0.82 0.160 156);
+  --ok-soft: oklch(0.23 0.048 156);
+  --warn-ink: oklch(0.84 0.158 78);
+  --warn-soft: oklch(0.25 0.054 76);
+  --bad-ink: oklch(0.71 0.225 16);
+  --bad-soft: oklch(0.25 0.078 16);
+
+  --live-halo: 0 0 0 3px oklch(0.84 0.160 198 / 0.32);
+  --ok-halo: 0 0 0 3px oklch(0.82 0.160 156 / 0.26);
+  --bad-halo: 0 0 0 3px oklch(0.71 0.225 16 / 0.30);
+
+  --telemetry-glow: drop-shadow(0 0 10px oklch(0.84 0.160 198 / 0.68));
+  --topology-surface: oklch(0.096 0.022 304);
+
+  --panel-surface: linear-gradient(165deg, oklch(0.172 0.032 306 / 0.95), oklch(0.136 0.024 302 / 0.98));
+  --panel-edge: oklch(0.29 0.044 314);
+  --hero-card-surface:
+    radial-gradient(120% 100% at 100% 0%, oklch(0.72 0.250 346 / 0.22), transparent 58%),
+    radial-gradient(100% 90% at 0% 100%, oklch(0.84 0.160 198 / 0.16), transparent 58%),
+    linear-gradient(165deg, oklch(0.184 0.036 308 / 0.96), oklch(0.138 0.026 302 / 0.99));
+  --card-ornament:
+    linear-gradient(90deg, oklch(0.84 0.160 198 / 0.95), oklch(0.72 0.250 346 / 0.95)) top / 100% 2px no-repeat;
+
+  --row-edge: oklch(0.23 0.028 306);
+  --secondary-surface: oklch(0.185 0.032 306);
+  --secondary-edge: oklch(0.34 0.048 316);
+  --secondary-hover: oklch(0.23 0.040 310);
+  --input-surface: oklch(0.094 0.020 304);
+  --input-edge: oklch(0.29 0.038 312);
+
+  --current-surface: linear-gradient(90deg, oklch(0.84 0.160 198 / 0.22), oklch(0.72 0.250 346 / 0.24));
+  --current-edge: oklch(0.72 0.250 346 / 0.62);
+  --hover-surface: oklch(0.72 0.250 346 / 0.10);
+
+  --warn-surface:
+    repeating-linear-gradient(-45deg, oklch(0.84 0.158 78 / 0.22) 0 6px, transparent 6px 12px) top / 100% 6px no-repeat,
+    linear-gradient(180deg, oklch(0.23 0.052 74 / 0.92), oklch(0.145 0.026 304 / 0.97));
+  --warn-edge: oklch(0.56 0.118 76);
+  --bad-surface: linear-gradient(180deg, oklch(0.24 0.072 16 / 0.92), oklch(0.145 0.026 304 / 0.97));
+  --bad-edge: oklch(0.56 0.150 16);
+  --draft-surface: linear-gradient(180deg, oklch(0.24 0.058 198 / 0.92), oklch(0.145 0.026 304 / 0.97));
+  --draft-edge: oklch(0.56 0.115 198);
+  --shadow-raise: 0 8px 22px -8px oklch(0 0 0 / 0.78);
+}
+
+[data-edition="ninsei"][data-ground] [data-slot="bar"] {
+  position: relative;
+}
+[data-edition="ninsei"][data-ground] [data-slot="bar"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 12px 0 12px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--katakana-top), var(--katakana-bot) 65%, var(--canvas-edge));
+  pointer-events: none;
+}
+
+/* Sweeping 2px / 24px kinetic blade cards & 2px / 11px controls */
+[data-edition="ninsei"][data-ground] [data-slot="panel"][data-surface="panel"],
+[data-edition="ninsei"][data-ground] [data-slot="roster-card"],
+[data-edition="ninsei"][data-ground] [data-slot="needs-deck"],
+[data-edition="ninsei"][data-ground] [data-slot="setting-card"],
+[data-edition="ninsei"][data-ground] [data-slot="blueprint-deck"] {
+  border-radius: 2px 24px 2px 24px;
+  overflow: hidden;
+}
+[data-edition][data-ground] [data-slot="blueprint-deck"] {
+  position: relative;
+  background:
+    radial-gradient(110% 90% at 0% 0%, color-mix(in oklch, var(--katakana-top) 9%, transparent), transparent 55%),
+    radial-gradient(95% 85% at 100% 100%, color-mix(in oklch, var(--katakana-bot) 8%, transparent), transparent 58%),
+    radial-gradient(circle, color-mix(in oklch, var(--ink) 10%, transparent) 0.75px, transparent 0.85px) 0 0 / 18px 18px,
+    var(--panel-surface);
+}
+[data-edition][data-ground] [data-slot="blueprint-deck"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1.5px;
+  background: linear-gradient(90deg, var(--katakana-top), var(--katakana-bot) 58%, transparent);
+  pointer-events: none;
+}
+[data-edition="corporate"][data-ground] [data-slot="actor-node"] {
+  border-radius: 2px 8px 2px 8px;
+}
+[data-edition="ninsei"][data-ground] [data-slot="actor-node"] {
+  border-radius: 2px 16px 2px 16px;
+}
+[data-edition][data-ground] [data-slot="setting-card"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--katakana-top), var(--katakana-bot) 58%, transparent);
+  opacity: 0.55;
+  pointer-events: none;
+}
+[data-edition="ninsei"][data-ground] [data-slot="button"],
+[data-edition="ninsei"][data-ground] [data-slot="tag"],
+[data-edition="ninsei"][data-ground] [data-slot="rail-item"] {
+  border-radius: 2px 11px 2px 11px;
+}
+
+[data-edition="ninsei"][data-ground] [data-slot="title"][data-level="page"] {
+  font-size: 38px;
+  line-height: 40px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+[data-edition="ninsei"][data-ground] [data-slot="title"][data-level="section"] {
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+[data-edition="ninsei"][data-ground] [data-slot="title"][data-level="section"]::before {
+  content: "// ";
+  color: var(--katakana-bot);
+}
+[data-edition="ninsei"][data-ground] [data-slot="title-block"] > [data-slot="label"] {
+  align-self: flex-start;
+  padding: 2px 9px;
+  border-radius: 2px 8px 2px 8px;
+  background: oklch(0.60 0.235 346);
+  color: oklch(0.99 0.005 346);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+[data-edition="ninsei"][data-scheme="dark"][data-ground] [data-slot="title-block"] > [data-slot="label"] {
+  background: oklch(0.74 0.245 346);
+  color: oklch(0.10 0.03 346);
+}
+[data-edition="ninsei"][data-ground] [data-slot="figure"][data-size="xl"] [data-slot="figure-value"] {
+  font-size: 50px;
+  line-height: 52px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+[data-edition="ninsei"][data-ground] [data-slot="rail-item"][data-current]::after {
+  content: "//";
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--katakana-bot);
+}
+[data-edition="ninsei"][data-ground] [data-slot="hours"] rect {
+  rx: 1px;
+  opacity: 0.34;
+  fill: oklch(0.66 0.14 202);
+}
+[data-edition="ninsei"][data-ground] [data-slot="hours"] rect[data-now] {
+  opacity: 1;
+  fill: var(--accent);
+}
+[data-edition="ninsei"][data-ground] [data-slot="hours"] [data-slot="hours-curve"] {
+  display: block;
+  stroke: var(--katakana-bot);
+  stroke-width: 2px;
+  filter: drop-shadow(0 0 8px oklch(0.72 0.250 346 / 0.65));
+}
+[data-edition="ninsei"][data-ground] [data-slot="hours"] [data-slot="hours-peak"] {
+  display: block;
+  stroke: oklch(0.72 0.250 346 / 0.40);
+  stroke-dasharray: 4 4;
+}
+[data-edition="ninsei"][data-ground] [data-slot="spark"] [data-slot="spark-area"],
+[data-edition="ninsei"][data-ground] [data-slot="spark"] [data-slot="spark-dot"] {
+  display: block;
+}
+[data-edition="ninsei"][data-ground] [data-slot="spark"] [data-slot="spark-dot"] {
+  stroke: var(--katakana-bot);
+  stroke-width: 8px;
+}
+
+
+/* ============================================================================
+ * UNIFIED PAGE & SESSION HEADER STANDARD
+ * Full-width track across Environment, App, and Session: eyebrow above title +
+ * status, top-right quick-action button, structured fact chips, and full-width
+ * compact description note with horizontal Katakana アーバー in the right bay.
+ * ============================================================================ */
+[data-edition][data-ground] [data-slot="page-head"],
+[data-edition][data-ground] [data-slot="session-head"],
+[data-edition][data-ground] [data-slot="head-text"] {
+  width: 100%;
+  flex: 1 1 auto;
+}
+[data-edition][data-ground] [data-slot="head-text"] {
+  position: relative;
+  z-index: 1;
+}
+[data-edition][data-ground] [data-slot="title-row"] {
+  align-items: center;
+}
+[data-edition="corporate"][data-ground] [data-slot="head-actions"] > [data-slot="button"][data-variant="secondary"] {
+  background: color-mix(in oklch, var(--accent) 11%, var(--paper-float));
+  border-color: color-mix(in oklch, var(--accent) 38%, var(--rule-strong));
+  color: var(--ink);
+  font-weight: 500;
+}
+[data-edition="corporate"][data-ground] [data-slot="head-actions"] > [data-slot="button"][data-variant="secondary"]:hover {
+  background: color-mix(in oklch, var(--accent) 18%, var(--paper-float));
+  border-color: var(--accent);
+}
+[data-edition][data-ground] [data-slot="intro"] {
+  max-width: none;
+  margin-top: 2px;
+}
+[data-edition][data-ground] [data-slot="intro"] > p {
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--ink-mute);
+}
+
+
+/* ============================================================================
+ * UNIFIED DRAWER INSPECTOR STYLING
+ * Asymmetric Ninsei bevel, ◆ transponder eyebrow, 1px Cyan → Berry-Magenta
+ * header seam, and stacked 3-line hairline telemetry cells (no gray pill boxes).
+ * ============================================================================ */
+[data-edition="corporate"][data-ground] [data-slot="drawer-panel"] {
+  border-radius: 3px 10px 3px 10px;
+}
+[data-edition="ninsei"][data-ground] [data-slot="drawer-panel"] {
+  border-radius: 2px 24px 2px 24px;
+}
+[data-edition][data-ground] [data-slot="drawer-head"] {
+  position: relative;
+  background: color-mix(in oklch, var(--accent) 3%, var(--paper-float));
+}
+[data-edition][data-ground] [data-slot="drawer-head"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--katakana-top), var(--katakana-bot) 55%, var(--row-edge) 92%);
+  opacity: 0.78;
+  pointer-events: none;
+}
+[data-edition="corporate"][data-ground] [data-slot="drawer-eyebrow"] > [data-slot="label"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 2px 5px 2px 5px;
+  background: color-mix(in oklch, var(--accent) 8%, var(--paper-soft));
+  border: 1px solid color-mix(in oklch, var(--accent) 24%, var(--rule));
+  color: var(--ink-soft);
+}
+[data-edition="corporate"][data-ground] [data-slot="drawer-eyebrow"] > [data-slot="label"]::before {
+  content: "◆";
+  font-size: 7px;
+  color: var(--katakana-bot);
+}
+[data-edition="ninsei"][data-ground] [data-slot="drawer-eyebrow"] > [data-slot="label"] {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 1px 6px 1px 6px;
+  background: var(--katakana-bot);
+  color: oklch(0.99 0.01 346);
+  font-weight: 700;
+}
+
+/* Inside drawers, stack figure sub-labels cleanly beneath crisp 18px numerals so
+ * values and descriptions never collide inline ("6 6 idle") or stagger heights. */
+[data-edition][data-ground] [data-slot="drawer-figures"] [data-slot="figure"] {
+  gap: 2px;
+}
+[data-edition][data-ground] [data-slot="drawer-figures"] [data-slot="figure-line"] {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+[data-edition][data-ground] [data-slot="drawer-figures"] [data-slot="figure-value"] {
+  font-size: 18px;
+  line-height: 22px;
+}
+[data-edition][data-ground] [data-slot="drawer-figures"] [data-slot="figure-sub"] {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-mute);
+}

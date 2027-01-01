@@ -6,98 +6,46 @@
  * view/deployments (docs/2026-11-08-design-console-views.md §4; data/deploymentsViews.ts), from
  * the current source.
  *
- * The page template, the app's head first:
- *
- *   head        the kit's PageHead: the eyebrow `App · Deployments`, the title
- *               (the app's name and its state, a steady dot and word), one
- *               fact line in words (`environment local · ingress latest → r2 ·
- *               3 ingresses · 2 revisions`), the intro: what an ingress is. No
- *               verb: changing an ingress is the CLI's (What you can do, below).
- *   the cards   the dominant, whole above the fold (an app has few
- *               ingresses), one a row, latest first; the thing is an ingress
- *               everywhere on the page. The head: the name (a link to the
- *               ingress's page) with its kind, public or private and the
- *               system's mark, its note, the draft's pending move as one line
- *               linking to Revisions. Then how you reach it, first: what it
- *               points at as a sentence (`This ingress points at the revision
- *               labelled latest, currently r2 (release 0.1.0-dev.1).`), the
- *               address a client uses (the route with the app and the ingress
- *               filled in: http's open, an instanced root's instances, A2A's
- *               card and endpoint per root; the node's public origin where
- *               the view serves it, else a placeholder, `<node>`), copyable; the roots it
- *               lets the outside reach, each its kind and who may speak to it
- *               (its roles where the view gives them per root, else the app's
- *               role map, said as the app's). At the left under that the
- *               routing drawn, each piece captioned (ingress, label, revision,
- *               release; the revision a link to its page), then the outbound
- *               target and its dead letters and the schedules firing through
- *               it. At the right the numbers: sessions open now, opened today,
- *               steps per second; last moved and made, by whom.
- *   what you can do   under the cards, for the ingress picked (the cards'
- *               *What can I do with it?* picks theirs): each operation the CLI
- *               and the catalog support, a sentence on what it means and when,
- *               a prompt for a coding agent with the command it will run
- *               disclosed under it (the kit's AgentPrompt): move it to another
- *               revision or label, split, add one, change its kind or make it
- *               public or private, set or stop its outbound webhook, remove it
- *               (`arbor ingress rm <name> --yes`).
- *
- * No vitals block: the card's vitals are the app's (the shell's). No log: the
- * ingress log is the ingress page's (§3.7.3); the card shows its first and
- * newest move.
- *
- * Responsive (a container query on each card):
- *   1440, 1024  the reach and the drawing and the facts beside the numbers
- *   720 (768)   one column: the reach, the drawing, the numbers, the facts
- *   560         the facts' labels above them
- *   480 (390)   the drawing narrows to the names and the two percentages (the
- *               release and the captions go); a schedule on two lines; an
- *               address wraps anywhere
+ * Layout (stamped Surface Blueprint + Ingress Ledger + URL-addressable drawers):
+ *   head        PageHead (`App · Deployments`), app name + steady state, fact
+ *               chips (`environment · live ingress → revision · N ingresses ·
+ *               M revisions`), `CLI recipes…` button (`?peek=cli`), and intro.
+ *   blueprint   End-to-end 4-lane routing schematic (`Callers & triggers →
+ *               Ingresses → Target revisions → Roots & webhooks`) showing how
+ *               roles and armed schedules traverse ingresses into active
+ *               revisions, exposed root actors, and outbound webhooks.
+ *   ledger      Single-line `Ingresses` table (`Ingress · Access · Target ·
+ *               Roots · Hooks & schedules · Traffic · Inspect`) where clicking
+ *               any row or blueprint ingress node opens `?peek=ingress:<name>`.
+ *   drawers     `?peek=ingress:<name>` tabbed inspector (`Endpoints & roots`,
+ *               `Hooks & schedules`, `CLI recipes`) and `?peek=cli` (`CLI &
+ *               Agent Guide` modal drawer with per-ingress selector and
+ *               copyable `AgentPrompt` recipes).
  */
-import { forwardRef, useRef, useState, type ForwardedRef, type ReactNode } from 'react';
-import { AgentPrompt, Button, Command, EntityRef, Figure, Icon, KindMark, Label, PageHead, Cyanotype, PageIntro, Segmented, Status, Tag, Text, Time, Title, Tooltip, kindWords, type StatusTone } from '../..';
-import { Alert, ChevronRight, Schedule as ScheduleIcon, Webhook } from '../../icons';
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import {
+  AgentPrompt, Button, Command, Cyanotype, Drawer, DrawerBody, DrawerFact,
+  DrawerFacts, DrawerHead, DrawerSection, DrawerTabs, EntityRef, Icon, KindMark,
+  kindWords, Label, PageHead, PageIntro, Status, Tag, Text, Time,
+  type StatusTone,
+} from '../..';
+import { Schedule as ScheduleIcon } from '../../icons';
 import { cn } from '../../cn';
 import { formatRelative } from '../../values/format';
+import { useQueryState } from '../../console/query';
 import { appDeploymentsLoaders } from '../../data/app';
 import { useView } from '../../data/useView';
 import {
   SPLIT_TOLERANCE,
-  type DeploymentIngress, type DeploymentsView, type IngressEntrance, type IngressRoute, type IngressSchedule, type RoleAdmits,
+  type DeploymentIngress, type DeploymentsView, type IngressRoute, type IngressSchedule, type RoleAdmits,
 } from '../../data/deploymentsViews';
 import { href, routes } from '../../console/paths';
 import { ViewFailed, ViewLoading } from '../../console/ViewState';
 import s from './Deployments.module.css';
 
-export function AppDeployments({ name }: { name: string }) {
-  const q = useView(['app.deployments', name], appDeploymentsLoaders(name));
-  if (q.isPending) return <ViewLoading what="the deployments" />;
-  if (q.isError) return <ViewFailed what="The app's deployments" error={q.error} source={q.source} />;
-  return <AppDeploymentsBody view={q.data} />;
-}
+type DrawerTab = 'endpoints' | 'hooks' | 'cli';
 
-export function AppDeploymentsBody({ view }: { view: DeploymentsView }) {
-  const [picked, setPicked] = useState<string | undefined>(undefined);
-  const can = useRef<HTMLElement>(null);
-  const pick = picked && view.ingresses.some((i) => i.name === picked) ? picked : view.ingresses[0]?.name;
-  const show = (name: string) => {
-    setPicked(name);
-    can.current?.scrollIntoView?.({ block: 'start' });
-  };
-  return (
-    <div className={s.page}>
-      <Head view={view} />
-      <ol className={s.cards} aria-label="Ingresses">
-        {view.ingresses.map((ing) => (
-          <li key={ing.name} className={s.cardHost}><IngressCard ing={ing} view={view} onWhat={() => show(ing.name)} /></li>
-        ))}
-      </ol>
-      <WhatYouCanDo ref={can} view={view} pick={pick} onPick={setPicked} />
-    </div>
-  );
-}
-
-/* The head: the app's, with the page after its kind in the eyebrow. */
+const PEEK = 'peek';
 
 const APP_STATE: Record<DeploymentsView['head']['state'], { tone: StatusTone; word: string }> = {
   serving: { tone: 'ok', word: 'Serving' },
@@ -105,47 +53,13 @@ const APP_STATE: Record<DeploymentsView['head']['state'], { tone: StatusTone; wo
   unpublished: { tone: 'neutral', word: 'Unpublished' },
 };
 
+const KIND_WORD: Record<DeploymentIngress['kind'], string> = { http: 'http', a2a: 'A2A' };
 const plural = (n: number, one: string, many: string = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const pct = (f: number) => `${Math.round(f * 100)}%`;
+const pctWords = (f: number) => `${Math.round(f * 100)} %`;
 
 /** The page's intro (docs/2026-11-07-design-console-pages.md §2, owner review 2026-11-10). */
 export const INTRO = 'An ingress is a named, fixed way into the app. Each points at a revision, directly or by following a label such as latest, and sessions opened through it run that revision.';
-
-function Head({ view }: { view: DeploymentsView }) {
-  const h = view.head;
-  const st = APP_STATE[h.state];
-  return (
-    <PageHead
-      banner={<Cyanotype page="app.deployments" />}
-      eyebrow="App · Deployments"
-      title={h.name}
-      state={<Status tone={st.tone}>{st.word}</Status>}
-      intro={<PageIntro>{INTRO}</PageIntro>}
-      facts={(
-        <Text as="p" tone="secondary">
-          <Parts>
-            <span>environment <Fact>{h.environment}</Fact></span>
-            {h.live && <span>ingress <EntityRef kind="ingress" app={h.name} id={h.live.ingress} weight="medium" /> → <EntityRef kind="revision" app={h.name} id={h.live.revision} weight="medium" /></span>}
-            <span><Fact>{plural(view.ingresses.length, 'ingress', 'ingresses')}</Fact></span>
-            <span><Fact>{plural(h.revisions, 'revision')}</Fact></span>
-          </Parts>
-        </Text>
-      )}
-    />
-  );
-}
-
-function Fact({ children }: { children: ReactNode }) {
-  return <Text tone="secondary" weight="medium">{children}</Text>;
-}
-
-/** A value's parts on one line with a middot between them; a part that starts a line has its middot clipped. */
-function Parts({ children }: { children: ReactNode }) {
-  return <span className={s.parts}><span className={s.partsIn}>{children}</span></span>;
-}
-
-/* An ingress's card. */
-
-const KIND_WORD: Record<DeploymentIngress['kind'], string> = { http: 'http', a2a: 'A2A' };
 
 /** The node's address in an address line when the view serves no origin (the node has no --public-url): a placeholder the reader fills in. */
 export const NODE = '<node>';
@@ -192,107 +106,6 @@ export function addressesOf(app: string, ing: Pick<DeploymentIngress, 'name' | '
 /** The line a reader copies: the method, the node's origin (else its placeholder) and the path, the body after it. */
 export const addressLine = (a: IngressAddress, origin?: string) => `${a.method} ${origin ?? NODE}${a.path}${a.body ? ` ${a.body}` : ''}`;
 
-/** What an ingress points at, as a sentence: `This ingress points at the revision labelled latest, currently r2 (release 0.1.0-dev.1).` */
-function TargetSentence({ app, ing }: { app: string; ing: DeploymentIngress }) {
-  const rev = (r: IngressRoute) => (
-    <>
-      <EntityRef kind="revision" app={app} id={r.revision} weight="medium" />
-      {r.release && <> (release <EntityRef kind="release" app={app} id={r.release} />)</>}
-    </>
-  );
-  const t = ing.target;
-  const r0 = t.routes[0];
-  if (!r0) return <Text as="p" tone="secondary">This ingress points at nothing yet.</Text>;
-  if (t.kind === 'split') {
-    return (
-      <Text as="p" tone="secondary">
-        This ingress splits new sessions:{' '}
-        {t.routes.map((r, i) => (
-          <span key={`${r.via ?? ''}:${r.revision}`}>
-            {i > 0 && (i === t.routes.length - 1 ? ' and ' : ', ')}
-            {r.weight !== undefined ? `${Math.round(r.weight * 100)} % to ` : ''}{r.via ? <>the label {r.via}, now </> : null}{rev(r)}
-          </span>
-        ))}.
-      </Text>
-    );
-  }
-  return t.kind === 'label' && r0.via
-    ? <Text as="p" tone="secondary">This ingress points at the revision labelled <Text tone="secondary" weight="medium">{r0.via}</Text>, currently {rev(r0)}.</Text>
-    : <Text as="p" tone="secondary">This ingress points at revision {rev(r0)}, fixed: it stays there until it is moved.</Text>;
-}
-
-function IngressCard({ ing, view, onWhat }: { ing: DeploymentIngress; view: DeploymentsView; onWhat: () => void }) {
-  const id = `ingress-${ing.name}`;
-  const app = view.head.name;
-  return (
-    <article className={s.card} aria-labelledby={id}>
-      <header className={s.cardHead}>
-        <span className={s.nameRow}>
-          <span className={s.nameStart}>
-            <a className={s.nameLink} href={href(routes.appPage(app, `deployments/${encodeURIComponent(ing.name)}`))}>
-              <Title level="section" id={id}>{ing.name}</Title>
-            </a>
-            <span className={s.marks}>
-              <Tag mono>{KIND_WORD[ing.kind]}</Tag>
-              <Tag tone={ing.public ? 'neutral' : 'accent'}>{ing.public ? 'public' : 'private'}</Tag>
-              {ing.system && <Tag>the system's</Tag>}
-            </span>
-          </span>
-          <Button size="sm" variant="tertiary" onClick={onWhat}>What can I do with it?</Button>
-        </span>
-        {ing.note && <Text as="p" tone="secondary">{ing.note}</Text>}
-        {ing.pending && (
-          <p className={s.pending}>
-            {ing.pending.removed || ing.pending.to === undefined
-              ? <Text size="sm" tone="accent">The draft removes this ingress</Text>
-              : <Text size="sm" tone="accent">The draft moves this to <Text size="sm" tone="accent" weight="medium"><EntityRef kind="revision" app={app} id={ing.pending.to} weight="medium" /></Text></Text>}
-            <Text size="xs" tone="tertiary">staged{ing.pending.stagedBy && <> by {ing.pending.stagedBy}</>} {formatRelative(new Date(ing.pending.stagedAt), new Date(view.asOf))}</Text>
-            <a className={s.link} href={href(routes.appPage(app, 'revisions'))}><Text size="sm" tone="accent">Review the draft</Text></a>
-          </p>
-        )}
-      </header>
-      <div className={s.reachArea}><Reach app={app} ing={ing} roles={view.roles} {...(view.origin ? { origin: view.origin } : {})} /></div>
-      <div className={s.routingArea}><Routing app={app} ing={ing} /></div>
-      <div className={s.numbersArea}><Numbers ing={ing} asOf={view.asOf} /></div>
-      {(ing.outbound || ing.schedules.length > 0) && (
-        <div className={s.facts}>
-          {ing.outbound && <Outbound ing={ing} asOf={view.asOf} />}
-          {ing.schedules.length > 0 && <Schedules app={app} schedules={ing.schedules} asOf={view.asOf} />}
-        </div>
-      )}
-    </article>
-  );
-}
-
-/* How you reach it: what it points at, the address, the roots and who they are for. */
-
-function Reach({ app, ing, roles, origin }: { app: string; ing: DeploymentIngress; roles: RoleAdmits[]; origin?: string }) {
-  const addresses = addressesOf(app, ing);
-  return (
-    <div className={s.reach}>
-      <TargetSentence app={app} ing={ing} />
-      <FactRow label="Address">
-        <ul className={s.addresses} aria-label={`How to reach ${ing.name}`}>
-          {addresses.map((a) => (
-            <li key={`${a.method} ${a.path}`} className={s.address}>
-              <Text size="xs" tone="tertiary">{a.what}</Text>
-              <Command text={addressLine(a, origin)} wrap label={`${a.what}: ${addressLine(a, origin)}`} />
-            </li>
-          ))}
-        </ul>
-        {origin
-          ? !ing.public && <Text size="xs" tone="tertiary">Private: only operators and services may open sessions here.</Text>
-          : (
-            <Text size="xs" tone="tertiary">
-              {NODE} is your node's address (it has no public URL set){ing.public ? '' : '. Private: only operators and services may open sessions here'}.
-            </Text>
-          )}
-      </FactRow>
-      <Roots ing={ing} roles={roles} />
-    </div>
-  );
-}
-
 /** A role's admits in words: `the customer audience`, `the partner audience with org carrier`. */
 export function admitWords(r: RoleAdmits | undefined): string {
   if (!r || r.admits.length === 0) return 'admits no one';
@@ -308,216 +121,13 @@ export function whoMayEnter(ing: DeploymentIngress): { role: string; root: strin
   return ing.entrances.roots.flatMap((e) => (e.roles ?? []).map((r) => ({ role: r.role, root: e.root })));
 }
 
-function FactRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className={s.fact}>
-      <Label>{label}</Label>
-      <div className={s.factBody}>{children}</div>
-    </div>
-  );
-}
-
-/** The roles as a list, each its admits on hover. */
-function RoleList({ roles }: { roles: RoleAdmits[] }) {
-  return (
-    <>
-      {roles.map((r, i) => (
-        <span key={r.role} className={s.roleItem}>
-          <Tooltip label={`${r.role}: ${admitWords(r)}`}>
-            <span tabIndex={0} className={s.role}><Text size="sm">{r.role}</Text></span>
-          </Tooltip>
-          {i < roles.length - 1 && <Text size="sm" tone="tertiary">, </Text>}
-        </span>
-      ))}
-    </>
-  );
-}
-
-/**
- * The roots the ingress lets the outside reach, each its kind and who may
- * speak to it: its roles as the view names them per root (each with whom the
- * revision the ingress resolves to admits); where it names none (an older
- * node), the app's role map once, said as the app's.
- */
-function Roots({ ing, roles }: { ing: DeploymentIngress; roles: RoleAdmits[] }) {
-  const perRoot = ing.entrances.roots.some((e) => e.roles !== undefined);
-  return (
-    <FactRow label={ing.entrances.all ? 'Roots (every one)' : 'Roots'}>
-      <ul className={s.roots} aria-label={`Roots reached through ${ing.name}`}>
-        {ing.entrances.roots.map((e) => <RootRow key={e.root} e={e} />)}
-      </ul>
-      {!perRoot && roles.length > 0 && (
-        <Text size="xs" tone="tertiary">
-          Who may take part, by the app's roles: {roles.map((r) => `${r.role} (${admitWords(r)})`).join('; ')}.
-        </Text>
-      )}
-    </FactRow>
-  );
-}
-
-function RootRow({ e }: { e: IngressEntrance }) {
-  return (
-    <li className={s.root}>
-      <span className={s.entrance}>
-        <KindMark kind={e.kind} instanced={e.instanced} />
-        <Text size="sm" mono weight="medium">{e.root}</Text>
-        <Text size="xs" tone="tertiary">{kindWords(e.kind, e.instanced)}</Text>
-      </span>
-      {e.roles !== undefined && (
-        <span className={s.who}>
-          {e.roles.length === 0
-            ? <Text size="xs" tone="tertiary">no role speaks to it: schedules and services only</Text>
-            : <><Text size="xs" tone="tertiary">for</Text> <RoleList roles={e.roles} /></>}
-        </span>
-      )}
-    </li>
-  );
-}
-
-/* The routing drawn, each piece captioned. */
-
 /** A split's route strays from its weight by more than the tolerance (the card's "told 50/50, getting 30/70"). */
 export const drifts = (r: IngressRoute): boolean => r.weight !== undefined && r.observed !== undefined && Math.abs(r.observed - r.weight) > SPLIT_TOLERANCE;
-
-const pct = (f: number) => `${Math.round(f * 100)} %`;
-
-/** A piece of the drawing and what it is, captioned under it. */
-function Piece({ caption, children }: { caption: string; children: ReactNode }) {
-  return (
-    <span className={s.piece}>
-      {children}
-      <span className={s.caption} aria-hidden="true"><Text size="2xs" tone="tertiary">{caption}</Text></span>
-    </span>
-  );
-}
-
-/** The routing drawn: the ingress at the left, an edge a route, through its label, to the revision and its release. */
-function Routing({ app, ing }: { app: string; ing: DeploymentIngress }) {
-  const split = ing.target.kind === 'split';
-  return (
-    <div className={s.routing} role="group" aria-label={`${ing.name} routes`}>
-      <Piece caption="ingress"><span className={cn(s.node, s.ingressNode)}><Text size="sm" weight="medium" tone="accent">{ing.name}</Text></span></Piece>
-      <ol className={cn(s.routes, split && s.split)}>
-        {ing.target.routes.map((r) => {
-          const off = drifts(r);
-          return (
-            <li key={`${r.via ?? ''}:${r.revision}`} className={s.route} data-drift={off || undefined}>
-              <span className={s.edge}>
-                <span className={cn(s.edgeWords, off && s.drift)}>
-                  {split && r.weight !== undefined && (
-                    <Tooltip label={`configured ${pct(r.weight)}; observed ${r.observed !== undefined ? pct(r.observed) : 'nothing yet'} of the sessions opened over the window`}>
-                      <span tabIndex={0}>
-                        <Text size="xs" tone={off ? 'warn' : 'secondary'} tnum>
-                          {pct(r.weight)} · {r.observed !== undefined ? pct(r.observed) : '—'}
-                        </Text>
-                      </span>
-                    </Tooltip>
-                  )}
-                  {off && <><Icon icon={Alert} size="xs" /><span className={s.hidden}>observed share off its weight</span></>}
-                  {!split && r.via && <Text size="2xs" tone="tertiary">follows</Text>}
-                </span>
-                <span className={s.line}><Icon icon={ChevronRight} size="xs" /></span>
-              </span>
-              {r.via && (
-                <>
-                  <Piece caption="label">
-                    <Tooltip label={`follows the label ${r.via}: where the label moves, the ingress follows`}>
-                      <span className={cn(s.node, s.labelNode)}><Text size="sm" tone="secondary">{r.via}</Text></span>
-                    </Tooltip>
-                  </Piece>
-                  <span className={cn(s.edge, s.edgeShort)}><span className={s.edgeWords} /><span className={s.line}><Icon icon={ChevronRight} size="xs" /></span></span>
-                </>
-              )}
-              <Piece caption="revision"><span className={s.node}><Text size="sm" weight="medium"><EntityRef kind="revision" app={app} id={r.revision} weight="medium" /></Text></span></Piece>
-              {r.release && (
-                <span className={s.release}>
-                  <Piece caption="release"><span className={cn(s.node, s.releaseNode)}><Text size="xs" tone="secondary"><EntityRef kind="release" app={app} id={r.release} /></Text></span></Piece>
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
-}
-
-/** The card's numbers: the traffic, then when it was made and last moved. */
-function Numbers({ ing, asOf }: { ing: DeploymentIngress; asOf: string }) {
-  const t = ing.traffic;
-  return (
-    <div className={s.numbers}>
-      <div className={s.figures} role="group" aria-label={`${ing.name} traffic`}>
-        <Figure size="sm" label="Open now" value={String(t.open)} sub={t.open === 1 ? 'session' : 'sessions'} />
-        <Figure size="sm" label="Opened today" value={String(t.openedToday)} sub={t.openedToday === 1 ? 'session' : 'sessions'} />
-        <Figure size="sm" label="Steps per second" value={t.stepsPerSecond.toFixed(1)} sub="last minute" />
-      </div>
-      <Text as="p" size="xs" tone="tertiary">
-        <Parts>
-          {ing.moved && <span>moved {ing.moved.from && <>{ing.moved.from} → </>}{ing.moved.to} <Time form="relative" at={ing.moved.at} now={asOf} size="xs" />{ing.moved.by && <> by {ing.moved.by}</>}</span>}
-          {ing.created && <span>made <Time form="relative" at={ing.created.at} now={asOf} size="xs" />{ing.created.by && <> by {ing.created.by}</>}</span>}
-        </Parts>
-      </Text>
-    </div>
-  );
-}
-
-function Outbound({ ing, asOf }: { ing: DeploymentIngress; asOf: string }) {
-  const o = ing.outbound!;
-  return (
-    <FactRow label="Pushes to">
-      <span className={s.line2}>
-        <span className={s.entrance}><Icon icon={Webhook} size="sm" /><Text size="sm" weight="medium">{o.target ?? o.kind}</Text></span>
-        {o.host && <Text size="xs" tone="tertiary" mono>{o.host}</Text>}
-        {o.deadLetters > 0 && (
-          <span className={s.warnLine} title="dead-lettered: given up on after a refusal or the retries ran out">
-            <Icon icon={Alert} size="xs" />
-            <Text size="xs" tone="warn" weight="medium">
-              {plural(o.deadLetters, 'delivery', 'deliveries')} not delivered{o.since && <>, the oldest <Time form="relative" at={o.since} now={asOf} size="xs" /></>}
-            </Text>
-          </span>
-        )}
-      </span>
-    </FactRow>
-  );
-}
 
 /** A schedule's spec in words: `0 6 * * * UTC`, `every 15m`. */
 export const specWords = (spec: IngressSchedule['spec']) => ('cron' in spec ? `${spec.cron} UTC` : `every ${spec.every}`);
 
-function Schedules({ app, schedules, asOf }: { app: string; schedules: IngressSchedule[]; asOf: string }) {
-  return (
-    <FactRow label="Schedules">
-      <ul className={s.schedules} aria-label="Schedules">
-        {schedules.map((sc) => (
-          <li key={sc.name} className={s.schedule}>
-            <span className={s.swhat}>
-              <span className={s.sname}><Icon icon={ScheduleIcon} size="sm" /><Text size="sm" weight="medium">{sc.name}</Text></span>
-              <span><Text size="xs" tone="tertiary" mono>{specWords(sc.spec)}</Text> {sc.root && <Text size="xs" tone="tertiary">→ {sc.root}</Text>}</span>
-            </span>
-            <span className={s.sstate}>
-              {sc.paused ? <Text size="xs" tone="tertiary">paused</Text>
-                : sc.failing > 0 ? (
-                  <>
-                    <span className={s.bad}><Icon icon={Alert} size="xs" /><Text size="xs" tone="bad" weight="medium">failed its last {plural(sc.failing, 'tick')}</Text></span>
-                    {sc.last?.error && <Text size="xs" tone="tertiary" mono>{sc.last.error}</Text>}
-                  </>
-                )
-                : sc.last ? <Text size="xs" tone="tertiary">went through <Time form="relative" at={sc.last.at} now={asOf} size="xs" /></Text>
-                : <Text size="xs" tone="tertiary">not fired yet</Text>}
-            </span>
-            <span className={s.snext}>{sc.next ? <Text size="xs" tone="tertiary">next <Time form="relative" at={sc.next} now={asOf} size="xs" /></Text> : null}</span>
-          </li>
-        ))}
-      </ul>
-      <Text size="xs" tone="tertiary">Pausing and arming are the app's <a className={s.link} href={href(routes.appPage(app, 'settings'))}>Settings</a>.</Text>
-    </FactRow>
-  );
-}
-
-/* What you can do with an ingress: the operations the CLI and the catalog support, each a prompt and its command. */
-
-/** The CLI line that sets the ingress's target as it is now (`arbor ingress set`), for the operator to edit: retargeting is the CLI's (the card's verbs). */
+/** The CLI line that sets the ingress's target as it is now (`arbor ingress set`), for the operator to edit: retargeting is the CLI's. */
 export function recipeOf(ing: DeploymentIngress, environment: string): string {
   const t = ing.target;
   const target = t.kind === 'split'
@@ -591,41 +201,759 @@ export function operationsOf(app: string, env: string, ing: DeploymentIngress, r
   return ops;
 }
 
-interface WhatProps { view: DeploymentsView; pick?: string; onPick: (name: string) => void }
+function Fact({ children }: { children: ReactNode }) {
+  return <Text tone="secondary" weight="medium">{children}</Text>;
+}
 
-function WhatYouCanDoIn({ view, pick, onPick }: WhatProps, ref: ForwardedRef<HTMLElement>) {
-  const ing = view.ingresses.find((i) => i.name === pick);
-  if (!ing) return null;
-  const app = view.head.name;
-  const env = view.head.environment;
-  const ops = operationsOf(app, env, ing, view.head.revisions);
+function stopClick(e: MouseEvent) {
+  e.stopPropagation();
+}
+
+export function AppDeployments({ name }: { name: string }) {
+  const q = useView(['app.deployments', name], appDeploymentsLoaders(name));
+  if (q.isPending) return <ViewLoading what="the deployments" />;
+  if (q.isError) return <ViewFailed what="The app's deployments" error={q.error} source={q.source} />;
+  return <AppDeploymentsBody view={q.data} />;
+}
+
+export function AppDeploymentsBody({ view }: { view: DeploymentsView }) {
+  const q = useQueryState();
+
+  const peek = q.get(PEEK) ?? '';
+  const focusedIngress = q.get('ingress') ?? undefined;
+  const peekIngressName = peek.startsWith('ingress:') ? peek.slice('ingress:'.length) : undefined;
+  const cliOpen = peek === 'cli' || peek.startsWith('cli:');
+  const cliInitialIngress = peek.startsWith('cli:') ? peek.slice('cli:'.length) : undefined;
+
+  const activeIngress = peekIngressName ? view.ingresses.find((i) => i.name === peekIngressName) : undefined;
+  const highlightedIngress = peekIngressName ?? focusedIngress;
+
+  const h = view.head;
+  const st = APP_STATE[h.state];
+
   return (
-    <section ref={ref} className={s.can} aria-labelledby="deploy-can" id="what-you-can-do">
-      <div className={s.canHead}>
-        <Title level="section" id="deploy-can">What you can do</Title>
-        {view.ingresses.length > 1 && (
-          <span className={s.canPick}>
-            <Text size="sm" tone="tertiary">with the ingress</Text>
-            <Segmented size="sm" label="Ingress" value={ing.name} onChange={onPick} options={view.ingresses.map((i) => ({ value: i.name, label: i.name }))} />
+    <div className={s.page}>
+      <PageHead
+        banner={<Cyanotype page="app.deployments" />}
+        eyebrow="App · Deployments"
+        title={h.name}
+        state={<Status tone={st.tone}>{st.word}</Status>}
+        actions={view.ingresses.length > 0 ? (
+          <span className={s.headActions}>
+            <Button size="sm" onClick={() => q.set({ [PEEK]: 'cli' })}>
+              CLI recipes…
+            </Button>
           </span>
-        )}
-      </div>
-      <Text as="p" size="sm" tone="secondary">
-        Changing an ingress is done with the Arbor CLI, which your coding agent can drive: give it the prompt, or run the command yourself. Each change publishes a one-change revision; if the app has a draft waiting on <a className={s.link} href={href(routes.appPage(app, 'revisions'))}>Revisions</a>, publish or discard it first.
-      </Text>
-      <ol className={s.ops}>
-        {ops.map((o) => (
-          <li key={o.title} className={s.op}>
-            <span className={s.opText}>
-              <Text weight="medium">{o.title}</Text>
-              <Text as="p" size="sm" tone="secondary">{o.what}</Text>
+        ) : undefined}
+        intro={<PageIntro>{INTRO}</PageIntro>}
+        facts={(
+          <Text as="p" tone="secondary">
+            <span className={s.parts}>
+              <span className={s.partsIn} data-slot="parts">
+                <span>environment <Fact>{h.environment}</Fact></span>
+                {h.live && (
+                  <span>
+                    ingress <EntityRef kind="ingress" app={h.name} id={h.live.ingress} weight="medium" /> →{' '}
+                    <EntityRef kind="revision" app={h.name} id={h.live.revision} weight="medium" />
+                  </span>
+                )}
+                <span><Fact>{plural(view.ingresses.length, 'ingress', 'ingresses')}</Fact></span>
+                <span><Fact>{plural(h.revisions, 'revision')}</Fact></span>
+              </span>
             </span>
-            <AgentPrompt prompt={o.prompt} command={o.command} />
-          </li>
-        ))}
-      </ol>
-    </section>
+          </Text>
+        )}
+      />
+
+      {view.ingresses.length === 0 ? (
+        <section className={s.emptyCard} data-slot="setting-card" aria-label="Ingresses">
+          <Text size="sm" tone="secondary">No ingresses configured for this app yet.</Text>
+        </section>
+      ) : (
+        <SurfaceBlueprintAndLedger
+          view={view}
+          highlightedIngress={highlightedIngress}
+          onInspect={(name) => q.set({ [PEEK]: `ingress:${name}` })}
+        />
+      )}
+
+      <IngressInspectorDrawer
+        view={view}
+        ing={activeIngress}
+        onClose={() => q.close(PEEK)}
+      />
+
+      <CliRecipesDrawer
+        open={cliOpen}
+        view={view}
+        initialIngress={cliInitialIngress}
+        onClose={() => q.close(PEEK)}
+      />
+    </div>
   );
 }
 
-const WhatYouCanDo = forwardRef(WhatYouCanDoIn);
+/* ============================================================================
+ * SURFACE & ROUTING BLUEPRINT + SINGLE-LINE INGRESS LEDGER
+ * ============================================================================ */
+function SurfaceBlueprintAndLedger({
+  view,
+  highlightedIngress,
+  onInspect,
+}: {
+  view: DeploymentsView;
+  highlightedIngress?: string;
+  onInspect: (name: string) => void;
+}) {
+  const app = view.head.name;
+
+  // Unique revisions currently targeted by ingresses
+  const revisions = useMemo(() => {
+    const map = new Map<string, { revision: string; release?: string; labels: string[]; ingresses: string[] }>();
+    for (const ing of view.ingresses) {
+      for (const r of ing.target.routes) {
+        const cur = map.get(r.revision);
+        if (cur) {
+          if (r.via && !cur.labels.includes(r.via)) cur.labels.push(r.via);
+          if (!cur.ingresses.includes(ing.name)) cur.ingresses.push(ing.name);
+        } else {
+          map.set(r.revision, {
+            revision: r.revision,
+            ...(r.release ? { release: r.release } : {}),
+            labels: r.via ? [r.via] : [],
+            ingresses: [ing.name],
+          });
+        }
+      }
+    }
+    return [...map.values()];
+  }, [view.ingresses]);
+
+  // Unique exposed roots across ingresses
+  const exposedRoots = useMemo(() => {
+    const map = new Map<string, { root: string; kind: DeploymentIngress['entrances']['roots'][number]['kind']; instanced?: boolean; roles: string[] }>();
+    for (const ing of view.ingresses) {
+      for (const e of ing.entrances.roots) {
+        const cur = map.get(e.root);
+        const roleNames = (e.roles ?? []).map((r) => r.role);
+        if (cur) {
+          for (const rn of roleNames) if (!cur.roles.includes(rn)) cur.roles.push(rn);
+        } else {
+          map.set(e.root, { root: e.root, kind: e.kind, ...(e.instanced ? { instanced: true } : {}), roles: roleNames });
+        }
+      }
+    }
+    return [...map.values()];
+  }, [view.ingresses]);
+
+  const allSchedules = view.ingresses.flatMap((i) => i.schedules);
+  const failingSchedules = allSchedules.filter((sc) => sc.failing > 0);
+  const hooks = view.ingresses.filter((i) => i.outbound).map((i) => ({ ingress: i.name, outbound: i.outbound! }));
+
+  return (
+    <>
+      <section className={s.blueprintDeck} data-slot="blueprint-deck" aria-label="Deployment routing blueprint">
+        <div className={s.blueprintHead}>
+          <span className={s.blueprintHeadStart}>
+            <Label>Surface &amp; routing blueprint</Label>
+            <Text size="xs" tone="tertiary">
+              {plural(view.ingresses.length, 'ingress', 'ingresses')} → {plural(revisions.length, 'active revision')} · click any ingress to inspect endpoints
+            </Text>
+          </span>
+        </div>
+
+        <div className={s.blueprintCanvas}>
+          {/* Col 1: Callers & Scheduled Triggers */}
+          <div className={s.bpLane}>
+            <Label>Callers &amp; triggers</Label>
+            {view.roles.map((r) => (
+              <div key={r.role} className={s.bpNode}>
+                <span className={s.bpNodeTop}>
+                  <Text size="xs" weight="medium">{r.role}</Text>
+                  <Tag>role</Tag>
+                </span>
+                <Text size="2xs" tone="tertiary" truncate>{admitWords(r)}</Text>
+              </div>
+            ))}
+            {allSchedules.length > 0 && (
+              <div className={s.bpNode}>
+                <span className={s.bpNodeTop}>
+                  <Text size="xs" weight="medium">{plural(allSchedules.length, 'schedule')}</Text>
+                  {failingSchedules.length > 0 ? <Tag tone="bad">{failingSchedules.length} failing</Tag> : <Tag>cron</Tag>}
+                </span>
+                <Text size="2xs" tone="tertiary" truncate>
+                  {allSchedules.map((sc) => sc.name).join(', ')}
+                </Text>
+              </div>
+            )}
+            {view.roles.length === 0 && allSchedules.length === 0 && (
+              <div className={s.bpNode}>
+                <span className={s.bpNodeTop}>
+                  <Text size="xs" weight="medium">operators &amp; services</Text>
+                  <Tag>direct</Tag>
+                </span>
+                <Text size="2xs" tone="tertiary">no public roles or schedules declared</Text>
+              </div>
+            )}
+          </div>
+
+          <span className={s.bpArrow} aria-hidden="true"><span className={s.bpWire} />▶</span>
+
+          {/* Col 2: Ingresses */}
+          <div className={s.bpLane}>
+            <Label>Ingresses</Label>
+            {view.ingresses.map((ing) => {
+              const hasDrift = ing.target.kind === 'split' && ing.target.routes.some(drifts);
+              const dead = ing.outbound?.deadLetters ?? 0;
+              const schedFail = ing.schedules.some((sc) => sc.failing > 0);
+              return (
+                <button
+                  key={ing.name}
+                  type="button"
+                  className={cn(s.bpNode, s.bpNodeBtn)}
+                  data-slot="actor-node"
+                  data-active={highlightedIngress === ing.name || undefined}
+                  onClick={() => onInspect(ing.name)}
+                >
+                  <span className={s.bpNodeTop}>
+                    <Text size="sm" mono weight="heavy">{ing.name}</Text>
+                    <span className={s.chipRow}>
+                      <Tag mono>{KIND_WORD[ing.kind]}</Tag>
+                      <Tag tone={ing.public ? 'neutral' : 'accent'}>{ing.public ? 'public' : 'private'}</Tag>
+                    </span>
+                  </span>
+                  <Text size="xs" tone="secondary" tnum>
+                    {ing.traffic.open} open · {ing.traffic.openedToday} today · {ing.traffic.stepsPerSecond.toFixed(1)}/s
+                  </Text>
+                  {(ing.pending || hasDrift || dead > 0 || schedFail) && (
+                    <span className={s.chipRow}>
+                      {ing.pending && <Tag tone="accent">{ing.pending.removed || !ing.pending.to ? 'draft removes' : `draft → ${ing.pending.to}`}</Tag>}
+                      {hasDrift && <Tag tone="warn">split drift</Tag>}
+                      {dead > 0 && <Tag tone="warn">{dead} undelivered</Tag>}
+                      {schedFail && <Tag tone="bad">schedule failing</Tag>}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <span className={s.bpArrow} aria-hidden="true"><span className={s.bpWire} />▶</span>
+
+          {/* Col 3: Target Revisions */}
+          <div className={s.bpLane}>
+            <Label>Target revisions</Label>
+            {revisions.map((rev) => (
+              <div key={rev.revision} className={s.bpNode}>
+                <span className={s.bpNodeTop}>
+                  <EntityRef kind="revision" app={app} id={rev.revision} weight="medium" />
+                  {rev.labels.map((l) => <Tag key={l} tone="accent" mono>{l}</Tag>)}
+                </span>
+                {rev.release && (
+                  <Text size="2xs" tone="tertiary" mono>
+                    release <EntityRef kind="release" app={app} id={rev.release} />
+                  </Text>
+                )}
+                <Text size="2xs" tone="tertiary">via {rev.ingresses.join(', ')}</Text>
+              </div>
+            ))}
+          </div>
+
+          <span className={s.bpArrow} aria-hidden="true"><span className={s.bpWire} />▶</span>
+
+          {/* Col 4: Exposed Roots & Outbound Webhooks */}
+          <div className={s.bpLane}>
+            <Label>Roots &amp; webhooks</Label>
+            {exposedRoots.map((rt) => (
+              <div key={rt.root} className={s.bpNode}>
+                <span className={s.bpNodeTop}>
+                  <span className={s.bpRootMark}>
+                    <KindMark kind={rt.kind} instanced={rt.instanced} />
+                    <Text size="xs" mono weight="medium">{rt.root}</Text>
+                  </span>
+                  <Tag>{rt.instanced ? 'instanced' : rt.kind}</Tag>
+                </span>
+                <Text size="2xs" tone="tertiary">
+                  {rt.roles.length > 0 ? `admits ${rt.roles.join(', ')}` : 'schedules & services'}
+                </Text>
+              </div>
+            ))}
+            {hooks.map(({ ingress, outbound }) => (
+              <div key={`${ingress}:${outbound.target ?? outbound.kind}`} className={s.bpNode}>
+                <span className={s.bpNodeTop}>
+                  <Text size="xs" mono weight="medium">{outbound.target ?? outbound.kind}</Text>
+                  {outbound.deadLetters > 0 ? <Tag tone="warn">{outbound.deadLetters} dead</Tag> : <Tag>webhook</Tag>}
+                </span>
+                {outbound.host && <Text size="2xs" tone="tertiary" mono>{outbound.host}</Text>}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Single-line Ingress Ledger below the Blueprint */}
+      <section className={s.ledgerCard} data-slot="setting-card" aria-label="Ingresses">
+        <div className={s.ledgerHead}>
+          <Label>Ingresses ({view.ingresses.length})</Label>
+          <Text size="2xs" tone="tertiary">click any row for copyable HTTP / A2A endpoints, schedules &amp; CLI commands</Text>
+        </div>
+        <div className={s.tableWrap}>
+          <table className={s.table}>
+            <thead>
+              <tr>
+                <th scope="col"><Label>Ingress</Label></th>
+                <th scope="col"><Label>Access</Label></th>
+                <th scope="col"><Label>Target</Label></th>
+                <th scope="col"><Label>Roots</Label></th>
+                <th scope="col"><Label>Hooks &amp; schedules</Label></th>
+                <th className={s.end} scope="col"><Label>Traffic</Label></th>
+                <th className={s.end} scope="col"><Label>Inspect</Label></th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.ingresses.map((ing) => {
+                const r0 = ing.target.routes[0];
+                const dead = ing.outbound?.deadLetters ?? 0;
+                const failCount = ing.schedules.filter((sc) => sc.failing > 0).length;
+                return (
+                  <tr
+                    key={ing.name}
+                    className={s.clickRow}
+                    data-active={highlightedIngress === ing.name || undefined}
+                    onClick={() => onInspect(ing.name)}
+                  >
+                    <td>
+                      <span className={s.chipRow}>
+                        <Text size="sm" mono weight="medium">{ing.name}</Text>
+                        {ing.pending && (
+                          <a
+                            className={s.inlineLink}
+                            href={href(routes.appPage(app, 'revisions'))}
+                            onClick={stopClick}
+                          >
+                            <Tag tone="accent">{ing.pending.removed || !ing.pending.to ? 'draft removes' : `draft → ${ing.pending.to}`}</Tag>
+                          </a>
+                        )}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={s.chipRow}>
+                        <Tag mono>{KIND_WORD[ing.kind]}</Tag>
+                        <Text size="xs" tone="secondary">{ing.public ? 'public' : 'private'}</Text>
+                        {ing.system && <Tag>system</Tag>}
+                      </span>
+                    </td>
+                    <td onClick={stopClick}>
+                      {ing.target.kind === 'split' ? (
+                        <span className={s.chipRow}>
+                          {ing.target.routes.map((r) => {
+                            const off = drifts(r);
+                            return (
+                              <span key={`${r.via ?? ''}:${r.revision}`} className={s.splitItem} data-drift={off || undefined}>
+                                <Text size="xs" mono tone={off ? 'warn' : 'secondary'} tnum>
+                                  {pct(r.weight ?? 0)}{r.observed !== undefined ? ` (${pct(r.observed)} obs)` : ''} →{' '}
+                                </Text>
+                                {r.via && <Text size="xs" mono tone="secondary">{r.via} (</Text>}
+                                <EntityRef kind="revision" app={app} id={r.revision} weight="medium" />
+                                {r.via && <Text size="xs" mono tone="secondary">)</Text>}
+                                {off && <Tag tone="warn">drift</Tag>}
+                              </span>
+                            );
+                          })}
+                        </span>
+                      ) : r0 ? (
+                        <Text size="xs" tone="secondary">
+                          {r0.via ? <>{r0.via} → </> : 'fixed '}
+                          <EntityRef kind="revision" app={app} id={r0.revision} weight="medium" />
+                        </Text>
+                      ) : (
+                        <Text size="xs" tone="tertiary">—</Text>
+                      )}
+                    </td>
+                    <td>
+                      <Text size="xs" mono tone="secondary">
+                        {ing.entrances.roots.map((e) => e.root).join(', ')}
+                      </Text>
+                    </td>
+                    <td>
+                      {dead > 0 || failCount > 0 ? (
+                        <span className={s.chipRow}>
+                          {dead > 0 && <Status tone="warn" size="sm">{dead} undelivered</Status>}
+                          {failCount > 0 && <Status tone="bad" size="sm">{failCount} failing sched</Status>}
+                        </span>
+                      ) : ing.outbound || ing.schedules.length > 0 ? (
+                        <Status tone="ok" size="sm">Healthy</Status>
+                      ) : (
+                        <Text size="xs" tone="tertiary">—</Text>
+                      )}
+                    </td>
+                    <td className={s.end}>
+                      <Text size="xs" tone="secondary" tnum>
+                        {ing.traffic.open} open · {ing.traffic.openedToday} today · {ing.traffic.stepsPerSecond.toFixed(1)}/s
+                      </Text>
+                    </td>
+                    <td className={s.end} onClick={stopClick}>
+                      <Button size="sm" variant="tertiary" onClick={() => onInspect(ing.name)}>
+                        Endpoints →
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** What an ingress points at, as a sentence: `This ingress points at the revision labelled latest, currently r2 (release 0.1.0-dev.1).` */
+function TargetSentence({ app, ing }: { app: string; ing: DeploymentIngress }) {
+  const rev = (r: IngressRoute) => (
+    <>
+      <EntityRef kind="revision" app={app} id={r.revision} weight="medium" />
+      {r.release && <> (release <EntityRef kind="release" app={app} id={r.release} />)</>}
+    </>
+  );
+  const t = ing.target;
+  const r0 = t.routes[0];
+  if (!r0) return <Text as="p" size="sm" tone="secondary">This ingress points at nothing yet.</Text>;
+  if (t.kind === 'split') {
+    return (
+      <Text as="p" size="sm" tone="secondary">
+        This ingress splits new sessions:{' '}
+        {t.routes.map((r, i) => (
+          <span key={`${r.via ?? ''}:${r.revision}`}>
+            {i > 0 && (i === t.routes.length - 1 ? ' and ' : ', ')}
+            {r.weight !== undefined ? `${pctWords(r.weight)} to ` : ''}{r.via ? <>the label {r.via}, now </> : null}{rev(r)}
+          </span>
+        ))}.
+      </Text>
+    );
+  }
+  return t.kind === 'label' && r0.via
+    ? <Text as="p" size="sm" tone="secondary">This ingress points at the revision labelled <Text size="sm" tone="secondary" weight="medium">{r0.via}</Text>, currently {rev(r0)}.</Text>
+    : <Text as="p" size="sm" tone="secondary">This ingress points at revision {rev(r0)}, fixed: it stays there until it is moved.</Text>;
+}
+
+/* ============================================================================
+ * INGRESS INSPECTOR DRAWER (?peek=ingress:<name>)
+ * ============================================================================ */
+function IngressInspectorDrawer({
+  view,
+  ing,
+  onClose,
+}: {
+  view: DeploymentsView;
+  ing: DeploymentIngress | undefined;
+  onClose: () => void;
+}) {
+  const [tab, setTab] = useState<DrawerTab>('endpoints');
+  const app = view.head.name;
+
+  useEffect(() => {
+    setTab('endpoints');
+  }, [ing?.name]);
+
+  const perRoot = ing ? ing.entrances.roots.some((e) => e.roles !== undefined) : true;
+
+  return (
+    <Drawer open={ing !== undefined} onClose={onClose}>
+      {ing && (
+        <>
+          <DrawerHead
+            kind="Ingress"
+            title={ing.name}
+            state={(
+              <span className={s.chipRow}>
+                <Tag mono>{KIND_WORD[ing.kind]}</Tag>
+                <Tag tone={ing.public ? 'neutral' : 'accent'}>{ing.public ? 'public' : 'private'}</Tag>
+                {ing.system && <Tag>system</Tag>}
+              </span>
+            )}
+          >
+            <DrawerTabs
+              label="Ingress sections"
+              value={tab}
+              onChange={(v) => setTab(v as DrawerTab)}
+              options={[
+                { value: 'endpoints', label: 'Endpoints & roots' },
+                { value: 'hooks', label: `Hooks & schedules (${(ing.outbound ? 1 : 0) + ing.schedules.length})` },
+                { value: 'cli', label: 'CLI recipes' },
+              ]}
+            />
+          </DrawerHead>
+
+          <DrawerBody>
+            {tab === 'endpoints' && (
+              <>
+                <DrawerSection>
+                  {ing.note && <Text as="p" size="sm" tone="secondary">{ing.note}</Text>}
+                  <TargetSentence app={app} ing={ing} />
+                </DrawerSection>
+
+                <DrawerSection title="Client endpoints">
+                  <ul className={s.addrList} aria-label={`How to reach ${ing.name}`}>
+                    {addressesOf(app, ing).map((a) => (
+                      <li key={`${a.method} ${a.path}`} className={s.addrItem}>
+                        <Text size="xs" tone="tertiary">{a.what}</Text>
+                        <Command
+                          text={addressLine(a, view.origin)}
+                          wrap
+                          label={`${a.what}: ${addressLine(a, view.origin)}`}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                  {!view.origin && (
+                    <Text size="xs" tone="tertiary">
+                      {NODE} is your node's address (it has no public URL set).
+                    </Text>
+                  )}
+                  {!ing.public && (
+                    <Text size="xs" tone="tertiary">
+                      Private: only operators and services may open sessions here.
+                    </Text>
+                  )}
+                </DrawerSection>
+
+                <DrawerSection title={ing.entrances.all ? 'Exposed roots (all declared)' : 'Exposed roots'}>
+                  <ul className={s.plainList} aria-label={`Roots reached through ${ing.name}`}>
+                    {ing.entrances.roots.map((e) => (
+                      <li key={e.root} className={s.plainRow}>
+                        <span className={s.bpRootMark}>
+                          <KindMark kind={e.kind} instanced={e.instanced} />
+                          <Text size="sm" mono weight="medium">{e.root}</Text>
+                          <Text size="xs" tone="tertiary">{kindWords(e.kind, e.instanced)}</Text>
+                        </span>
+                        {e.roles !== undefined && (
+                          <Text size="xs" tone="secondary">
+                            {e.roles.length > 0
+                              ? `admits ${e.roles.map((r) => `${r.role} (${admitWords(r)})`).join(', ')}`
+                              : 'schedules & services only'}
+                          </Text>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  {!perRoot && view.roles.length > 0 && (
+                    <Text size="xs" tone="tertiary">
+                      Who may take part, by the app's roles: {view.roles.map((r) => `${r.role} (${admitWords(r)})`).join('; ')}.
+                    </Text>
+                  )}
+                </DrawerSection>
+
+                <DrawerSection title="Routing & traffic">
+                  <DrawerFacts>
+                    {ing.target.kind === 'split' && (
+                      <DrawerFact name="Traffic split">
+                        <span className={s.drawerStack}>
+                          {ing.target.routes.map((r) => {
+                            const off = drifts(r);
+                            return (
+                              <span key={`${r.via ?? ''}:${r.revision}`} className={s.chipRow} data-drift={off || undefined}>
+                                <Text size="xs" mono tone={off ? 'warn' : 'secondary'} tnum>
+                                  {pct(r.weight ?? 0)} configured · {r.observed !== undefined ? `${pct(r.observed)} observed` : 'no traffic yet'}
+                                </Text>
+                                <Text size="xs" tone="secondary">
+                                  → {r.via ? `${r.via} (` : ''}{r.revision}{r.via ? ')' : ''}
+                                </Text>
+                                {off && <Tag tone="warn">observed share off weight</Tag>}
+                              </span>
+                            );
+                          })}
+                        </span>
+                      </DrawerFact>
+                    )}
+                    <DrawerFact name="Live traffic">
+                      <Text size="sm" tnum>
+                        {ing.traffic.open} open · {ing.traffic.openedToday} opened today · {ing.traffic.stepsPerSecond.toFixed(1)} steps/s
+                      </Text>
+                    </DrawerFact>
+                    {ing.pending && (
+                      <DrawerFact name="Staged draft">
+                        <a className={s.inlineLink} href={href(routes.appPage(app, 'revisions'))}>
+                          {ing.pending.removed || !ing.pending.to ? 'Removes this ingress' : `Moves to ${ing.pending.to}`} →
+                        </a>
+                      </DrawerFact>
+                    )}
+                    {ing.moved && (
+                      <DrawerFact name="Last moved">
+                        <Text size="sm" tone="secondary">
+                          {ing.moved.from ? `${ing.moved.from} → ` : ''}{ing.moved.to}{' '}
+                          <Time form="relative" at={ing.moved.at} now={view.asOf} size="sm" />
+                          {ing.moved.by ? ` by ${ing.moved.by}` : ''}
+                        </Text>
+                      </DrawerFact>
+                    )}
+                    {ing.created && (
+                      <DrawerFact name="Created">
+                        <Text size="sm" tone="secondary">
+                          <Time form="relative" at={ing.created.at} now={view.asOf} size="sm" />
+                          {ing.created.by ? ` by ${ing.created.by}` : ''}
+                        </Text>
+                      </DrawerFact>
+                    )}
+                  </DrawerFacts>
+                </DrawerSection>
+              </>
+            )}
+
+            {tab === 'hooks' && (
+              <>
+                <DrawerSection title="Outbound webhook">
+                  {!ing.outbound ? (
+                    <Text size="sm" tone="tertiary">No outbound webhook configured (clients read the session stream).</Text>
+                  ) : (
+                    <DrawerFacts>
+                      <DrawerFact name="Target">
+                        <Text size="sm" mono weight="medium">{ing.outbound.target ?? ing.outbound.kind}</Text>
+                      </DrawerFact>
+                      {ing.outbound.host && (
+                        <DrawerFact name="Host">
+                          <Text size="sm" mono tone="secondary">{ing.outbound.host}</Text>
+                        </DrawerFact>
+                      )}
+                      <DrawerFact name="Delivery state">
+                        {ing.outbound.deadLetters > 0 ? (
+                          <Status tone="warn" size="sm">
+                            {plural(ing.outbound.deadLetters, 'delivery', 'deliveries')} dead-lettered
+                            {ing.outbound.since ? ` (oldest ${formatRelative(new Date(ing.outbound.since), new Date(view.asOf))})` : ''}
+                          </Status>
+                        ) : (
+                          <Status tone="ok" size="sm">Delivering normally</Status>
+                        )}
+                      </DrawerFact>
+                    </DrawerFacts>
+                  )}
+                </DrawerSection>
+
+                <DrawerSection title="Armed schedules">
+                  {ing.schedules.length === 0 ? (
+                    <Text size="sm" tone="tertiary">No schedules fire through this ingress.</Text>
+                  ) : (
+                    <>
+                      <ul className={s.plainList} aria-label="Schedules">
+                        {ing.schedules.map((sc) => (
+                          <li key={sc.name} className={s.plainRow}>
+                            <div className={s.drawerStack}>
+                              <span className={s.chipRow}>
+                                <Icon icon={ScheduleIcon} size="sm" />
+                                <Text size="sm" weight="medium">{sc.name}</Text>
+                                <Text size="xs" mono tone="tertiary">{specWords(sc.spec)}</Text>
+                                {sc.root && <Text size="xs" tone="tertiary">→ {sc.root}</Text>}
+                              </span>
+                              {sc.paused ? (
+                                <Text size="xs" tone="tertiary">Paused</Text>
+                              ) : sc.failing > 0 ? (
+                                <Text size="xs" tone="bad">
+                                  Failed last {plural(sc.failing, 'tick')}{sc.last?.error ? ` — ${sc.last.error}` : ''}
+                                </Text>
+                              ) : sc.last ? (
+                                <Text size="xs" tone="tertiary">
+                                  Last succeeded <Time form="relative" at={sc.last.at} now={view.asOf} size="xs" />
+                                </Text>
+                              ) : (
+                                <Text size="xs" tone="tertiary">Not fired yet</Text>
+                              )}
+                            </div>
+                            {sc.next && (
+                              <Text size="xs" tone="tertiary">
+                                next <Time form="relative" at={sc.next} now={view.asOf} size="xs" />
+                              </Text>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                      <Text size="xs" tone="tertiary">
+                        Pausing and arming are on <a className={s.inlineLink} href={href(routes.appPage(app, 'settings'))}>Settings</a>.
+                      </Text>
+                    </>
+                  )}
+                </DrawerSection>
+              </>
+            )}
+
+            {tab === 'cli' && (
+              <DrawerSection title={`CLI recipes for ${ing.name}`}>
+                <IngressOperationsList view={view} ing={ing} />
+              </DrawerSection>
+            )}
+          </DrawerBody>
+        </>
+      )}
+    </Drawer>
+  );
+}
+
+/* ============================================================================
+ * DEDICATED CLI RECIPES DRAWER (?peek=cli)
+ * ============================================================================ */
+function CliRecipesDrawer({
+  open,
+  view,
+  initialIngress,
+  onClose,
+}: {
+  open: boolean;
+  view: DeploymentsView;
+  initialIngress?: string;
+  onClose: () => void;
+}) {
+  const [picked, setPicked] = useState<string | undefined>(initialIngress);
+  useEffect(() => {
+    if (initialIngress) setPicked(initialIngress);
+  }, [initialIngress]);
+
+  const ing = view.ingresses.find((i) => i.name === picked) ?? view.ingresses[0];
+
+  return (
+    <Drawer open={open} onClose={onClose}>
+      <DrawerHead kind="CLI & Agent Guide" title="Manage ingresses">
+        {view.ingresses.length > 1 && ing && (
+          <DrawerTabs
+            label="Choose ingress"
+            value={ing.name}
+            onChange={setPicked}
+            options={view.ingresses.map((i) => ({ value: i.name, label: i.name }))}
+          />
+        )}
+      </DrawerHead>
+      <DrawerBody>
+        <DrawerSection>
+          <Text as="p" size="xs" tone="secondary">
+            Ingresses are updated through the Arbor CLI (or by giving your coding agent a prompt below). Each command publishes a one-change revision; publish or discard any staged draft on{' '}
+            <a className={s.inlineLink} href={href(routes.appPage(view.head.name, 'revisions'))}>Revisions</a> first.
+          </Text>
+        </DrawerSection>
+        {ing && (
+          <DrawerSection title={`Operations on ${ing.name}`}>
+            <IngressOperationsList view={view} ing={ing} />
+          </DrawerSection>
+        )}
+      </DrawerBody>
+    </Drawer>
+  );
+}
+
+function IngressOperationsList({
+  view,
+  ing,
+}: {
+  view: DeploymentsView;
+  ing: DeploymentIngress;
+}) {
+  const ops = operationsOf(view.head.name, view.head.environment, ing, view.head.revisions);
+  return (
+    <div>
+      {ops.map((o) => (
+        <div key={o.title} className={s.opBlock}>
+          <Text size="sm" weight="medium">{o.title}</Text>
+          <Text as="p" size="xs" tone="secondary">{o.what}</Text>
+          <AgentPrompt prompt={o.prompt} command={o.command} />
+        </div>
+      ))}
+    </div>
+  );
+}

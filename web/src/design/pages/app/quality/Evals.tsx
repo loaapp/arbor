@@ -35,9 +35,10 @@
  * columns never scroll: a live revision is few).
  */
 import {
-  Drawer, DrawerBody, DrawerHead, DrawerSection, EntityRef, Icon, Label, Money, Segmented, Text, Title, Tooltip,
+  Drawer, DrawerBody, DrawerHead, DrawerSection, EntityRef, Icon, Label, Money,
+  Segmented, Status, Tag, Text, Title, Tooltip,
 } from '../../..';
-import { Experiment } from '../../../icons';
+import { Alert, Experiment } from '../../../icons';
 import { cn } from '../../../cn';
 import { formatMoney } from '../../../values/format';
 import { useQueryState } from '../../../console/query';
@@ -46,7 +47,7 @@ import { ViewFailed, ViewLoading } from '../../../console/ViewState';
 import { evalGradesLoaders, evalsMatrixLoaders } from '../../../data/quality';
 import { useView } from '../../../data/useView';
 import { EVAL_TIERS, QUALITY_WINDOWS, type EvalRow, type EvalTier, type EvalsMatrixView, type QualityWindow } from '../../../data/qualityViews';
-import { AppFacts, AppState, Explain, Fact, GradesTable, MeanMark, PEEK, QualityHead, Recipes, RouteLink, Term, toneWords } from './QualityCommon';
+import { AppFacts, AppState, Fact, GradesTable, MeanMark, PEEK, QualityHead, RouteLink, Term, toneWords } from './QualityCommon';
 import { EXPLAIN, cellTone, gradeText, listWords, recipes, thresholdWords, whenWords } from './words';
 import s from './Quality.module.css';
 
@@ -102,29 +103,47 @@ export function AppEvalsBody({ view }: { view: EvalsMatrixView }) {
             <span><Fact>{view.revisions.length}</Fact> live {view.revisions.length === 1 ? 'revision' : 'revisions'}</span>
           </>
         )}
-      />
-      <div className={s.above}>
-        <span className={s.choice}>
-          <Label>Window</Label>
-          <Segmented size="sm" label="Window" value={view.window} onChange={(v) => qs.set({ [WINDOW]: v === '7d' ? null : v }, { replace: true })} options={QUALITY_WINDOWS.map((w) => ({ value: w, label: w }))} />
-        </span>
-        {notRun.length > 0 && (
-          <Text as="p" size="sm" tone="warn">
-            {notRun.length} {notRun.length === 1 ? 'eval is' : 'evals are'} run by no monitor ({listWords(notRun.map((r) => r.name))}): nothing is grading {notRun.length === 1 ? 'it' : 'them'}, which is not the same as passing. <RouteLink to={routes.quality(app, 'monitors')}>Monitors</RouteLink>
-          </Text>
+        intro="How real conversations are scoring across live serving revisions, grouped into failing, unmonitored, and passing tiers."
+        guideTitle="How the Evals matrix works"
+        guide={(
+          <>
+            <Term term="Eval">{EXPLAIN.eval}</Term>
+            <Term term="Grade">{EXPLAIN.grade}</Term>
+            <Term term="Where the numbers come from">Each cell is the mean of the grades real conversations got on that revision over {WINDOW_WORDS[view.window]}, taken by the monitors, which grade a sample. {EXPLAIN.threshold}</Term>
+          </>
         )}
-      </div>
-      <Explain>
-        <Term term="Eval">{EXPLAIN.eval}</Term>
-        <Term term="Grade">{EXPLAIN.grade}</Term>
-        <Term term="Where the numbers come from">Each cell is the mean of the grades real conversations got on that revision over {WINDOW_WORDS[view.window]}, taken by the monitors, which grade a sample. {EXPLAIN.threshold}</Term>
-      </Explain>
-      <section className={s.matrixBlock} aria-labelledby="evals-matrix">
-        <div className={s.blockHead}>
-          <Title level="section" id="evals-matrix">Live revisions × evals</Title>
-          <Key />
+        cli={{
+          title: 'Author a new eval',
+          note: 'Evals are written with the CLI: a condition, its checks, at most one judge. The matrix shows it once a monitor runs it.',
+          lines: [{ what: 'Add an eval', line: recipes.newEval(app) }],
+        }}
+      />
+      {notRun.length > 0 && (
+        <div className={cn(s.qRibbon, s.qRibbonWarn)}>
+          <span className={s.qRibbonLead}>
+            <Icon icon={Alert} size="sm" />
+            <Text as="p" size="sm" tone="warn">
+              {notRun.length} {notRun.length === 1 ? 'eval is' : 'evals are'} run by no monitor ({listWords(notRun.map((r) => r.name))}): nothing is grading {notRun.length === 1 ? 'it' : 'them'}, which is not the same as passing.
+            </Text>
+          </span>
+          <RouteLink to={routes.quality(app, 'monitors')}>Monitors →</RouteLink>
         </div>
-        <div className={s.tableHost}>
+      )}
+      <section className={s.qCard} aria-labelledby="evals-matrix">
+        <div className={s.qCardHead}>
+          <span className={s.hubCluster}>
+            <Title level="section" id="evals-matrix">Live revisions × evals</Title>
+            <Key />
+          </span>
+          <Segmented
+            size="sm"
+            label="Window"
+            value={view.window}
+            onChange={(v) => qs.set({ [WINDOW]: v === '7d' ? null : v }, { replace: true })}
+            options={QUALITY_WINDOWS.map((w) => ({ value: w, label: w }))}
+          />
+        </div>
+        <div className={s.qTableWrap}>
           <table className={cn(s.table, s.matrix)} aria-labelledby="evals-matrix">
             <thead>
               <tr>
@@ -141,17 +160,24 @@ export function AppEvalsBody({ view }: { view: EvalsMatrixView }) {
                 <th scope="col" className={cn(s.num, s.cSpend)}><Label>This week</Label></th>
               </tr>
             </thead>
-            {EVAL_TIERS.map((t) => {
+            {EVAL_TIERS.map((t, tierIdx) => {
               const rows = view.rows.filter((r) => r.tier === t);
               if (rows.length === 0) return null;
+              const statusTone = t === 'failing' ? 'bad' : t === 'not_run' ? 'warn' : 'ok';
+              const tagTone = t === 'failing' ? 'bad' : t === 'not_run' ? 'warn' : 'neutral';
               return (
                 <tbody key={t} data-tier={t}>
+                  {tierIdx > 0 && (
+                    <tr className={s.tierGap} aria-hidden="true">
+                      <td colSpan={view.revisions.length + 3} />
+                    </tr>
+                  )}
                   <tr className={s.tierRow}>
                     <th scope="rowgroup" colSpan={view.revisions.length + 3}>
                       <span className={s.tierHead}>
-                        <Text size="sm" weight="medium" tone={t === 'failing' ? 'bad' : t === 'not_run' ? 'warn' : 'secondary'}>{TIER[t].word}</Text>
-                        <Text size="xs" tone="tertiary" tnum>{rows.length}</Text>
-                        <Text size="xs" tone="tertiary">{TIER[t].says}</Text>
+                        <Status tone={statusTone} size="sm">{TIER[t].word}</Status>
+                        <Tag tone={tagTone}>{rows.length}</Tag>
+                        <Text size="xs" tone="secondary">{TIER[t].says}</Text>
                       </span>
                     </th>
                   </tr>
@@ -162,7 +188,6 @@ export function AppEvalsBody({ view }: { view: EvalsMatrixView }) {
           </table>
         </div>
       </section>
-      <Recipes id="evals-recipes" title="A new eval" note="Evals are written with the CLI: a condition, its checks, at most one judge. The matrix shows it once a monitor runs it." lines={[{ what: 'Add an eval', line: recipes.newEval(app) }]} />
       <Drawer open={openEval !== undefined && openRev !== undefined} onClose={() => qs.close(PEEK)}>
         {openEval && openRev && (
           <>
@@ -186,20 +211,25 @@ function Key() {
 }
 
 function MatrixRow({ app, row: r, view, onOpen }: { app: string; row: EvalRow; view: EvalsMatrixView; onOpen: (ev: string, rev: string) => void }) {
+  const triggerText = r.when ? `when ${whenWords(r.when)}${r.once ? ', once a session' : ''}` : undefined;
   return (
     <tr className={s.matrixRow}>
       <th scope="row" className={s.cEval}>
-        <span className={s.evalName}>
-          <a className={s.nameLink} href={href(routes.quality(app, `evals/${r.name}`))}><Text weight="medium">{r.name}</Text></a>
-          <Text size="xs" tone="tertiary">{r.version}</Text>
-          {r.experiment && (
-            <span className={s.expMark} title={r.experiment.question ? `An open experiment decides by it: ${r.experiment.question}` : 'An open experiment decides or gathers by it'}>
-              <Icon icon={Experiment} size="xs" />
-              <span className={s.hidden}>{r.experiment.question ? `an open experiment decides by it: ${r.experiment.question}` : 'an open experiment decides or gathers by it'}</span>
-            </span>
-          )}
+        <span className={s.cEvalInner}>
+          <span className={s.evalName}>
+            <a className={s.nameLink} href={href(routes.quality(app, `evals/${r.name}`))}><Text size="sm" mono weight="medium">{r.name}</Text></a>
+            <Tag mono>{r.version}</Tag>
+            {r.experiment && (
+              <span className={s.expMark} title={r.experiment.question ? `An open experiment decides by it: ${r.experiment.question}` : 'An open experiment decides or gathers by it'}>
+                <Icon icon={Experiment} size="xs" />
+                <span className={s.hidden}>{r.experiment.question ? `an open experiment decides by it: ${r.experiment.question}` : 'an open experiment decides or gathers by it'}</span>
+              </span>
+            )}
+          </span>
+          {triggerText ? (
+            <span className={s.evalWhen} title={triggerText}><Text size="xs" tone="secondary">{triggerText}</Text></span>
+          ) : <span />}
         </span>
-        {r.when && <span className={s.evalWhen}><Text size="xs" tone="secondary">when {whenWords(r.when)}{r.once ? ', once a session' : ''}</Text></span>}
       </th>
       {r.cells.map((c) => {
         const rev = view.revisions.find((x) => x.revision === c.revision)!;

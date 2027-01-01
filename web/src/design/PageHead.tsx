@@ -42,22 +42,22 @@ export interface PageHeadProps {
 
 export function PageHead({ eyebrow, title, state, actions, facts, intro, banner }: PageHeadProps) {
   return (
-    <header className={s.head}>
-      <div className={s.text}>
-        <div className={s.titleRow}>
-          <div className={s.titleBlock}>
+    <header className={s.head} data-slot="page-head">
+      <div className={s.text} data-slot="head-text">
+        <div className={s.titleRow} data-slot="title-row">
+          <div className={s.titleBlock} data-slot="title-block">
             <Label>{eyebrow}</Label>
             <span className={s.title}>
               <Title level="page">{title}</Title>
               {state}
             </span>
           </div>
-          {actions && <span className={s.actions}>{actions}</span>}
+          {actions && <span className={s.actions} data-slot="head-actions">{actions}</span>}
         </div>
-        {facts && <div className={s.facts}>{facts}</div>}
+        {facts && <div className={s.facts} data-slot="facts">{facts}</div>}
         {intro}
       </div>
-      {banner !== undefined && <div className={s.banner} aria-hidden="true">{banner}</div>}
+      {banner !== undefined && <div className={s.banner} data-slot="banner" aria-hidden="true">{banner}</div>}
     </header>
   );
 }
@@ -77,7 +77,7 @@ export interface PageIntroProps {
  */
 export function PageIntro({ children }: PageIntroProps) {
   return (
-    <div className={s.intro} role="note">
+    <div className={s.intro} role="note" data-slot="intro">
       <span className={s.introMark} aria-hidden="true"><Icon icon={Info} size="sm" /></span>
       <Text as="p" size="sm">{children}</Text>
     </div>

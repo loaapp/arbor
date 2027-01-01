@@ -32,9 +32,9 @@ import { api } from '../../../infra/api';
 import { ViewError } from '../errors';
 import {
   REVISIONS_ROUTES,
-  type CompareView, type ConfigKey, type FileChange, type KeyValue, type SettingsOrigin, type ReleaseRow, type ReleaseView, type ReleasesView, type RevisionRow, type RevisionView, type RevisionsView,
+  type CompareView, type ConfigKey, type FileChange, type KeyValue, type ReleaseManifest, type ReleaseRow, type ReleaseSourcesView, type ReleaseView, type ReleasesView, type RevisionRow, type RevisionView, type RevisionsView, type SettingsOrigin,
 } from '../revisionsViews';
-import type { WireConfigChange, WireSourceNode } from './wire';
+import type { WireBundleManifest, WireBundleSource, WireConfigChange, WireDomainManifest, WireSourceNode } from './wire';
 import type { WireCompare, WireConfigNodeO as WireConfigNode, WireConfigurationO as WireConfiguration, WireReleaseTreeO as WireReleaseTree, WireReleasesO as WireReleases, WireRevisions } from './appWire';
 import { rev, targetWords } from './words';
 
@@ -309,4 +309,64 @@ export async function releases(name: string): Promise<ReleasesView> {
 
 export async function release(name: string, version: string): Promise<ReleaseView> {
   return releaseOf(await api<WireReleaseTree>(`/v1/admin/apps/${encodeURIComponent(name)}/view/release-tree?release=${encodeURIComponent(version)}`));
+}
+
+/** Maps a stored domain.Manifest (`releases.manifest`) into ReleaseBlueprint's shape. */
+export function bundleManifestOf(m: WireDomainManifest): ReleaseManifest {
+  const roots = [...(m.roots ?? [])];
+  const rootSet = new Set(roots);
+  const agents = m.agents ?? {};
+  const agentNames = [
+    ...roots.filter((r) => r in agents),
+    ...Object.keys(agents).filter((n) => !rootSet.has(n)).sort(),
+  ];
+  const actors: ReleaseManifest['actors'] = agentNames.map((name) => {
+    const def = agents[name]!;
+    const kind = def.relay ? 'relay' : def.kind === 'actor' ? 'actor' : 'agent';
+    const toolSet = new Set<string>([
+      ...Object.keys(def.tool_params ?? {}),
+      ...(def.client_tools ?? []).map((t) => t.name),
+    ]);
+    return {
+      name,
+      kind,
+      ...(def.model ? { model: def.model } : {}),
+      tools: [...toolSet].sort(),
+      ...(def.ends_session ? { endsSession: true } : {}),
+    };
+  });
+  const roles = Object.keys(m.session?.roles ?? {});
+  const schedules = Object.entries(m.schedules ?? {}).map(([name, d]) => ({
+    name,
+    posts: [d.kind ?? '', d.root ? `to ${d.root}` : ''].filter(Boolean).join(' '),
+  }));
+  const labels = Object.entries(m.labels ?? {}).map(([name, raw]) => {
+    const spec = typeof raw === 'string' ? { type: raw } : raw;
+    return {
+      name,
+      type: spec.enum && spec.enum.length > 0 ? 'enum' : spec.type,
+      ...(spec.required ? { required: true } : {}),
+    };
+  });
+  return {
+    roots,
+    actors,
+    roles,
+    uses: Object.keys(m.uses ?? {}),
+    schedules,
+    labels,
+    exposed: (m.session?.exposed ?? []).map((e) => e.root),
+    http: Object.keys(m.http ?? {}),
+    imports: [...(m.imports ?? [])],
+  };
+}
+
+export async function releaseSources(name: string, version: string): Promise<ReleaseSourcesView> {
+  const w = await api<WireBundleSource>(`/v1/admin/apps/${encodeURIComponent(name)}/releases/${encodeURIComponent(version)}/source`);
+  return { ...(w.entry ? { entry: w.entry } : {}), files: w.files ?? {} };
+}
+
+export async function releaseManifest(name: string, version: string): Promise<ReleaseManifest> {
+  const w = await api<WireBundleManifest>(`/v1/admin/apps/${encodeURIComponent(name)}/releases/${encodeURIComponent(version)}/manifest`);
+  return bundleManifestOf(w.manifest ?? {});
 }
