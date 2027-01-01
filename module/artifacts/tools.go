@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/module"
@@ -284,14 +285,18 @@ func (k *capability) readTool() module.Tool {
 		Parameters: schema(map[string]any{
 			"ref":     map[string]any{"type": "string", "description": "kind/name[@version], a docs/… path, or an attached file's art_… ref"},
 			"section": map[string]any{"type": "string", "description": "a reference file's section heading"},
+			"offset":  map[string]any{"type": "integer", "description": "an attached text file's byte to start at, when an earlier read said it was cut"},
 		}, "ref"),
 		Annotations: domain.ToolAnnotations{ReadOnly: true, Idempotent: true},
 		Call: func(ctx context.Context, c module.CallInfo, args json.RawMessage) (json.RawMessage, error) {
-			var in struct{ Ref, Section string }
+			var in struct {
+				Ref, Section string
+				Offset       int64
+			}
 			_ = json.Unmarshal(args, &in)
 			ref := strings.TrimSpace(in.Ref)
 			if strings.HasPrefix(ref, sessionBlobPrefix) {
-				return k.readBlob(ctx, c, ref)
+				return k.readBlob(ctx, c, ref, in.Offset)
 			}
 			if strings.HasPrefix(ref, domain.DocsDir+"/") {
 				lib, err := k.library(ctx)
@@ -335,7 +340,7 @@ const sessionBlobPrefix = "art_"
 // session's own blobs, never another session's): a text blob's content is
 // the model's this turn, a binary one is described (mime, size,
 // description); the journal keeps a placeholder.
-func (k *capability) readBlob(ctx context.Context, c module.CallInfo, ref string) (json.RawMessage, error) {
+func (k *capability) readBlob(ctx context.Context, c module.CallInfo, ref string, offset int64) (json.RawMessage, error) {
 	if k.m.blobs == nil {
 		return nil, fmt.Errorf("no file %q: this node keeps no artifacts", ref)
 	}
@@ -365,10 +370,38 @@ func (k *capability) readBlob(ctx context.Context, c module.CallInfo, ref string
 		return mustJSON(map[string]any{"parts": []any{map[string]any{"type": domain.PartInputText, "text": string(mustJSON(out))}, part}}), nil
 	}
 	if textual(art.Mime) {
-		if strings.HasPrefix(art.Mime, "application/json") && json.Valid(data) {
+		// at most the session's attachments.inline_bytes (the bound the
+		// turn of arrival inlines by): a larger file is cut, and the note
+		// says how to read on
+		limit := domain.DefaultAttachmentInlineBytes
+		if ses, err := k.m.kernel.GetSession(ctx, c.Session.ID); err == nil {
+			if a := domain.ParamsOf(ses).Attachments; a != nil {
+				limit = a.InlineBytesOrDefault()
+			}
+		}
+		total := int64(len(data))
+		start := min(max(offset, 0), total)
+		for start < total && start > 0 && !utf8.RuneStart(data[start]) {
+			start++
+		}
+		end := total
+		if end-start > limit {
+			end = start + limit
+			for end > start && !utf8.RuneStart(data[end]) {
+				end--
+			}
+		}
+		piece := data[start:end]
+		if start == 0 && end == total && strings.HasPrefix(art.Mime, "application/json") && json.Valid(data) {
 			out["content"] = json.RawMessage(data)
 		} else {
-			out["content"] = string(data)
+			out["content"] = string(piece)
+		}
+		if start > 0 || end < total {
+			out["from"] = start
+		}
+		if end < total {
+			out["note"] = fmt.Sprintf("the first %d of %d bytes (from byte %d); read {\"ref\":%q,\"offset\":%d} brings the next %d", end, total, start, ref, end, min(total-end, limit))
 		}
 	} else {
 		out["note"] = "binary content is not shown"

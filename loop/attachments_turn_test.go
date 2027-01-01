@@ -180,7 +180,7 @@ func TestAttachmentsByType(t *testing.T) {
 	require.NoError(t, json.Unmarshal(parts[1].File, &url))
 	assert.Equal(t, dataURL("application/pdf", pdf), url)
 	assert.True(t, strings.HasPrefix(parts[2].Text, "[attachment sales.csv, text/csv, 39 bytes]\nname,qty\nwidget,3\ngadget\n[the first 24 of 39 bytes;"), parts[2].Text)
-	assert.Contains(t, parts[2].Text, "the first 24 of 39 bytes; read "+csvArt.Ref+" brings the file")
+	assert.Contains(t, parts[2].Text, `the first 24 of 39 bytes; read {"ref":"`+csvArt.Ref+`","offset":24} brings the rest`)
 	assert.Equal(t, "[attachment small.csv, text/csv, 8 bytes]\na,b\n1,2\n", parts[3].Text, "a file within the cap is whole")
 	assert.Contains(t, parts[4].Text, "bundle.zip")
 	assert.Contains(t, parts[4].Text, "cannot read this type")
@@ -205,9 +205,13 @@ func TestALargeToolResultIsStoredOnceAndIndexedAfterTheTurn(t *testing.T) {
 	h.ses.Params = json.RawMessage(`{"attachments":{"result_threshold_bytes":100}}`)
 	big := strings.Repeat("row of the report\n", 20)
 	tool := domain.LoopTool{Name: "report", Description: "a report", Parameters: json.RawMessage(`{"type":"object"}`),
-		Call: func(context.Context, domain.ToolCall, json.RawMessage) (json.RawMessage, error) { return json.Marshal(big) }}
+		Call: func(context.Context, domain.ToolCall, json.RawMessage) (json.RawMessage, error) {
+			return json.Marshal(big)
+		}}
 	small := domain.LoopTool{Name: "small", Description: "s", Parameters: json.RawMessage(`{"type":"object"}`),
-		Call: func(context.Context, domain.ToolCall, json.RawMessage) (json.RawMessage, error) { return json.Marshal("tiny") }}
+		Call: func(context.Context, domain.ToolCall, json.RawMessage) (json.RawMessage, error) {
+			return json.Marshal("tiny")
+		}}
 	h.gw.plan = []reply{{calls: []domain.Item{call("c1", "report", `{}`), call("c2", "small", `{}`)}}, {text: "done"}}
 	h.run(h.toolReq([]domain.Message{h.msg(1, domain.KindUserMsg, `{"text":"report"}`)}, tool, small))
 	second := h.gw.requests()[1]
@@ -248,7 +252,9 @@ func TestTheResultThresholdDefaultsTo4KiB(t *testing.T) {
 	h := newHarness(t, func(c *loop.Config) { c.Artifacts = arts })
 	mk := func(n int) domain.LoopTool {
 		return domain.LoopTool{Name: fmt.Sprintf("t%d", n), Parameters: json.RawMessage(`{"type":"object"}`),
-			Call: func(context.Context, domain.ToolCall, json.RawMessage) (json.RawMessage, error) { return json.Marshal(strings.Repeat("x", n)) }}
+			Call: func(context.Context, domain.ToolCall, json.RawMessage) (json.RawMessage, error) {
+				return json.Marshal(strings.Repeat("x", n))
+			}}
 	}
 	h.gw.plan = []reply{{calls: []domain.Item{call("a", "t4096", `{}`), call("b", "t4097", `{}`)}}, {text: "ok"}}
 	h.run(h.toolReq([]domain.Message{h.msg(1, domain.KindUserMsg, `{"text":"go"}`)}, mk(4096), mk(4097)))

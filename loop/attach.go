@@ -263,7 +263,7 @@ func textFrame(name, mime, ref string, data []byte, limit int64) string {
 	for cut > 0 && !utf8.RuneStart(data[cut]) {
 		cut--
 	}
-	return head + string(data[:cut]) + fmt.Sprintf("\n[the first %d of %d bytes; read %s brings the file]", cut, len(data), ref)
+	return head + string(data[:cut]) + fmt.Sprintf("\n[the first %d of %d bytes; read {\"ref\":%q,\"offset\":%d} brings the rest]", cut, len(data), ref, cut)
 }
 
 // isImage says a provider takes the type as an image.

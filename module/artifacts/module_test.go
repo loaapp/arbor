@@ -667,6 +667,39 @@ func TestReadSessionBlobByRef(t *testing.T) {
 	require.Error(t, err, "another session's blob")
 }
 
+// read of a text attachment returns at most attachments.inline_bytes (the
+// session's pinned value, else 64 KiB), the head, with a note giving the
+// size and the offset that reads on; offset brings the next piece, and the
+// last one has no note.
+func TestReadOfALargeTextBlobIsCappedAndReadsOnByOffset(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.kernel.sessions["s1"] = domain.Session{ID: "s1", Definition: domain.Definition{App: "rpg", Partition: "vale", Release: "1.0.0", Params: json.RawMessage(`{"attachments":{"inline_bytes":10}}`)}, Status: domain.SessionRunning}
+	raw, err := f.m.Declare(json.RawMessage(rpgDecl))
+	require.NoError(t, err)
+	scope := module.ActorScope{Session: module.SessionRef{ID: "s1", App: "rpg", Partition: "vale"}, Actor: "a1", Definition: "table", Kind: domain.DefinitionAgent,
+		Modules: map[string]json.RawMessage{"artifacts": json.RawMessage(`{"kinds":["lore"]}`)}}
+	c := f.m.For(scope, raw)
+	csv, err := f.blobs.Put(ctx, "s1", "text/csv", []byte("a,b\n1,2\n3,4\n5,6\n7,8\n"), "u1", time.Time{})
+	require.NoError(t, err)
+	h := &handle{}
+	read := func(args string) map[string]any {
+		out, err := toolOf(t, c, "read").Call(ctx, h.info("call-"+args), json.RawMessage(args))
+		require.NoError(t, err)
+		var m map[string]any
+		require.NoError(t, json.Unmarshal(out, &m))
+		return m
+	}
+	first := read(`{"ref":"` + csv.Ref + `"}`)
+	assert.Equal(t, "a,b\n1,2\n3,", first["content"], "the head: the first 10 bytes")
+	assert.Equal(t, float64(20), first["bytes"])
+	assert.Contains(t, first["note"], "first 10 of 20 bytes", "%v", first["note"])
+	assert.Contains(t, first["note"], `"offset":10`)
+	next := read(`{"ref":"` + csv.Ref + `","offset":10}`)
+	assert.Equal(t, "4\n5,6\n7,8\n", next["content"])
+	assert.NotContains(t, next, "note", "the last piece says nothing more")
+}
+
 // A fork as of its position (asOf) gets each name as it was then: the
 // newest version written at or before it (content too), a name created
 // after is absent, one deleted after is live; an agent's own instance as
