@@ -125,6 +125,8 @@ func settingsText() []fieldText {
 			Fields: []fieldText{
 				{Path: "attachments.types", Description: "the node's ceiling list: the media types no actor may accept and no upload may be outside (exact, or a family such as image/*); empty keeps the default (PNG, JPEG, GIF and WebP images, PDF, plain text, Markdown, CSV and JSON). SVG and HTML are off it, script carriers a model provider does not take as an image; widen it deliberately (office files, archives), since a model cannot read a binary and only a tool can", Example: `["image/png","image/jpeg","application/pdf","text/plain"]`},
 				{Path: "attachments.session_bytes", Default: "268435456", Description: "the most bytes a session's uploads may total; an upload past it is refused (limit.attachments) and stores nothing", Example: "67108864"},
+				{Path: "attachments.inline_bytes", Default: "65536", Description: "how much of a text attachment (plain text, Markdown, CSV, JSON) the model reads as text on the turn it arrives in; past it the head is sent with a note that read brings the rest. After that turn the model sees one index line and reads the file again with read. Pinned when a session opens", Example: "16384"},
+				{Path: "attachments.result_threshold_bytes", Default: "4096", Description: "the size past which a tool result is stored once as a file and the conversation keeps an index entry: the turn that produced the result reads it whole, later turns read it with recall. Pinned when a session opens", Example: "32768"},
 			},
 		},
 		{Path: "version", Description: "optimistic concurrency; bumps on every put"},

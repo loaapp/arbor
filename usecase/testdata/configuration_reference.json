@@ -3541,6 +3541,34 @@
               ],
               "live": false,
               "home": "any"
+            },
+            {
+              "path": "attachments.inline_bytes",
+              "type": "integer",
+              "required": false,
+              "description": "how much of a text attachment (plain text, Markdown, CSV, JSON) the model reads as text on the turn it arrives in; past it the head is sent with a note that read brings the rest. After that turn the model sees one index line and reads the file again with read. Pinned when a session opens",
+              "example": "16384",
+              "default": "65536",
+              "secret": false,
+              "scopes": [
+                "app"
+              ],
+              "live": false,
+              "home": "any"
+            },
+            {
+              "path": "attachments.result_threshold_bytes",
+              "type": "integer",
+              "required": false,
+              "description": "the size past which a tool result is stored once as a file and the conversation keeps an index entry: the turn that produced the result reads it whole, later turns read it with recall. Pinned when a session opens",
+              "example": "32768",
+              "default": "4096",
+              "secret": false,
+              "scopes": [
+                "app"
+              ],
+              "live": false,
+              "home": "any"
             }
           ]
         }

@@ -60,6 +60,9 @@ type turnConfig struct {
 	maxCalls, maxParallel int
 	exposure              domain.HTTPConfig
 	voices                *voices
+	// attach is the session's pinned attachments section: the text cap
+	// and the tool-result threshold (nil: the defaults).
+	attach *domain.AttachmentSettings
 }
 
 // conversation is what the model's request is built from: the window of

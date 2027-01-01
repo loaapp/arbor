@@ -28,6 +28,19 @@ func (w *itemWire) marshal(items []domain.Item) []json.RawMessage {
 	return raw
 }
 
+// marshalAs is marshal of record, the items as the exchange records them
+// (binary parts held by reference), kept for items, the items the request was
+// sent: the digest and the record read the same JSON, which never holds a
+// photo.
+func (w *itemWire) marshalAs(items, record []domain.Item) []json.RawMessage {
+	raw := w.marshal(record)
+	w.src = nil
+	if len(items) > 0 {
+		w.src = &items[0]
+	}
+	return raw
+}
+
 // lookup is the JSON marshal made of items, nil unless items is the very
 // slice it was last given (another request's items, a fold's among them, are
 // marshalled by the caller).

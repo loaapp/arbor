@@ -112,9 +112,9 @@ func (p *Provider) Requests() []model.Request {
 // Name implements model.Provider.
 func (p *Provider) Name() string { return p.name }
 
-// Capabilities implements model.Provider: tools and streaming.
+// Capabilities implements model.Provider: tools, streaming, images and files (the double records whatever it is sent).
 func (p *Provider) Capabilities() model.Capabilities {
-	return model.Capabilities{Tools: true, Streaming: true}
+	return model.Capabilities{Tools: true, Streaming: true, Images: true, Files: true}
 }
 
 // Generate implements model.Provider.

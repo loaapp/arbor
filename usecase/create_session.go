@@ -1145,7 +1145,7 @@ func planFromSettings(m domain.Manifest, s domain.AppSettings, session domain.Se
 		supervisor = &r
 	}
 	pinned, err := json.Marshal(domain.SessionParams{Vars: vars, Inputs: inputs, Models: models, Lifetimes: lifetimes, Imports: imports, Guardrails: guardrails, Budget: s.Budget, Supervisor: supervisor,
-		Loop: s.Loop, Roles: s.RoleAdmits(m), Artifacts: s.Artifacts, Exposure: instanceExposure(m, s), RootCaps: instanceCaps(m, caps),
+		Loop: s.Loop, Roles: s.RoleAdmits(m), Artifacts: s.Artifacts, Attachments: loopAttachments(s.Attachments), Exposure: instanceExposure(m, s), RootCaps: instanceCaps(m, caps),
 		AgentCaps: agentCaps(s), Anonymous: s.AdmitsAnonymous(m), HTTP: domain.PinHTTP(m.HTTP, s.HTTP), Node: node,
 		ToolDefs: toolDefs(m, s), ActorTools: actorTools(m, s), Settings: session})
 	if err != nil {
@@ -2052,4 +2052,14 @@ func pinPool(params json.RawMessage, pool int64) (json.RawMessage, error) {
 		return nil, domain.Internal("encode session params", err)
 	}
 	return out, nil
+}
+
+// loopAttachments is the part of the attachments section the loop reads
+// (its text cap and its tool-result threshold), pinned on the session; nil
+// when neither is set, so the defaults hold.
+func loopAttachments(a *domain.AttachmentSettings) *domain.AttachmentSettings {
+	if a == nil || (a.InlineBytes == 0 && a.ResultThresholdBytes == 0) {
+		return nil
+	}
+	return &domain.AttachmentSettings{InlineBytes: a.InlineBytes, ResultThresholdBytes: a.ResultThresholdBytes}
 }

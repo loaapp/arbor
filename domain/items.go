@@ -243,8 +243,16 @@ type Part struct {
 
 // PromptCacheBreakpoint marks the end of a reusable prompt prefix.
 type PromptCacheBreakpoint struct {
-	Mode string `json:"mode"` // always "explicit"
+	// Mode is "explicit" (the request's own marks, sent alone) or
+	// CacheWithDefaults (one more mark beside the defaults the provider
+	// would make: the loop's, after a turn's last attachment).
+	Mode string `json:"mode"`
 }
+
+// CacheWithDefaults is the mode of a breakpoint that leaves the provider's
+// default marks (the end of the system text and of the newest message) in
+// place. Where the provider's limit forces a choice, it drops this one first.
+const CacheWithDefaults = "with_defaults"
 
 // ---- constructors ---------------------------------------------------------
 
@@ -643,8 +651,9 @@ func preview(s []byte) string {
 }
 
 // ToolResultParts reads a tool's result as parts (docs/2026-11-09-design-coding-tools.md
-// §5): {"parts": [...]} with that key alone, every part input_text or
-// input_image; ok false for any other result, which is a plain one. An
+// §5): {"parts": [...]} with that key alone, every part input_text,
+// input_image or input_file (the artifacts module's read of an attached PDF);
+// ok false for any other result, which is a plain one. An
 // image part names its bytes by an artifact, {"artifact", "scope", "mime"}
 // (the loop hands the model the bytes), or carries a URL.
 func ToolResultParts(raw json.RawMessage) ([]Part, bool) {
@@ -661,7 +670,7 @@ func ToolResultParts(raw json.RawMessage) ([]Part, bool) {
 		return nil, false
 	}
 	for _, p := range parts {
-		if p.Type != PartInputText && p.Type != PartInputImage {
+		if p.Type != PartInputText && p.Type != PartInputImage && p.Type != PartInputFile {
 			return nil, false
 		}
 	}
@@ -680,6 +689,11 @@ type ImageRef struct {
 	Artifact string `json:"artifact"`
 	Scope    string `json:"scope"`
 	MIME     string `json:"mime,omitempty"`
+	// Name and Bytes are an attachment's: the person's filename and the
+	// blob's size, kept on the reference so the index entry of an earlier
+	// turn names both without asking the store.
+	Name  string `json:"name,omitempty"`
+	Bytes int64  `json:"bytes,omitempty"`
 }
 
 // OutputImages is a result's output as parts when it carries an image (a
@@ -695,7 +709,7 @@ func (i Item) OutputImages() ([]Part, bool) {
 		return nil, false
 	}
 	for _, p := range parts {
-		if p.Type == PartInputImage {
+		if p.Type == PartInputImage || p.Type == PartInputFile {
 			return parts, true
 		}
 	}

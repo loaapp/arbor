@@ -197,7 +197,7 @@
             "spawn"
           ],
           "refs": {
-            "exchange": "art_2b7178a843e0e516e0c594082d32994bbf8bd9ba8860fb68d61808c0c9d62b05"
+            "exchange": "art_6f46310aac264472aec8eae51fc807da7e5eda359ff9b4cca2b93aa9905f25a8"
           }
         },
         {
@@ -267,7 +267,7 @@
           "preview": "Look at the north door.",
           "activity": "fixtures.00000000-0000-4000-8000-000000000011:1",
           "refs": {
-            "exchange": "art_2b7178a843e0e516e0c594082d32994bbf8bd9ba8860fb68d61808c0c9d62b05",
+            "exchange": "art_6f46310aac264472aec8eae51fc807da7e5eda359ff9b4cca2b93aa9905f25a8",
             "call_id": "call-5-1"
           }
         },
@@ -309,7 +309,7 @@
             "join"
           ],
           "refs": {
-            "exchange": "art_ec2dfeda4ce09f9c9d6e25845874a893b20ec3df8f582310cba55b54f60c5874"
+            "exchange": "art_9f93048e4ffddfbfe03f4a9c46d455c456af312216d302e8d8e7b8dc5512c21a"
           }
         },
         {
@@ -367,7 +367,7 @@
           ],
           "ended": "reported",
           "refs": {
-            "exchange": "art_ec2dfeda4ce09f9c9d6e25845874a893b20ec3df8f582310cba55b54f60c5874",
+            "exchange": "art_9f93048e4ffddfbfe03f4a9c46d455c456af312216d302e8d8e7b8dc5512c21a",
             "call_id": "call-6-1"
           }
         },
@@ -438,7 +438,7 @@
           "tokens_out": 30,
           "cost_micros": 1234,
           "refs": {
-            "exchange": "art_0c57a8685286aec690ab77f553be337ed8ea863476b5197b24787cd9d6cba83d"
+            "exchange": "art_76b3bb9daa00c843cbe76058641a5db83c30e92ecf9aae65abee6cf4d282f1dd"
           }
         },
         {
@@ -481,7 +481,7 @@
           "type": "reply",
           "preview": "The scout is back: two guards hold the north door.",
           "refs": {
-            "exchange": "art_0c57a8685286aec690ab77f553be337ed8ea863476b5197b24787cd9d6cba83d"
+            "exchange": "art_76b3bb9daa00c843cbe76058641a5db83c30e92ecf9aae65abee6cf4d282f1dd"
           }
         }
       ],

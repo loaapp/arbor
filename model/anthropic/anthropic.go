@@ -196,7 +196,8 @@ func buildRequest(req model.Request) (body sdk.MessageNewParams, adjusted []stri
 	if len(req.Items) == 0 {
 		return body, nil, model.Invalid(name, "the request has no messages")
 	}
-	system, msgs, err := messages(req.Items)
+	items, beside := besideDefaults(req.Items)
+	system, msgs, err := messages(items)
 	if err != nil {
 		return body, nil, err
 	}
@@ -209,7 +210,7 @@ func buildRequest(req model.Request) (body sdk.MessageNewParams, adjusted []stri
 		msgs = append([]sdk.MessageParam{start}, msgs...)
 	}
 	body.Messages = msgs
-	if err := cacheDefault(&body); err != nil {
+	if err := cacheDefault(&body, beside); err != nil {
 		return body, nil, err
 	}
 
@@ -226,6 +227,38 @@ func buildRequest(req model.Request) (body sdk.MessageNewParams, adjusted []stri
 		body.SetExtraFields(over)
 	}
 	return body, adjusted, nil
+}
+
+// besideDefaults counts the request's breakpoints that sit beside the
+// defaults; when they would not fit in the API's four with the two defaults
+// they are taken off (on a copy of the items), the defaults being kept.
+func besideDefaults(items []domain.Item) ([]domain.Item, int) {
+	n := 0
+	for _, it := range items {
+		for _, p := range it.Content.Parts {
+			if p.PromptCacheBreakpoint != nil && p.PromptCacheBreakpoint.Mode == domain.CacheWithDefaults {
+				n++
+			}
+		}
+	}
+	if n+2 <= maxBreakpoints {
+		return items, n
+	}
+	out := make([]domain.Item, len(items))
+	for i, it := range items {
+		out[i] = it
+		if len(it.Content.Parts) == 0 {
+			continue
+		}
+		parts := append([]domain.Part(nil), it.Content.Parts...)
+		for j := range parts {
+			if bp := parts[j].PromptCacheBreakpoint; bp != nil && bp.Mode == domain.CacheWithDefaults {
+				parts[j].PromptCacheBreakpoint = nil
+			}
+		}
+		out[i].Content.Parts = parts
+	}
+	return out, 0
 }
 
 func cacheControl(bp *domain.PromptCacheBreakpoint) sdk.CacheControlEphemeralParam {
@@ -247,7 +280,12 @@ const maxBreakpoints = 4
 // own breakpoints keeps them alone; more than the API takes is refused here,
 // as the API would. The marks name no TTL: the API's five minutes.
 // A prefix below the model's minimum is simply not cached.
-func cacheDefault(body *sdk.MessageNewParams) error {
+//
+// A breakpoint in mode domain.CacheWithDefaults sits beside the defaults: it
+// does not count as the request's own, so the defaults are made as well. The
+// API's four are shared with the defaults' two; what does not fit of the
+// marks beside them is dropped before a default is (besideDefaults).
+func cacheDefault(body *sdk.MessageNewParams, beside int) error {
 	marked := 0
 	for _, t := range body.Tools {
 		if cc := t.GetCacheControl(); cc != nil && cc.Type != "" {
@@ -269,8 +307,8 @@ func cacheDefault(body *sdk.MessageNewParams) error {
 	switch {
 	case marked > maxBreakpoints:
 		return model.Invalid(name, fmt.Sprintf("the request marks %d prompt cache breakpoints; the API takes at most %d", marked, maxBreakpoints))
-	case marked > 0:
-		return nil
+	case marked > beside:
+		return nil // the request's own marks, alone
 	}
 	if n := len(body.System); n > 0 {
 		body.System[n-1].CacheControl = sdk.NewCacheControlEphemeralParam()
@@ -418,6 +456,12 @@ func messages(items []domain.Item) (system []sdk.TextBlockParam, msgs []sdk.Mess
 							return nil, nil, model.Invalid(name, fmt.Sprintf("item %d has an image that %s", n, err))
 						}
 						result.Content = append(result.Content, sdk.ToolResultBlockParamContentUnion{OfImage: &sdk.ImageBlockParam{Source: src.image()}})
+					case domain.PartInputFile:
+						src, err := sourceOf(p.File)
+						if err != nil {
+							return nil, nil, model.Invalid(name, fmt.Sprintf("item %d has a file that %s", n, err))
+						}
+						result.Content = append(result.Content, sdk.ToolResultBlockParamContentUnion{OfDocument: &sdk.DocumentBlockParam{Source: src.document()}})
 					}
 				}
 			} else {
