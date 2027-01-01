@@ -581,7 +581,7 @@ telemetry/fleet/      the fleet's read side on domain.EphemeralStore (Redis in a
                       `arbor admin migrate` (migrate.go: Migrate, MigrateReport, MigratePlan and MigrateCheck over the runner for
                       Postgres and a SQLite file, `--plan`, `--check` and `--only <store>` (not `--store`: that is the root's flag for the
                       database); the kernel's 001/002 SQL is the bootstrap hook until the baseline). On a SQLite file the run, under the lock
-                      and before its first step, writes sqlite.PreMigrateBackup (<file>.pre-migrate-<from>-<to>, never replaced, in the file's mode,
+                      and before anything writes to the file (read through sqlite.OpenReadOnly), writes sqlite.PreMigrateBackup (<file>.pre-migrate-<from>-<to>, never replaced, in the file's mode,
                       the room checked first, MigrateNoSpace) unless the file is one the run made, nothing is to apply or `--no-backup --yes`
                       (WithMigrateNoBackup; `--yes` is on `admin migrate` for that flag alone, cli's yesWithAFlag), and `arbor dev watch`
                       migrates its own file the same way at its start when it is behind (cli/dev.go, migrateLocalDatabase); a node

@@ -89,3 +89,16 @@ func PreMigrateBackup(ctx context.Context, src, label string, free FreeSpace) (s
 	}
 	return dst, nil
 }
+
+// OpenReadOnly opens the database at path for reading only (mode=ro): it
+// applies no schema and writes nothing, so what it reads is the file as the
+// operator had it. One connection; the caller closes it.
+func OpenReadOnly(path string) (*sql.DB, error) {
+	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?mode=ro&_pragma=busy_timeout(5000)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fail(context.Background(), "open the database read-only", err)
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
+}

@@ -317,3 +317,70 @@ func TestMigrationAgainstARunningNodeWritesNoBackup(t *testing.T) {
 	assert.Empty(t, backupsOf(t, path))
 	assert.Len(t, migrationRows(t, path), 1)
 }
+
+// The backup is the file exactly as the operator had it: taken before the
+// run (or the open it makes) writes anything. A file that lacks a table the
+// binary's schema creates is the case the open would change.
+func TestTheBackupIsTheFileAsItWasBeforeTheRunWroteAnything(t *testing.T) {
+	ctx := context.Background()
+	cfg, path := migrateConfig(t)
+	require.NoError(t, Migrate(ctx, cfg, WithMigrations(migratetest.Synth()[:1])))
+	seedSynth(t, path)
+	s, err := sqlite.OpenBeside(path)
+	require.NoError(t, err)
+	_, err = s.DB().Exec(`DROP TABLE partition_erasing`)
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+	require.False(t, hasTableRO(t, path, "partition_erasing"))
+	before := dumpRO(t, path)
+
+	rep, err := MigrateReport(ctx, cfg, WithMigrations(migratetest.Synth()))
+	require.NoError(t, err)
+	require.NotEmpty(t, rep.Backup)
+
+	assert.True(t, hasTableRO(t, path, "partition_erasing"), "the run's open made the table in the migrated file")
+	assert.False(t, hasTableRO(t, rep.Backup, "partition_erasing"), "and the backup does not have it")
+	assert.Equal(t, before, dumpRO(t, rep.Backup), "the backup's schema and rows are the original file's")
+}
+
+func hasTableRO(t *testing.T, path, name string) bool {
+	t.Helper()
+	_, ok := dumpRO(t, path)[name]
+	return ok
+}
+
+// dumpRO is every table's rows, read through a read-only handle: reading the
+// file must not be what changes it.
+func dumpRO(t *testing.T, path string) map[string][][]any {
+	t.Helper()
+	db, err := sqlite.OpenReadOnly(path)
+	require.NoError(t, err)
+	defer db.Close()
+	names, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	require.NoError(t, err)
+	var tables []string
+	for names.Next() {
+		var n string
+		require.NoError(t, names.Scan(&n))
+		tables = append(tables, n)
+	}
+	require.NoError(t, names.Close())
+	out := map[string][][]any{}
+	for _, tbl := range tables {
+		out[tbl] = nil
+		rs, err := db.Query(`SELECT * FROM "` + tbl + `" ORDER BY 1, 2`)
+		require.NoError(t, err)
+		cols, _ := rs.Columns()
+		for rs.Next() {
+			row := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range row {
+				ptrs[i] = &row[i]
+			}
+			require.NoError(t, rs.Scan(ptrs...))
+			out[tbl] = append(out[tbl], row)
+		}
+		require.NoError(t, rs.Close())
+	}
+	return out
+}
