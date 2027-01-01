@@ -234,6 +234,10 @@ func (m *Module) emptiedHost(ctx context.Context, w Workspace, err error, rebuil
 	if cur.Host.State == HostOpen && cur.Host.Generation == w.Host.Generation {
 		return provision.Unavailable("the workspace's host ended and came back empty, and its loss could not be recorded just now: send the operation again", nil).WithRetryable(true)
 	}
+	if disposable(cur) {
+		// nothing was saved to build from: the host is lost, and the operation is refused saying so
+		return notReady(cur)
+	}
 	// the daemon's own refusal is never the answer of an operation on a host found empty: with an operation waiting the next
 	// host is begun now, else the next operation begins it, and either way the caller is told so
 	if !rebuild {

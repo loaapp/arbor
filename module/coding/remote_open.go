@@ -97,7 +97,12 @@ func (p remotePlace) Open(ctx context.Context, o opening) (Workspace, error) {
 	}
 	// a host that is ended with its disk is saved or its work is gone: a workspace that never
 	// saves is not opened there
-	if !m.capsOf(p.backend).KeepsDisk && pol.Repo.PushOf() != PushBranch {
+	if pol.Disposable {
+		// the opt-in to losing the work: nothing is saved, so nothing need push
+		if err := m.disposableFit(p.backend, pol); err != nil {
+			return Workspace{}, err
+		}
+	} else if !m.capsOf(p.backend).KeepsDisk && pol.Repo.PushOf() != PushBranch {
 		return Workspace{}, unkeptRefusal(p.backend, string(pol.Repo.PushOf()))
 	}
 	// the local open's check of a credential beside commands under no

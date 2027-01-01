@@ -67,7 +67,11 @@ func notReady(w Workspace) error {
 	retry := true
 	switch st {
 	case HostLost:
-		reason, retry = "the workspace's host was lost"+hostWhy(w)+hostLostHint, false
+		hint := hostLostHint
+		if PolicyOf(w).Disposable {
+			hint = disposableLostHint
+		}
+		reason, retry = "the workspace's host was lost"+hostWhy(w)+hint, false
 	case HostStopped:
 		reason, retry = "the workspace's host is stopped", false
 	case HostClosed:
@@ -454,7 +458,7 @@ func (m *Module) endHost(ctx context.Context, w Workspace) error {
 	if err := prov.Destroy(ctx, ref); err != nil {
 		return err
 	}
-	if found {
+	if found && !disposable(before) {
 		m.warnUnsaved(ctx, before)
 	}
 	if found && cur.Host.State == HostLost && cur.Host.Reason == hostEndedReason {

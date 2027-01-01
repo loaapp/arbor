@@ -124,9 +124,10 @@ func hostStarting(w Workspace, why string) error {
 
 // openLook is when an open host is next looked at: at the latest in hostLook,
 // sooner when it would be idle by then.
-func (m *Module) openLook(now time.Time, h HostPlacement) time.Time {
+func (m *Module) openLook(now time.Time, w Workspace) time.Time {
+	h := w.Host
 	next := now.Add(hostLook)
-	if at, ok := m.lifeLook(now, h); ok && at.Before(next) {
+	if at, ok := m.lifeLook(now, w); ok && at.Before(next) {
 		next = at
 	}
 	if m.d.IdleStop <= 0 {
@@ -291,6 +292,9 @@ func (m *Module) reviveTries(ctx context.Context, w Workspace, tries int) (Works
 		}
 		return m.lostSwap(ctx, next, tries) // another node got there and the host is open: the operation goes on
 	case HostLost:
+		if disposable(w) {
+			return w, nil // nothing was saved to build from: the refusal of a host that is lost says so
+		}
 		if w.Host.Reason == hostEndedReason || (w.Host.ActiveAt.IsZero() && w.Host.Generation <= 1) {
 			return w, nil // a host that ended, or never was open: the refusal of a host that is lost
 		}
@@ -390,6 +394,12 @@ func (m *Module) idleStop(ctx context.Context, w Workspace) (bool, error) {
 	if busy {
 		_, _, err := m.setHost(ctx, w, func(h *HostPlacement) { h.ActiveAt = now })
 		return false, err
+	}
+	if disposable(w) {
+		// its work is meant to be lost: no save is made or tried, the host is ended and the actor told
+		return m.endDisposable(ctx, w, hostDisposableIdleReason, func(cur Workspace) bool {
+			return m.d.IdleStop > 0 && !m.idleDue(cur.Host).After(m.d.Clock.Now())
+		})
 	}
 	if !m.capsOf(w.Host.Backend).KeepsDisk {
 		// no disk is kept: the host is saved whole and destroyed, or left up

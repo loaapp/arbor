@@ -51,6 +51,9 @@ type Policy struct {
 	// workspace on a host (nil: the backend's default size); the host is made
 	// with it at every generation.
 	Host *HostSize `json:"host,omitempty"`
+	// Disposable is coding.workspace.keep_work false, of a workspace on a host: its work is meant to be lost,
+	// so nothing is ever saved or pushed for it (remote_disposable.go). Kept for the workspace's life.
+	Disposable bool `json:"disposable,omitempty"`
 }
 
 // PolicyOf is the policy w opened under.
@@ -152,8 +155,8 @@ func SaveBranchOf(session, name string) string {
 // saveRefOf is the ref w's saves go to, "" where the workspace's host keeps its disk (a save is then the branch's, as it
 // always was). It never equals the workspace's branch, whatever branch a caller chose at the open.
 func (m *Module) saveRefOf(w Workspace) string {
-	if m.capsOf(w.Host.Backend).KeepsDisk {
-		return ""
+	if m.capsOf(w.Host.Backend).KeepsDisk || PolicyOf(w).Disposable {
+		return "" // a disposable workspace saves to no ref
 	}
 	ref := SaveBranchOf(w.Session, w.Name)
 	if ref == w.Branch {

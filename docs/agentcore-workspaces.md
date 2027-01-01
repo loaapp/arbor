@@ -334,6 +334,22 @@ A host here keeps no disk, so the node saves the workspace before it ends the ho
 
 A save ref is an ordinary branch and is pushed without approval: exclude `arbor/save/**` from your CI's push triggers, and leave the Workflows permission off the credential (see "Instead of a stored token: a GitHub App" above).
 
+## A disposable workspace
+
+A workspace opened to run fixed checks on an exact commit, whose result is an exit code and its output, has nothing worth saving, and should not hold a credential that can write only so that a save works. Say so in the environment's settings:
+
+```
+coding.workspace.provisioner: agentcore
+coding.workspace.keep_work: false
+coding.repo.<alias>.push: none          # and an `auth` (or a `connection`) that can only read
+```
+
+- **Nothing is saved or pushed.** Not at a close, not before an idle stop, not before the runtime's lifetime (the node does not recycle such a host); the setup names no save ref, and the credential the host receives only fetches.
+- **An idle stop and a close end the host.** An idle stop is a loss the agent is told of, in the host notice: "the host was ended because nobody was using it; this workspace is disposable (coding.workspace.keep_work is false), so nothing was saved and its work is gone". A host the runtime ended is the same. No host is built again, since there is nothing to build it from: the next operation is refused with that reason and "Open a new workspace and run the checks again".
+- **`ws_push` and any push are refused** with `conflict.coding_disposable_push`, which says to report the checks' output in the reply.
+- **What it refuses.** Without it, `push: none` on this backend is still refused (`conflict.coding_host_unsaved`, which now names this setting). With it, a repository whose push is `branch`, a backend that keeps a disk (Docker) and local workspaces are refused (`conflict.coding_disposable`), at the open and when the settings are written.
+- **It loosens nothing else:** every command is judged, sandboxed and kept to the allowed network as in any workspace on a host.
+
 ## What is not built yet
 
 - **A live check.** The provisioner and the signer have never talked to AWS. The first run is the operator's: open one workspace, use it, let it go idle, use it again, and read the logs.
