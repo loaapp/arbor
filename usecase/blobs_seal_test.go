@@ -42,7 +42,7 @@ func TestAnUploadIsSealedUnderTheKeyTheAppChooses(t *testing.T) {
 				settings.Uploads = &domain.UploadSettings{SealUnder: c.setting}
 			}
 			blobs := usecase.Blobs{Artifacts: arts, Clock: clock, Settings: func(context.Context, string) (domain.AppSettings, error) { return settings, nil }}
-			up, err := blobs.Put(ctx, caller, "image/png", []byte("a scan"))
+			up, err := blobs.Put(ctx, caller, "text/plain", []byte("a scan"))
 			require.NoError(t, err)
 
 			_, data, err := blobs.Get(ctx, caller, up.Ref)
@@ -64,7 +64,7 @@ func TestAnUploadIsSealedUnderTheKeyTheAppChooses(t *testing.T) {
 		Settings: func(context.Context, string) (domain.AppSettings, error) {
 			return domain.AppSettings{App: "rpg", Uploads: &domain.UploadSettings{SealUnder: domain.UploadSealParticipant}}, nil
 		}}
-	up, err := plain.Put(ctx, caller, "image/png", []byte("a scan"))
+	up, err := plain.Put(ctx, caller, "text/plain", []byte("a scan"))
 	require.NoError(t, err)
 	_, data, err := plain.Get(ctx, caller, up.Ref)
 	require.NoError(t, err)
