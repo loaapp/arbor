@@ -12,7 +12,7 @@ import (
 // The node keeps its own secrets in the plane under a reserved prefix; no
 // reference reads one as a record.
 func TestTheNodesOwnSecretNamesAreOneRule(t *testing.T) {
-	assert.Equal(t, []string{"fleet-key.", "coding-host-key", "content-mode", "recrypt-job."}, domain.NodeSecretNames())
+	assert.Equal(t, []string{"fleet-key.", "coding-host-key", "content-mode", "recrypt-job.", "migrate-job."}, domain.NodeSecretNames())
 	// a caller's edit of the returned set changes nothing
 	domain.NodeSecretNames()[0] = "x"
 	assert.Equal(t, "fleet-key.", domain.NodeSecretNames()[0])

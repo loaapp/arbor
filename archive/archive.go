@@ -21,21 +21,24 @@
 //     the steps first name them: the hash and the document
 //     (domain.StateDoc).
 //
-// The version is in the header; a reader refuses a version it does not
-// know. A change to the format is a new version, made on purpose: the
-// golden file (testdata/golden.jsonl) fails any change that is not.
+// The version is in the header. The reader reads every version from Baseline
+// through a chain of line upgraders (Chain) and refuses one outside it. A
+// change to the format is a new version, made on purpose: the golden file
+// (testdata/golden-v<Version>.jsonl) fails any change that is not.
 //
 // It imports domain only; Codec is domain.ArchiveCodec.
 package archive
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"reflect"
+	"strconv"
 
 	"github.com/loaapp/arbor/domain"
 )
@@ -45,6 +48,18 @@ const (
 	Format  = "arbor.session-archive"
 	Version = 24 // 24: a state document is named by its digest (StateDoc.Digest, "digest" in the file; keyed under the session's scope on a node that seals, so the note's field is renamed from sha256 as well); 23: a binding row carries the position it was made at (Binding.Created: a fork or an import keeps a binding only if it was made at or before its point), a step row the projection it returned (TurnStep.Projection) and an actor row the one it was created with (Agent.InitialProjection: a fork or an import shows an actor's projection as of its point); 22: the session row carries the partition an import came from (Session.OriginApp, OriginPartition, written by an import from the archive's session row; a whole-archive import keeps them); 21: a step row carries its session step (TurnStep.SessionStep), an actor row the session step that spawned it and its newest (Agent.SpawnedSessionStep, LastSessionStep), and an outbox row its uncarried mark (LedgerEntry.Uncarried); 20: the session row carries how it ended (Session.Outcome, written by its close); 19: a ledger row may be a withdrawal (domain.EntryWithdrawn: a pending message its sender took back, Step.Withdraw), and an actor's own ledger indexes it; 18: the session row carries its clock's offset (Session.ClockOffset, Sessions.AdvanceClock); 17: the state documents the steps name are a section ("state", domain.StateDoc); 16: an outbox row carries its audience (LedgerEntry.For); 15: a message row carries its due time when it is later than its arrival (LedgerEntry.DeliverAt), and an import keeps it; 14: an actor row carries its principal (domain.Agent.Principal: who it acts for); 13: the session row carries its placement (Session.Placement, the origin's, for the record: an import is placed anew); 12: an outside row carries its speaker (OutsideEntry.Speaker) and a posted payload no copy of it; 11: a binding to a root's stream targets {"stream": <root>} (BindingTarget.Stream); 10: an actor row carries the epoch of its newest final step (domain.Agent.FinalEpoch); 9: a message row and an outbox row carry their speaker (LedgerEntry.Speaker: who spoke, the platform's); 8: the header carries the origin's definition (Definition: digest, app, release, revision) and each actor's own ledger is a section ("index"); 7: the session row carries its kind (Kind: live or replay); 6: the session row carries its successor's links (Successor, Predecessor); 5: the session pins its partition mode (Definition.PartitionMode); 4: a release is its semver version
 )
+
+// Baseline is the oldest version of the format this package reads: the reader
+// of Version reads every version from Baseline by a chain of line upgraders
+// (Chain, docs/2026-12-29-design-migrations.md §9), one function per bump, and
+// a file below it is refused (conflict.archive_outdated, the one place the old
+// rule's refusal survives). Until the production baseline is cut (wave M8) no
+// version has been released, so it is Version, the chain has no link and every
+// bump before the cut is made as before: Version raised, testdata/golden-v<N>.jsonl
+// rewritten under its new name. From the cut on a bump adds an upgrader from
+// the version it leaves and a golden file for the version it makes, and the
+// golden of a released version is never touched again.
+const Baseline = 24
 
 // MaxLine bounds one line a reader accepts (a large ledger entry included).
 const MaxLine = 64 << 20
@@ -216,6 +231,10 @@ type Reader struct {
 	sc     *bufio.Scanner
 	header Header
 	last   int
+	// chain is how the file's lines reach the current version, from the
+	// version the file is at
+	chain Chain
+	from  int
 }
 
 // Record is one line after the header: its kind and its record (the one of
@@ -240,10 +259,103 @@ var errFormat = errors.New("archive: not an archive this node reads")
 // file is.
 type VersionError = domain.ArchiveVersionError
 
+// Upgrader brings one line of a file of version v to the shape of version v+1:
+// a pure function of the line, the record under its kind's name ("entry",
+// "actor", … and "header") as its members' own bytes, changed in place: a
+// member it leaves alone is written back byte for byte (a number is not
+// rounded, a state document keeps the bytes its digest names), and one it
+// reshapes it decodes and encodes itself. It is never asked to change the
+// header's "version" member: the chain says which version a line is at. One
+// function per bump (Chain).
+type Upgrader func(kind string, record map[string]json.RawMessage) error
+
+// Chain is which versions a reader reads and how a line of each is brought to
+// Version's: Upgrade[v] takes a line of version v to v+1, for every v from
+// Baseline up to but not including Version, and no other. A file below
+// Baseline or above Version is a VersionError.
+type Chain struct {
+	Baseline, Version int
+	Upgrade           map[int]Upgrader
+}
+
+// CurrentChain is the chain this package reads by. Its links are the
+// upgraders a bump has added since Baseline: none until the baseline is cut.
+func CurrentChain() Chain {
+	return Chain{Baseline: Baseline, Version: Version, Upgrade: upgraders()}
+}
+
+// upgraders are the links of the current chain, keyed by the version each
+// takes a line from (the design's upgrade(v, line), one per bump).
+func upgraders() map[int]Upgrader { return map[int]Upgrader{} }
+
+func (c Chain) check() error {
+	if c.Baseline > c.Version {
+		return fmt.Errorf("archive: a chain whose baseline %d is above its version %d", c.Baseline, c.Version)
+	}
+	for v := c.Baseline; v < c.Version; v++ {
+		if c.Upgrade[v] == nil {
+			return fmt.Errorf("archive: the chain from version %d has no upgrader from version %d", c.Baseline, v)
+		}
+	}
+	for v := range c.Upgrade {
+		if v < c.Baseline || v >= c.Version {
+			return fmt.Errorf("archive: an upgrader from version %d outside the chain %d to %d", v, c.Baseline, c.Version)
+		}
+	}
+	return nil
+}
+
+// upgrade brings a line of version from to the chain's version.
+func (c Chain) upgrade(from int, raw []byte) ([]byte, error) {
+	var l map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return nil, fmt.Errorf("archive: a line that is not JSON: %w", err)
+	}
+	var kind string
+	_ = json.Unmarshal(l["kind"], &kind)
+	var rec map[string]json.RawMessage
+	if json.Unmarshal(l[kind], &rec) != nil || rec == nil {
+		return raw, nil // a line with no record is refused by its reader, as at any version
+	}
+	for v := from; v < c.Version; v++ {
+		if err := c.Upgrade[v](kind, rec); err != nil {
+			return nil, fmt.Errorf("archive: upgrading a %s line from version %d: %w", kind, v, err)
+		}
+	}
+	if kind == KindHeader {
+		rec["version"] = json.RawMessage(strconv.Itoa(c.Version))
+	}
+	var err error
+	if l[kind], err = marshalRaw(rec); err != nil {
+		return nil, fmt.Errorf("archive: an upgraded %s line: %w", kind, err)
+	}
+	return marshalRaw(l)
+}
+
+// marshalRaw encodes v as the writer does: no HTML escaping, so a raw member
+// comes out as it went in.
+func marshalRaw(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(b.Bytes(), "\n"), nil
+}
+
 // NewReader reads the header of the archive on r: a file that is not gzip,
 // whose first line is not a header, or whose format or version this package
-// does not read is refused.
-func NewReader(r io.Reader) (*Reader, error) {
+// does not read is refused. It reads every version from Baseline by the
+// current chain.
+func NewReader(r io.Reader) (*Reader, error) { return NewReaderChain(r, CurrentChain()) }
+
+// NewReaderChain is NewReader over a chain of its own: the tests' seam, which
+// proves the chain on a synthetic history while no version has been released.
+func NewReaderChain(r io.Reader, c Chain) (*Reader, error) {
+	if err := c.check(); err != nil {
+		return nil, err
+	}
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errFormat, err)
@@ -251,27 +363,43 @@ func NewReader(r io.Reader) (*Reader, error) {
 	gz.Multistream(false)
 	sc := bufio.NewScanner(gz)
 	sc.Buffer(make([]byte, 0, 64<<10), MaxLine)
-	out := &Reader{gz: gz, sc: sc}
-	l, err := out.line()
-	if errors.Is(err, io.EOF) {
+	out := &Reader{gz: gz, sc: sc, chain: c, from: c.Version}
+	if !sc.Scan() {
+		if err := sc.Err(); err != nil {
+			return nil, fmt.Errorf("archive: %w", err)
+		}
 		return nil, fmt.Errorf("%w: empty", errFormat)
 	}
+	raw := append([]byte(nil), sc.Bytes()...)
+	var peek struct {
+		Kind   string `json:"kind"`
+		Header *struct {
+			Format  string `json:"format"`
+			Version int    `json:"version"`
+		} `json:"header"`
+	}
+	if err := json.Unmarshal(raw, &peek); err != nil {
+		return nil, fmt.Errorf("archive: a line that is not JSON: %w", err)
+	}
+	if peek.Kind != KindHeader || peek.Header == nil {
+		return nil, fmt.Errorf("%w: the first line is %q, not the header", errFormat, peek.Kind)
+	}
+	if peek.Header.Format != Format {
+		return nil, fmt.Errorf("%w: format %q (this node reads %s)", errFormat, peek.Header.Format, Format)
+	}
+	if v := peek.Header.Version; v < c.Baseline || v > c.Version {
+		return nil, fmt.Errorf("%w: %w", errFormat, &VersionError{Found: v, Reads: c.Version})
+	}
+	out.from = peek.Header.Version
+	l, err := out.decode(raw)
 	if err != nil {
 		return nil, err
-	}
-	if l.Kind != KindHeader || l.Header == nil {
-		return nil, fmt.Errorf("%w: the first line is %q, not the header", errFormat, l.Kind)
-	}
-	if l.Header.Format != Format {
-		return nil, fmt.Errorf("%w: format %q (this node reads %s)", errFormat, l.Header.Format, Format)
-	}
-	if l.Header.Version != Version {
-		return nil, fmt.Errorf("%w: %w", errFormat, &VersionError{Found: l.Header.Version, Reads: Version})
 	}
 	out.header = *l.Header
 	return out, nil
 }
 
+// line is the next line, upgraded to the chain's version.
 func (r *Reader) line() (line, error) {
 	if !r.sc.Scan() {
 		if err := r.sc.Err(); err != nil {
@@ -279,8 +407,19 @@ func (r *Reader) line() (line, error) {
 		}
 		return line{}, io.EOF
 	}
+	return r.decode(r.sc.Bytes())
+}
+
+func (r *Reader) decode(raw []byte) (line, error) {
+	if r.from < r.chain.Version {
+		up, err := r.chain.upgrade(r.from, raw)
+		if err != nil {
+			return line{}, err
+		}
+		raw = up
+	}
 	var l line
-	if err := json.Unmarshal(r.sc.Bytes(), &l); err != nil {
+	if err := json.Unmarshal(raw, &l); err != nil {
 		return line{}, fmt.Errorf("archive: a line that is not JSON: %w", err)
 	}
 	unNull(reflect.ValueOf(&l).Elem())
@@ -422,8 +561,11 @@ func Write(w io.Writer, a domain.Archive) error {
 }
 
 // Read reads a whole archive from r.
-func Read(r io.Reader) (domain.Archive, error) {
-	ar, err := NewReader(r)
+func Read(r io.Reader) (domain.Archive, error) { return ReadChain(r, CurrentChain()) }
+
+// ReadChain is Read over a chain of its own (NewReaderChain).
+func ReadChain(r io.Reader, c Chain) (domain.Archive, error) {
+	ar, err := NewReaderChain(r, c)
 	if err != nil {
 		return domain.Archive{}, err
 	}

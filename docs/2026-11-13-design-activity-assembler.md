@@ -262,7 +262,7 @@ The incremental result must equal the from-scratch one, and that matters more th
   fixtures' captured ledgers and the generator, and what neither exercises is said (§9, step 2). The node fixtures of `activity_view_test.go` (scripted-model sessions through a whole
   node, about two dozen, the ones that write `cli/testdata/activity/*.json`): the test captures each fixture's ledger
   (the ledger read) as well as its view. `cli/testdata/activity/` holds views, not ledgers, so it cannot be the input.
-  `archive/testdata/golden.jsonl` is one archive file. The stress generator (`domain/coordtest/stress/gen.go`) makes
+  `archive/testdata/golden-v<N>.jsonl` is one archive file. The stress generator (`domain/coordtest/stress/gen.go`) makes
   kernel ledgers with random interleavings but no model items; it exercises the walk's bookkeeping (crashes, parks,
   spawns, interleaved actors), not the acts' words: no model items, so no said, called, replied or pending-text acts,
   no held calls answered by a person, no grades. Real sessions: the play node's archive files would be the best

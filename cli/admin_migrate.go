@@ -57,6 +57,12 @@ to apply, or for a database the run itself makes. --no-backup waives the copy,
 and only with --yes, since the copy is the undo of a migration; Postgres is
 never copied by this command (docs/upgrading.md: back it up first).
 
+A data step (a Go step that rewrites rows in batches, resumable by a cursor kept in
+the secret plane) that reads sealed content needs the root key the nodes run
+with, --master-key-ref, on a database that seals: without it the run is refused
+before any step, conflict.migrate_needs_keys (exit 5), naming the step. A
+migration never changes a key or a digest (arbor admin recrypt does).
+
 Applying is not a destructive command, so it takes no --yes of its own: it is up
 only (a migration is undone by the previous binary on an expand, or by the
 backup), an expand migration keeps the previous binary working, and a deploy
