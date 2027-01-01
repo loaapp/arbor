@@ -531,6 +531,12 @@ store/postgres/races/ the Postgres store's tests of concurrent writers (the stre
 store/postgres/plans/ledger/ what reading the ledger costs (a ledger page, an actor's page read first, a session's head,
                       the open-turn table, the head checks) where no test-only export is read: tests only (build tag
                       integration), a package apart for the same reason
+store/postgres/migrated/ the migration runner's tests on Postgres (its backend contract, the lock and the step limits, the kernel
+                      contract suite on a database the runner made, the migrate routine's refusals): tests only (build tag
+                      integration), a package apart for the same reason (the contract suite on a migrated database alone is
+                      a minute and a half); store/postgres/migrations is the SQL of the history, not a package of tests
+store/postgres/sealed/ the kernel's contract suite and blob tests under the sealing codec, and the sealed commit benchmark: tests
+                      only (build tag integration), a package apart for the same reason
 store/plantest/       what the Postgres store's test packages share: the seeding, the readings of a plan and its figures,
                       and the kernel's invariants the contract suite and the stress tests check (prev, blobs, session
                       heads, ledger pages)
