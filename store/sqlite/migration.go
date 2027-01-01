@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -181,6 +182,8 @@ func micros(t time.Time) any {
 // sqliteTx is what a data step sees.
 type sqliteTx struct{ tx *sql.Tx }
 
+func (sqliteTx) Driver() string { return domain.DriverSQLite }
+
 func (t sqliteTx) Exec(ctx context.Context, q string) error {
 	_, err := t.tx.ExecContext(ctx, q)
 	return err
@@ -191,7 +194,26 @@ func (b *MigrationBackend) Apply(ctx context.Context, step domain.MigrationStep)
 	if m.NonTransactional {
 		return b.applyOutside(ctx, step)
 	}
-	tx, err := b.db.BeginTx(ctx, nil)
+	// one connection for the step: the foreign_keys pragma belongs to the
+	// connection and is a no-op inside a transaction, so a step that drops
+	// and renames a table (domain.TableRebuild) has it off before the
+	// transaction begins and checked, then restored, around it
+	conn, err := b.db.Conn(ctx)
+	if err != nil {
+		return fail(ctx, "sqlite migration: take a connection", err)
+	}
+	defer conn.Close()
+	var fk int
+	if err := conn.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&fk); err != nil {
+		return fail(ctx, "sqlite migration: read foreign_keys", err)
+	}
+	if fk == 1 {
+		if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+			return fail(ctx, "sqlite migration: turn foreign keys off", err)
+		}
+		defer func() { _, _ = conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA foreign_keys = ON`) }()
+	}
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return fail(ctx, "sqlite migration: begin", err)
 	}
@@ -206,6 +228,11 @@ func (b *MigrationBackend) Apply(ctx context.Context, step domain.MigrationStep)
 			return stepFail(ctx, m, err)
 		}
 	}
+	if fk == 1 {
+		if err := foreignKeyCheck(ctx, tx, m); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, insertRow, r.Store, r.Version, r.Name, r.Checksum, string(r.Kind), r.Floor, r.Release, r.StartedAt.UnixMicro(), micros(r.AppliedAt), r.Binary); err != nil {
 		return rowFail(ctx, err)
 	}
@@ -214,6 +241,35 @@ func (b *MigrationBackend) Apply(ctx context.Context, step domain.MigrationStep)
 	}
 	if err := tx.Commit(); err != nil {
 		return fail(ctx, "sqlite migration: commit", err)
+	}
+	return nil
+}
+
+// foreignKeyCheck fails a step that leaves a row naming a parent that is
+// not there, with the first few offenders, before the step commits.
+func foreignKeyCheck(ctx context.Context, tx *sql.Tx, m domain.Migration) error {
+	rs, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return fail(ctx, "sqlite migration: foreign_key_check", err)
+	}
+	defer rs.Close()
+	var broken []string
+	for rs.Next() {
+		var table, parent string
+		var rowid sql.NullInt64
+		var fkid int
+		if err := rs.Scan(&table, &rowid, &parent, &fkid); err != nil {
+			return fail(ctx, "sqlite migration: read foreign_key_check", err)
+		}
+		if len(broken) < 5 {
+			broken = append(broken, fmt.Sprintf("%s row %d has no parent in %s", table, rowid.Int64, parent))
+		}
+	}
+	if err := rs.Err(); err != nil {
+		return fail(ctx, "sqlite migration: read foreign_key_check", err)
+	}
+	if len(broken) > 0 {
+		return domain.Internal(fmt.Sprintf("migration %s/%d %s would break a foreign key (%s); nothing was applied", m.Store, m.Version, m.Name, strings.Join(broken, "; ")), nil)
 	}
 	return nil
 }

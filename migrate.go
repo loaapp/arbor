@@ -2,8 +2,10 @@ package arbor
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -29,6 +31,10 @@ type migrateOptions struct {
 	limits     domain.MigrateOptions
 	// store limits the run to one store's migrations ("" all).
 	store string
+	// noBackup waives the SQLite backup (--no-backup --yes); freeSpace is
+	// how the room for it is asked (nil: the filesystem's).
+	noBackup  bool
+	freeSpace sqlite.FreeSpace
 }
 
 // MigrateOption changes what Migrate and MigratePlan run: the tests' seam
@@ -58,6 +64,17 @@ func WithMigrateLimits(l domain.MigrateOptions) MigrateOption {
 // req.invalid.params, field store. The kernel's bootstrap SQL runs only
 // when the store is the kernel or none is named.
 func WithMigrateStore(name string) MigrateOption { return func(o *migrateOptions) { o.store = name } }
+
+// WithMigrateNoBackup waives the copy a SQLite migration writes before its
+// first step (`arbor admin migrate --no-backup --yes`): the undo of a
+// migration is that copy, so the command asks for --yes with it.
+func WithMigrateNoBackup() MigrateOption { return func(o *migrateOptions) { o.noBackup = true } }
+
+// WithMigrateFreeSpace is how the SQLite backup's room is asked: the free
+// bytes in a directory. The tests' seam (a full disk).
+func WithMigrateFreeSpace(f func(dir string) (uint64, error)) MigrateOption {
+	return func(o *migrateOptions) { o.freeSpace = f }
+}
 
 // history is the list the run applies: the options' or the stores', limited
 // to the store named.
@@ -174,6 +191,15 @@ func kernelBootstrap(pool *pgxpool.Pool) func(ctx context.Context) error {
 	}
 }
 
+// migrateSQLite is the offline migration of a SQLite file. Under the
+// migration lock, and before anything writes to the file (no open applies the
+// kernel's schema yet, no version table is made), it reads the file through a
+// read-only handle, and when there is anything to apply to a database that
+// held tables it writes the backup (sqlite.PreMigrateBackup, design §8) from
+// that handle: the file exactly as the operator had it. The room is checked
+// first and a disk without it refuses the run before a step. Only then is the
+// file opened for writing and the runner goes on. A run that fails after the
+// backup names it in its error. o.noBackup waives the copy.
 func migrateSQLite(ctx context.Context, path string, ms []domain.Migration, o migrateOptions) (*domain.MigrationReport, error) {
 	if pid, running := sqlite.Running(path); running {
 		return nil, domain.MigrateRunning("a node holds " + path + ", pid " + itoa(pid))
@@ -181,14 +207,137 @@ func migrateSQLite(ctx context.Context, path string, ms []domain.Migration, o mi
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, domain.Unavailable("create data dir", err)
 	}
-	// beside, not as a node: no lease is touched and no lock is taken by the
-	// open; the runner takes the lock itself, for its run
-	s, err := sqlite.OpenBeside(path)
+	late := &lateSQLite{lock: sqlite.NewMigrationBackend(nil, path)}
+	defer late.close()
+	var backup string
+	o.limits.Bootstrap = func(ctx context.Context) error {
+		// under the lock, before the version table or a step is written
+		if !o.noBackup {
+			var err error
+			if backup, err = backupBeforeWriting(ctx, path, ms, o); err != nil {
+				return err
+			}
+		}
+		// beside, not as a node: no lease is touched and no lock is taken by the
+		// open; the runner holds the lock itself, for its run
+		s, err := sqlite.OpenBeside(path)
+		if err != nil {
+			return err
+		}
+		late.store, late.in = s, sqlite.NewMigrationBackend(s.DB(), path)
+		return nil
+	}
+	rep, err := domain.NewMigrator(late, o.clock, o.binary, o.limits).Apply(ctx, ms)
+	if err != nil {
+		return rep, namingTheBackup(err, backup)
+	}
+	rep.Backup = backup
+	return rep, nil
+}
+
+// backupBeforeWriting is the copy a SQLite run writes first: "" when the file
+// does not exist or holds no table, or nothing is to apply. It reads through
+// a read-only handle, so what it copies is what the operator had.
+func backupBeforeWriting(ctx context.Context, path string, ms []domain.Migration, o migrateOptions) (string, error) {
+	if _, err := os.Stat(path); err != nil {
+		return "", nil
+	}
+	ro, err := sqlite.OpenReadOnly(path)
+	if err != nil {
+		return "", err
+	}
+	var tables int
+	if err := ro.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table'`).Scan(&tables); err != nil {
+		_ = ro.Close()
+		return "", domain.Unavailable("read the database to back it up", err)
+	}
+	var plan *domain.MigrationPlan
+	if tables > 0 {
+		plan, err = domain.NewMigrator(sqlite.NewMigrationBackend(ro, path), o.clock, o.binary, o.limits).Plan(ctx, ms)
+	}
+	_ = ro.Close()
+	if err != nil {
+		return "", err
+	}
+	if plan == nil || plan.Empty() {
+		return "", nil
+	}
+	var from, to int
+	for _, sp := range plan.Stores {
+		from, to = from+sp.Current, to+sp.Head
+	}
+	return sqlite.PreMigrateBackup(ctx, path, itoa(from)+"-"+itoa(to), o.freeSpace)
+}
+
+// lateSQLite is the SQLite backend of a run whose file is opened for writing
+// only after the backup: the lock is the file's own and needs no handle, and
+// the rest is the backend over the writable store the runner's bootstrap hook
+// opens, which Apply calls before the first of them.
+type lateSQLite struct {
+	lock  *sqlite.MigrationBackend
+	in    *sqlite.MigrationBackend
+	store *sqlite.Store
+}
+
+var _ domain.MigrationBackend = (*lateSQLite)(nil)
+
+func (l *lateSQLite) close() {
+	if l.store != nil {
+		_ = l.store.Close()
+	}
+}
+
+func (l *lateSQLite) open() (*sqlite.MigrationBackend, error) {
+	if l.in == nil {
+		return nil, domain.Internal("migration: the database is not open yet", nil)
+	}
+	return l.in, nil
+}
+
+func (l *lateSQLite) Driver() string                           { return domain.DriverSQLite }
+func (l *lateSQLite) Lock(ctx context.Context) (func(), error) { return l.lock.Lock(ctx) }
+func (l *lateSQLite) Rows(ctx context.Context) ([]domain.MigrationRow, bool, error) {
+	in, err := l.open()
+	if err != nil {
+		return nil, false, err
+	}
+	return in.Rows(ctx)
+}
+func (l *lateSQLite) State(ctx context.Context) (map[string]string, error) {
+	in, err := l.open()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = s.Close() }()
-	return domain.NewMigrator(sqlite.NewMigrationBackend(s.DB(), path), o.clock, o.binary, o.limits).Apply(ctx, ms)
+	return in.State(ctx)
+}
+func (l *lateSQLite) Ensure(ctx context.Context) error {
+	in, err := l.open()
+	if err != nil {
+		return err
+	}
+	return in.Ensure(ctx)
+}
+func (l *lateSQLite) Apply(ctx context.Context, step domain.MigrationStep) error {
+	in, err := l.open()
+	if err != nil {
+		return err
+	}
+	return in.Apply(ctx, step)
+}
+
+// namingTheBackup says where the copy taken before a failed run is, in the
+// error's text and, for a domain error, in its details (the --json envelope).
+func namingTheBackup(err error, backup string) error {
+	if backup == "" {
+		return err
+	}
+	msg := "; the database was copied to " + backup + " before the run (docs/upgrading.md: restoring it)"
+	if de := domain.As(err); de != nil {
+		c := *de
+		c.Details = append(slices.Clone(de.Details), domain.Detail{Field: "backup", Code: "path", Message: "the copy taken before the run", Value: backup})
+		return fmt.Errorf("%w%s", &c, msg)
+	}
+	return fmt.Errorf("%w%s", err, msg)
 }
 
 // MigratePlan is what Migrate would apply to the configured database, and it

@@ -14,13 +14,15 @@ cmd/arbor/            main: cli.Main(os.Args[1:], arbor.WithDocs(docs.FS())) (th
 domain/               entities, abstractions, validation, identity/authz, contract suites (coordtest, ephemeraltest, artifacttest). Imports nothing of ours,
                       reads nothing of the process (no os) and has no exported package variable (a default is a function);
                       domain/check.go is the consistency checker's vocabulary (CheckFinding, the checks of one session's rows);
-                      domain/migration.go is the production migration path's runner (docs/2026-12-29-design-migrations.md, waves M1, M3 and M4):
+                      domain/migration.go is the production migration path's runner (docs/2026-12-29-design-migrations.md, waves M1, M3, M4 and M5):
                       Migration (one numbered, up-only step of one store, per driver, a checksum), Migrator (Plan reads and writes
                       nothing; Apply takes the lock, runs the bootstrap hook, makes the version table and applies each store's missing
                       steps in order; Check), MigrationBackend (its database's side: Lock, Rows, State, Ensure, Apply; implemented by
                       store/memory, store/sqlite and store/postgres, each as MigrationBackend beside its store, the version table
                       arbor_migration and its state table in the database every store shares, no store's own), the refusals
-                      (schema_behind, schema_ahead, schema_unversioned, schema_diverged, migrate_running), SplitStatements and
+                      (schema_behind, schema_ahead, schema_unversioned, schema_diverged, migrate_running, and limit.migrate_backup_space, MigrateNoSpace),
+                      MigrationTx.Driver (a data step shared by both drivers), TableRebuild (SQLite's table rebuild as a data step's statements: the
+                      runner keeps foreign keys off for the step and checks them before it commits), the report's Backup, SplitStatements and
                       StatementWords/TouchedTables (a statement read as words; the tables a step gave a column or an index, which the
                       runner has a backend that keeps statistics, MigrationAnalyzer, ANALYZE after the step);
                       Migrator.Record is the bootstrap of an empty database (every migration recorded as applied under its own
@@ -578,7 +580,12 @@ telemetry/fleet/      the fleet's read side on domain.EphemeralStore (Redis in a
                       arbor.auth.verify around every link and the arbor.auth.jwks spans on its transport);
                       `arbor admin migrate` (migrate.go: Migrate, MigrateReport, MigratePlan and MigrateCheck over the runner for
                       Postgres and a SQLite file, `--plan`, `--check` and `--only <store>` (not `--store`: that is the root's flag for the
-                      database); the kernel's 001/002 SQL is the bootstrap hook until the baseline);
+                      database); the kernel's 001/002 SQL is the bootstrap hook until the baseline). On a SQLite file the run, under the lock
+                      and before anything writes to the file (read through sqlite.OpenReadOnly), writes sqlite.PreMigrateBackup (<file>.pre-migrate-<from>-<to>, never replaced, in the file's mode,
+                      the room checked first, MigrateNoSpace) unless the file is one the run made, nothing is to apply or `--no-backup --yes`
+                      (WithMigrateNoBackup; `--yes` is on `admin migrate` for that flag alone, cli's yesWithAFlag), and `arbor dev watch`
+                      migrates its own file the same way at its start when it is behind (cli/dev.go, migrateLocalDatabase); a node
+                      holding the file is refused migrate_running (the node's flock, sqlite.Running); docs/upgrading.md is the operator's runbook;
                       every store's migrations (schema_history.go, wave M3: each of the 22 store packages, sqlite and postgres,
                       exports Migrations() beside Schema() from its migrations/ directory, version 1 the baseline; schemaStores
                       lists both, schemaMigrations merges and orders them, secrets first, then the others in schemaStores' order;

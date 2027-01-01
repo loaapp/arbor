@@ -16,10 +16,10 @@ import (
 // connects; it refuses a database that is not at its version and names this
 // command.
 func newAdminMigrateCmd(cfg *cliConfig) *cobra.Command {
-	var plan, check, asJSON bool
+	var plan, check, asJSON, noBackup bool
 	var only string
 	c := &cobra.Command{
-		Use:   "migrate [--plan | --check] [--only store] [--json]",
+		Use:   "migrate [--plan | --check] [--only store] [--no-backup --yes] [--json]",
 		Short: "Bring the configured database (Postgres, or a SQLite file) to this binary's version",
 		Long: `Applies, in order, the migrations this binary has for each store that the
 database lacks, and on Postgres the kernel's embedded SQL first. It takes the
@@ -46,27 +46,51 @@ binary's (schema_diverged: run --plan to see it).
            the database, and a second meaning under the same name would turn
            "arbor --store sqlite:x admin migrate" into an unknown store.)
 
-Applying is not a destructive command, so it takes no --yes: it is up only (a
-migration is undone by the previous binary on an expand, or by a backup), an
-expand migration keeps the previous binary working, and a deploy runs it
-unattended after --plan. A step that cannot be undone that way (a contract,
-wave M6) will ask for its own flag when it exists.
+On SQLite the run first copies the database beside itself, before any step:
+<file>.pre-migrate-<from>-<to> (from and to are the number of migrations the
+database holds and the binary lists; a name taken gets .2, .3: no backup is
+ever replaced or deleted by this command), in the file's own mode, and prints
+the path and the way back. The copy needs the file's size (and its WAL's) free
+in the same directory; a disk without it refuses the run before a step
+(limit.migrate_backup_space, exit 7). Nothing is copied when there is nothing
+to apply, or for a database the run itself makes. --no-backup waives the copy,
+and only with --yes, since the copy is the undo of a migration; Postgres is
+never copied by this command (docs/upgrading.md: back it up first).
+
+Applying is not a destructive command, so it takes no --yes of its own: it is up
+only (a migration is undone by the previous binary on an expand, or by the
+backup), an expand migration keeps the previous binary working, and a deploy
+runs it unattended after --plan. --yes belongs to --no-backup alone. A step
+that cannot be undone that way (a contract, wave M6) will ask for its own flag
+when it exists.
 
 It prints what it applied and ends with the database's versions; --json prints
 that as {"applied": [{store, version, name, kind}], "stores": [{store, found,
-wanted}]}, --plan --json as {driver, empty, stores: [{store, found, wanted,
+wanted}], "backup": "<path>" (SQLite, when one was made)}, --plan --json as {driver, empty, stores: [{store, found, wanted,
 steps: [{version, name, kind, sql}]}]} and --check --json as {current, stores}.
 A failure under --json is the error envelope on stderr.
 
   arbor admin migrate --plan
   arbor admin migrate --check --json | jq '.stores[] | select(.found != .wanted)'
-  arbor admin migrate --only catalog`,
+  arbor admin migrate --only catalog
+  arbor admin migrate --no-backup --yes`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if plan && check {
 				return domain.Invalid("--plan and --check are exclusive", domain.FieldDetail("check", "exclusive", "--plan prints what would be applied, --check says whether anything would"))
 			}
 			opts := append([]arbor.MigrateOption{}, cfg.migrateOpts...)
+			if noBackup {
+				// the backup is the undo of a migration: waiving it is asked for,
+				// once, before anything runs
+				if plan || check {
+					return domain.Invalid("--no-backup applies to a run, not to --plan or --check", domain.FieldDetail("no-backup", "exclusive", "--plan and --check write nothing"))
+				}
+				if err := confirm(cmd, "apply the migrations with no backup of the database to undo them"); err != nil {
+					return err
+				}
+				opts = append(opts, arbor.WithMigrateNoBackup())
+			}
 			if only != "" {
 				opts = append(opts, arbor.WithMigrateStore(only))
 			}
@@ -121,6 +145,8 @@ A failure under --json is the error envelope on stderr.
 	c.Flags().BoolVar(&plan, "plan", false, "print what would be applied and change nothing")
 	c.Flags().BoolVar(&check, "check", false, "change nothing; exit 0 when the database is at this binary's version, else fail with schema_behind, schema_ahead or schema_diverged (exit 5)")
 	c.Flags().StringVar(&only, "only", "", "limit the run to one store (kernel, catalog, ...), never to skip one the binary requires")
+	c.Flags().BoolVar(&noBackup, "no-backup", false, "SQLite: do not copy the database before the first step (needs --yes: the copy is the undo)")
+	c.Flags().Bool("yes", false, "confirm --no-backup: the run then has no backup to undo it; without --no-backup it changes nothing")
 	addJSONFlag(c, &asJSON, "print the result as JSON (see above); a failure is the error envelope on stderr")
 	return c
 }

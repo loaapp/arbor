@@ -183,6 +183,13 @@ var destructiveArgs = map[string][]string{
 	"arbor session workspace kill":           {"s-1", "repo", "p1"},
 }
 
+// yesWithAFlag are commands that are not destructive but have one flag that
+// is, and take --yes for that flag alone: the command without the flag asks
+// nothing (a test of its own holds each to that).
+var yesWithAFlag = map[string]string{
+	"arbor admin migrate": "--no-backup waives the SQLite backup that is the undo of a migration (docs/2026-12-29-design-migrations.md §8)",
+}
+
 // destructiveLeaves is destructiveArgs's commands.
 func destructiveLeaves() []string {
 	out := make([]string, 0, len(destructiveArgs))
@@ -205,14 +212,18 @@ func TestEveryDestructiveCommandTakesYes(t *testing.T) {
 	for path := range destructiveArgs {
 		require.Contains(t, all, path, "a destructive command that no longer exists leaves the list")
 	}
+	for path := range yesWithAFlag {
+		require.Contains(t, all, path, "a command that no longer exists leaves the list")
+	}
 	for path, c := range all {
 		words := strings.Fields(path)
 		_, exempt := destructiveExempt[path]
 		_, listed := destructiveArgs[path]
+		_, flagged := yesWithAFlag[path]
 		if slices.Contains(destructiveVerbs, words[len(words)-1]) && !exempt {
 			assert.True(t, listed, "%s destroys: list it in destructiveArgs", path)
 		}
-		assert.Equal(t, listed, hasFlag(c, "yes"), "%s: --yes on exactly the destructive commands", path)
+		assert.Equal(t, listed || flagged, hasFlag(c, "yes"), "%s: --yes on exactly the destructive commands (and the flags yesWithAFlag lists)", path)
 		assert.Nil(t, c.Flags().ShorthandLookup("y"), "%s: --yes has no short form", path)
 		if listed {
 			assert.Contains(t, c.Long+"\n"+c.Example, "--yes", "%s: its examples pass --yes", path)

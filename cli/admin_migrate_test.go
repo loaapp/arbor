@@ -207,14 +207,82 @@ func TestAdminMigratePlanAndCheckAreExclusive(t *testing.T) {
 // Applying a migration is not a destructive command in CLAUDE.md's sense
 // (it takes no --yes): up only, an expand keeps the old binary working, and
 // the undo of the rest is the backup (docs/2026-12-29-design-migrations.md
-// §3, M-D3). The command says so.
+// §3, M-D3). The command says so. Wave M5 adds --yes for one thing only:
+// --no-backup, the flag that waives the undo.
 func TestAdminMigrateIsNotDestructive(t *testing.T) {
 	c, _, err := newAdminCmd(&cliConfig{}).Find([]string{"migrate"})
 	require.NoError(t, err)
-	assert.Nil(t, c.Flags().Lookup("yes"))
 	assert.Contains(t, c.Long, "not a destructive command")
 	path := filepath.Join(t.TempDir(), "arbor.db")
 	require.NoError(t, runMigrate(t, path, migratetest.Synth()).err, "no --yes asked")
+}
+
+func backupFiles(t *testing.T, path string) []string {
+	t.Helper()
+	got, err := filepath.Glob(path + ".pre-migrate-*")
+	require.NoError(t, err)
+	return got
+}
+
+func TestAdminMigrateWritesAndNamesTheBackup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "arbor.db")
+	require.NoError(t, runMigrate(t, path, migratetest.Synth()[:1]).err)
+
+	r := runMigrate(t, path, migratetest.Synth())
+	require.NoError(t, r.err)
+	backups := backupFiles(t, path)
+	require.Len(t, backups, 1)
+	assert.Contains(t, r.out, "backup: "+backups[0])
+	assert.Contains(t, r.out, "cp ", "the way back is printed")
+
+	// --json says it too
+	path2 := filepath.Join(t.TempDir(), "arbor.db")
+	require.NoError(t, runMigrate(t, path2, migratetest.Synth()[:1]).err)
+	r = runMigrate(t, path2, migratetest.Synth(), "--json")
+	require.NoError(t, r.err)
+	var rep domain.ReportView
+	require.NoError(t, json.Unmarshal([]byte(r.out), &rep), r.out)
+	assert.Equal(t, backupFiles(t, path2)[0], rep.Backup)
+}
+
+func TestAdminMigrateNoBackupNeedsYes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "arbor.db")
+	require.NoError(t, runMigrate(t, path, migratetest.Synth()[:1]).err)
+
+	r := runMigrate(t, path, migratetest.Synth(), "--no-backup")
+	assert.Equal(t, 2, r.exit(), "refused before anything is sent")
+	assert.Contains(t, r.errOut, "--yes")
+	assert.Len(t, migrationRowsOf(t, path), 1, "nothing ran")
+	assert.Empty(t, backupFiles(t, path))
+
+	r = runMigrate(t, path, migratetest.Synth(), "--no-backup", "--json")
+	assert.Equal(t, 2, r.exit(), "and --json never asks")
+
+	r = runMigrate(t, path, migratetest.Synth(), "--no-backup", "--yes")
+	require.NoError(t, r.err)
+	assert.Empty(t, backupFiles(t, path), "no backup")
+	assert.Len(t, migrationRowsOf(t, path), 3)
+}
+
+func TestAdminMigrateYesWithoutNoBackupChangesNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "arbor.db")
+	require.NoError(t, runMigrate(t, path, migratetest.Synth()[:1]).err)
+	require.NoError(t, runMigrate(t, path, migratetest.Synth(), "--yes").err)
+	assert.Len(t, backupFiles(t, path), 1, "--yes waives nothing by itself")
+}
+
+func TestAdminMigrateAgainstARunningNodeIsRefusedWithExitFive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "arbor.db")
+	require.NoError(t, runMigrate(t, path, migratetest.Synth()[:1]).err)
+	node, err := sqlite.Open(path)
+	require.NoError(t, err)
+	defer node.Close()
+	r := runMigrate(t, path, migratetest.Synth(), "--json")
+	assert.Equal(t, 5, r.exit())
+	var env struct{ Code string }
+	require.NoError(t, json.Unmarshal([]byte(r.errOut), &env), r.errOut)
+	assert.Equal(t, domain.CodeMigrateRunning, env.Code)
+	assert.Empty(t, backupFiles(t, path))
 }
 
 func migrationRowsOf(t *testing.T, path string) []domain.MigrationRow {

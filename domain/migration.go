@@ -37,6 +37,10 @@ const (
 	// CodeMigrateRunning is a migration refused because another migrator
 	// (or, on SQLite, a node) holds the database's migration lock.
 	CodeMigrateRunning = "conflict.migrate_running"
+	// CodeMigrateNoSpace is a SQLite migration refused before its first
+	// step because the disk beside the file lacks the room for the backup
+	// the run writes first (wave M5); --no-backup --yes waives the backup.
+	CodeMigrateNoSpace = "limit.migrate_backup_space"
 )
 
 // Drivers a migration's SQL is written for. Every SQL store has both and a
@@ -86,6 +90,10 @@ type Migration struct {
 
 // MigrationTx is what a Data step may do to the database it runs in.
 type MigrationTx interface {
+	// Driver is the database's driver (DriverSQLite, DriverPostgres), so a
+	// data step shared by both can do what only one needs (a table rebuild
+	// is SQLite's).
+	Driver() string
 	// Exec runs one statement or several, with no arguments.
 	Exec(ctx context.Context, sql string) error
 }
@@ -279,6 +287,10 @@ func (p *MigrationPlan) Text() string {
 // MigrationReport is what Apply did: the steps it finished, in order, and
 // the plan it ended with.
 type MigrationReport struct {
+	// Backup is the file a SQLite run copied the database to before its
+	// first step ("" when it made none: nothing to apply, a database the run
+	// created, --no-backup, Postgres).
+	Backup  string
 	Applied []MigrationRow
 	// Stores is what the database holds after the run, store by store.
 	Stores []StoreVersion
@@ -340,11 +352,13 @@ type AppliedView struct {
 type ReportView struct {
 	Applied []AppliedView  `json:"applied"`
 	Stores  []StoreVersion `json:"stores"`
+	// Backup is the file the database was copied to before the first step.
+	Backup string `json:"backup,omitempty"`
 }
 
 // View is the report as a body to print.
 func (r *MigrationReport) View() ReportView {
-	v := ReportView{Applied: []AppliedView{}, Stores: r.Stores}
+	v := ReportView{Applied: []AppliedView{}, Stores: r.Stores, Backup: r.Backup}
 	if v.Stores == nil {
 		v.Stores = []StoreVersion{}
 	}
@@ -357,6 +371,10 @@ func (r *MigrationReport) View() ReportView {
 // Text is the report as the operator reads it.
 func (r *MigrationReport) Text() string {
 	var b strings.Builder
+	if r.Backup != "" {
+		fmt.Fprintf(&b, "backup: %s\n", r.Backup)
+		fmt.Fprintf(&b, "to undo the run: stop the node, remove the database's -wal and -shm files, and copy the backup over the database (cp %s <the database>)\n", r.Backup)
+	}
 	if len(r.Applied) == 0 {
 		b.WriteString("nothing to apply\n")
 	}
@@ -733,6 +751,18 @@ func MigrateRunning(holder string) *Error {
 		reason += " (" + holder + ")"
 	}
 	return Conflict(CodeMigrateRunning, reason).WithRetryable(true)
+}
+
+// MigrateNoSpace is the refusal of a SQLite migration whose backup does not
+// fit beside the database: need bytes are wanted (the file and its WAL) and
+// free are there, in dir.
+func MigrateNoSpace(dir string, need, free uint64) *Error {
+	return New(CodeMigrateNoSpace,
+		fmt.Sprintf("the backup a migration writes first needs %d bytes in %s and %d are free: free the space, or run with --no-backup --yes to migrate without the undo", need, dir, free)).
+		WithRetryable(false).
+		WithDetails(Detail{Field: "dir", Code: "dir", Message: "where the backup would be written", Value: dir},
+			Detail{Field: "need", Code: "bytes", Message: "the room the backup needs", Value: strconv.FormatUint(need, 10)},
+			Detail{Field: "free", Code: "bytes", Message: "the room the disk has", Value: strconv.FormatUint(free, 10)})
 }
 
 func versionDetails(store string, found, wanted int) []Detail {

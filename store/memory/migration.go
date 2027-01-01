@@ -274,6 +274,8 @@ type memTx struct {
 	staged *[]string
 }
 
+func (*memTx) Driver() string { return domain.DriverMemory }
+
 func (t *memTx) Exec(_ context.Context, sql string) error {
 	for _, stmt := range domain.SplitStatements(sql) {
 		if t.d.failWhen != nil {
