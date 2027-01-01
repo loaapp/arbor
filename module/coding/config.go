@@ -101,6 +101,16 @@ type WorkspaceSection struct {
 	// Host is coding.workspace.host: the size a workspace's host is made
 	// with, within the node's ceilings.
 	Host *HostSize `json:"host,omitempty" arbor:""`
+	// KeepWork is coding.workspace.keep_work: true (unset) keeps what a workspace on a host did, by saving it
+	// before the host ends; false says the work is meant to be lost (a disposable workspace: fixed checks on an
+	// exact commit, whose result is an exit code and output), so nothing is saved or pushed and the host is
+	// simply ended. Only on a backend that keeps no host disk, with every repository's push none.
+	KeepWork *bool `json:"keep_work,omitempty" arbor:""`
+}
+
+// KeepsWork is coding.workspace.keep_work: true unless the environment says false.
+func (c Config) KeepsWork() bool {
+	return c.Workspace == nil || c.Workspace.KeepWork == nil || *c.Workspace.KeepWork
 }
 
 // HostSize is coding.workspace.host.*: the resources of a host. A zero
@@ -320,6 +330,9 @@ func (c *Config) SettingsDetails() []domain.Detail {
 			}
 		}
 	}
+	if !c.KeepsWork() {
+		out = append(out, c.disposableDetails()...)
+	}
 	switch c.Sandbox {
 	case "", SandboxAuto, SandboxSeatbelt, SandboxBubblewrap, SandboxNone:
 	default:
@@ -439,6 +452,7 @@ func configDocs() map[string]module.Doc {
 		"coding.repo.*.push":               {Enum: []string{PushBranch, PushNone}, Default: PushBranch, Description: "what ws_push may do: branch pushes the workspace's own branch (a person approves each push); none refuses every push"},
 		"coding.workspace":                 {Description: "the dev node's exception"},
 		"coding.workspace.provisioner":     {Enum: []string{BackendLocal, "docker", "agentcore"}, Default: BackendLocal, Description: "where this environment's workspaces live: local, the node's own engines and disk (the default); docker, a container of the Docker on the machine the node runs on, made from the Workspace image the node's --coding-docker-image names, one workspace to a container and its disk a volume kept while the workspace is kept; agentcore, a session of an Amazon Bedrock AgentCore runtime the operator made (the node's --coding-agentcore-runtime), which keeps no disk: the workspace is saved before its host ends and built again from its branch. The environment's choice alone: a session, an actor and the bundle cannot set it, and a node that was not given the backend refuses the open (unavailable.workspace_remote), never opens it local. A workspace on a host refuses a policy it cannot honour: coding.paths.deny_read, coding.check, a coding.sandbox other than auto and coding.browser on (conflict.coding_remote_policy); coding.env is carried to each shell command, and the host's image must take it (shell.caller_env). Read when a workspace opens, which keeps it for its life"},
+		"coding.workspace.keep_work":       {Default: "true", Description: "whether the work of a workspace on a host is kept. true (the default): a host whose disk is not kept (agentcore) is saved before it ends, so every repository it opens must push (coding.repo.<alias>.push: branch). false: the workspace is disposable, its work is meant to be lost (fixed checks on an exact commit, whose result is an exit code and its output): nothing is ever saved or pushed (not at a close, not before an idle stop, not at the backend's lifetime), the host is simply ended, a host that ends is reported lost with no work saved and is not built again, a push is refused (conflict.coding_disposable_push), and the repository's credential need only read. Only on a host backend that keeps no disk, and only with every repository's push none (conflict.coding_disposable). It loosens no command judgement, sandbox or egress rule. Read when a workspace opens, which keeps it for its life", Example: "false"},
 		"coding.workspace.host":            {Description: "the size of the host a workspace lives on (docker): a zero field is the backend's default, and the node's ceilings (--coding-host-max-cpus, --coding-host-max-memory-mib, --coding-host-max-pids) refuse a size past them at the open"},
 		"coding.workspace.host.cpus":       {Default: "1", Description: "the cores a host may use, fractions allowed", Example: "2"},
 		"coding.workspace.host.memory_mib": {Default: "1024", Description: "the memory a host may use, in MiB, with no swap beyond it", Example: "4096"},

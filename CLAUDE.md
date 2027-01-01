@@ -136,6 +136,10 @@ module/coding/        the coding module (docs/2026-11-09-design-coding-tools.md)
                       processes of a workspace with a held wait and posts the process notice a local engine's wake posts),
                       remote_save.go (the daemon commits and pushes the workspace's branch at a close and before an idle stop),
                       remote_life.go (the idle stop, the restart, the rebuild of a lost host from its saved branch),
+                      remote_disposable.go (a disposable workspace, coding.workspace.keep_work: false, on a backend that keeps no disk:
+                      opened with every push none, never saved nor pushed: saveHost answers "not asked" before it reaches the daemon, an idle
+                      stop and a close end the host, a host that ends is lost with no work saved and not built again, ws_push is refused,
+                      conflict.coding_disposable and conflict.coding_disposable_push; the default, push none refused on such a backend, stays),
                       remote_sweep.go (the orphan sweep: a listed host no row claims is destroyed after a grace), remote_env.go
                       (coding.env resolved on the node, sent with each command alone) and remote_version.go (a host whose daemon
                       is not the Workspace version the node links is not opened). A command is judged on the node before the

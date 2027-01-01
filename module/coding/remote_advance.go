@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/loaapp/arbor/domain"
@@ -486,6 +487,9 @@ func (m *Module) loseNow(ctx context.Context, w Workspace, reason string, destro
 			}
 		}
 	}
+	if disposable(w) && !strings.HasSuffix(reason, hostDisposableGoneWords) {
+		reason += hostDisposableGoneWords // whatever ended the host, the agent is told nothing was saved
+	}
 	now := m.d.Clock.Now()
 	next, swapped, err := m.setHost(ctx, w, func(h *HostPlacement) {
 		h.State, h.StateAt, h.Reason, h.ReadyShown, h.NextAt, h.Endpoint, h.ID = HostLost, now, reason, false, now, "", id
@@ -611,7 +615,7 @@ func (m *Module) advanceOpen(ctx context.Context, w Workspace) error {
 		return m.endClosedUnkept(ctx, w)
 	}
 	now := m.d.Clock.Now()
-	if _, _, ok := m.recycleTimes(w.Host); ok {
+	if _, _, ok := m.recycleTimes(w); ok {
 		// the backend ends this host at a lifetime: saved and ended before it does
 		done, err := m.recycle(ctx, w)
 		if err != nil || done {
@@ -643,7 +647,7 @@ func (m *Module) advanceOpen(ctx context.Context, w Workspace) error {
 			next = now.Add(hostActiveEvery)
 		}
 	}
-	if at, ok := m.lifeLook(now, w.Host); ok && at.Before(next) {
+	if at, ok := m.lifeLook(now, w); ok && at.Before(next) {
 		next = at
 	}
 	_, _, err = m.setHost(ctx, w, func(h *HostPlacement) { h.NextAt = next })
@@ -700,7 +704,7 @@ func (m *Module) owedNotice(ctx context.Context, w Workspace) error {
 	_, _, err = m.setHost(ctx, claimed, func(h *HostPlacement) {
 		h.ReadyShown, h.NextAt = true, now.Add(hostLook)
 		if h.State == HostOpen {
-			h.NextAt = m.openLook(now, *h)
+			h.NextAt = m.openLook(now, Workspace{Host: *h, Policy: claimed.Policy})
 		}
 		if h.State == HostStopped {
 			h.NextAt = now.Add(hostParked)

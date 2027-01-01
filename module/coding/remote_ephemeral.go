@@ -36,6 +36,8 @@ import (
 //     a configuration where it cannot is refused at the boot (checkBackends).
 //   - Opening a workspace on such a backend refuses a policy that never saves
 //     (push is not branch): nothing could ever be preserved.
+//     Unless the environment says the work is meant to be lost (coding.workspace.keep_work:
+//     false): remote_disposable.go, where nothing is ever saved.
 
 const (
 	// recycleMargin is how long before the backend's maximum lifetime the node
@@ -144,16 +146,18 @@ const CodeIdleStop = "conflict.coding_host_idle_stop"
 // preserved on a backend that keeps no disk.
 func unkeptRefusal(backend string, push string) error {
 	return domain.New(CodeUnkeptNoSave, "the host backend "+backend+" does not keep a host's disk: when the host ends (idle, or at the backend's own lifetime), only what was saved (to the workspace's save ref) or pushed to its branch survives, "+
-		"and this workspace's repository push is "+push+" (coding.repo.<alias>.push), so nothing it did could ever be preserved; set it to branch, or open the workspace on a backend that keeps a disk").
+		"and this workspace's repository push is "+push+" (coding.repo.<alias>.push), so nothing it did could ever be preserved; set it to branch, open the workspace on a backend that keeps a disk, or, if its work is meant to be lost (fixed checks on an exact commit), say so with coding.workspace.keep_work: false").
 		WithRetryable(false).WithDetails(domain.FieldDetail("coding.repo.push", "conflict", "branch is required on a backend that keeps no host disk (it is "+push+")"))
 }
 
 // recycleTimes are when a host that the backend ends by lifetime is first
 // recycled and the last moment it is done whatever is in flight; ok false
 // where the backend has no lifetime.
-func (m *Module) recycleTimes(h HostPlacement) (soft, hard time.Time, ok bool) {
+func (m *Module) recycleTimes(w Workspace) (soft, hard time.Time, ok bool) {
+	h := w.Host
 	c := m.capsOf(h.Backend)
-	if c.MaxLifetime <= 0 || h.CreatedAt.IsZero() {
+	// a disposable workspace is not recycled (a recycle is a save and a rebuild): the backend ends its host
+	if c.MaxLifetime <= 0 || h.CreatedAt.IsZero() || disposable(w) {
 		return time.Time{}, time.Time{}, false
 	}
 	end := h.CreatedAt.Add(c.MaxLifetime)
@@ -162,8 +166,8 @@ func (m *Module) recycleTimes(h HostPlacement) (soft, hard time.Time, ok bool) {
 
 // lifeLook is the soonest the sweep must look at an open host for its
 // recycle: when it becomes due, then at least each minute until it is done.
-func (m *Module) lifeLook(now time.Time, h HostPlacement) (time.Time, bool) {
-	soft, hard, ok := m.recycleTimes(h)
+func (m *Module) lifeLook(now time.Time, w Workspace) (time.Time, bool) {
+	soft, hard, ok := m.recycleTimes(w)
 	if !ok {
 		return time.Time{}, false
 	}
@@ -232,7 +236,7 @@ func (m *Module) inUseRow(ctx context.Context, cur Workspace) (bool, error) {
 // moment whatever is. A failed attempt is waited out (gated), the one at the last
 // safe moment included: there is no later one, since the backend ends the host.
 func (m *Module) recycleDue(ctx context.Context, w Workspace) (due, atLastSafe, busy bool, err error) {
-	soft, hard, ok := m.recycleTimes(w.Host)
+	soft, hard, ok := m.recycleTimes(w)
 	if !ok {
 		return false, false, false, nil
 	}
@@ -338,7 +342,7 @@ func (m *Module) recycle(ctx context.Context, w Workspace) (bool, error) {
 	if err != nil || !due {
 		return false, err
 	}
-	soft, hard, _ := m.recycleTimes(w.Host)
+	soft, hard, _ := m.recycleTimes(w)
 	now := m.d.Clock.Now()
 	retryAt := minTime(now.Add(unkeptRetry), hard)
 	if !now.Before(hard) {
@@ -354,6 +358,14 @@ func (m *Module) recycle(ctx context.Context, w Workspace) (bool, error) {
 // agent's notice then says what was saved (restoredText), so the reason says
 // only what happened.
 func (m *Module) hostGoneWords(w Workspace) string {
+	words := m.hostGoneBackendWords(w)
+	if disposable(w) {
+		words += hostDisposableGoneWords
+	}
+	return words
+}
+
+func (m *Module) hostGoneBackendWords(w Workspace) string {
 	c := m.capsOf(w.Host.Backend)
 	now := m.d.Clock.Now()
 	if c.MaxLifetime > 0 && !w.Host.CreatedAt.IsZero() && !now.Before(w.Host.CreatedAt.Add(c.MaxLifetime)) {
@@ -392,6 +404,9 @@ func endedUnkept(reason string) bool {
 // a backend that keeps no disk: where the save is whole the host is destroyed (the end of a close), and
 // where it is not it is tried again in unkeptRetry, until the backend ends the host or the keep is out.
 func (m *Module) endClosedUnkept(ctx context.Context, w Workspace) error {
+	if disposable(w) {
+		return m.endHost(ctx, w) // nothing was ever to be saved: the host of an ended workspace is destroyed
+	}
 	now := m.d.Clock.Now()
 	if !m.gated(w.Actor) {
 		s, err := m.saveHost(ctx, w, "the workspace ended")

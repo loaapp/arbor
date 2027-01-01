@@ -170,6 +170,9 @@ func (m *Module) operate(ctx context.Context, call module.CallInfo, w Workspace,
 		m.noteReply(w, op, plain, r)
 		return engine.Encode(ask.Confirmation(host.Guide(op, r)), nil)
 	case engine.OpPush:
+		if disposable(w) {
+			return host.GuidedRefusal(op, disposablePush())
+		}
 		// the open refused this policy; a push never carries a token past
 		// commands under no sandbox whatever the row says. A host's
 		// commands run under its daemon's confinement, not this node's.
