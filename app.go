@@ -1298,6 +1298,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		StoreClock: storeClock,
 		Coord:      stores.Coord, Streams: stores.Ephemeral, Fleet: stores.Ephemeral, Behavior: behavior, Clock: clock,
 		Tracer: tel.Tracer("arbor.runtime"), Logger: logger, Metrics: tel.Instruments(), Activity: activity,
+		Schema:   nodeSchemaCheck(stores.Coord, deps.SchemaMigrations),
 		Tunables: tunables, Lifecycle: lifecycle, Retention: retentionSweep{u: a.ApplyRetention, log: logger},
 		Services: services, Timers: deps.RuntimeTimers, ReflectTimers: deps.ReflectTimers, CheckPrior: deps.CheckPrior, UnregisteredInTurn: deps.UnregisteredInTurn,
 		// a step's state document, kept by its hash in the session's home
@@ -1477,6 +1478,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	apiDeps.NodeEvent = node.Event
 	apiDeps.Follows, apiDeps.ReadSessionStreams = a.Follows, a.ReadSessionStreams
 	apiDeps.LiveWarnings = liveWarnings(outsideIssuer, fleetKeyState, maintenance)
+	apiDeps.Unready = node.Unready
 	if a.Outbound != nil {
 		apiDeps.PushTargets = pushTargets{m: a.Outbound}
 	}
@@ -1696,13 +1698,13 @@ func openCoord(ctx context.Context, cfg Config, store string, ms []domain.Migrat
 			_ = s.Close()
 			return nil, nil, err
 		}
-		if err := checkSchema(ctx, s, "kernel"); err != nil {
+		if err := checkSchemaFor(ctx, s, "kernel", ms); err != nil {
 			_ = s.Close()
 			return nil, nil, err
 		}
 		return s, s.Close, nil
 	case isPostgres(store):
-		coord, closer, err := openPostgres(ctx, store, tr)
+		coord, closer, err := openPostgres(ctx, store, tr, nodeAppName(domain.ReleasesOf(ms).Top(), cfg.NodeID))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1710,7 +1712,7 @@ func openCoord(ctx context.Context, cfg Config, store string, ms []domain.Migrat
 			_ = closer()
 			return nil, nil, err
 		}
-		if err := checkSchema(ctx, coord, "kernel"); err != nil {
+		if err := checkSchemaFor(ctx, coord, "kernel", ms); err != nil {
 			_ = closer()
 			return nil, nil, err
 		}

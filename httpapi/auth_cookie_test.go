@@ -441,3 +441,23 @@ func TestCheckAuthCookies(t *testing.T) {
 	_, err = httpapi.ParseAuthCookies([]string{"a=x", "="})
 	assert.True(t, domain.HasCode(err, "req.invalid"))
 }
+
+// A node that has stopped taking work because the database's floor rose above
+// it (wave M6) says so on its health probe: the error envelope, to anyone, so
+// a load balancer takes it out of rotation; a node taking work answers as
+// before.
+func TestTheHealthProbeSaysWhyANodeIsDraining(t *testing.T) {
+	e, _ := cookieEnv(t)
+	var refusal error
+	e.deps.Unready = func() error { return refusal }
+	h := e.handler()
+	rec := do(t, h, http.MethodGet, "/healthz", nil)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "ok\n", rec.Body.String())
+
+	refusal = domain.SchemaAheadNeeds("kernel", 3, 2, "v0.0.2")
+	rec = do(t, h, http.MethodGet, "/healthz", nil)
+	env := decodeErr(t, rec, http.StatusConflict)
+	assert.Equal(t, domain.CodeSchemaAhead, env.Code)
+	assert.Contains(t, env.Reason, "v0.0.2")
+}

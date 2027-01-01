@@ -16,22 +16,27 @@ import (
 //   - Tables: each table's columns, a column's signature its type and
 //     whether it is NOT NULL.
 //   - Indexes: each index by name, its table and its definition.
-//   - Views: each view's definition (SQLite; Postgres views are the
-//     kernel's procedures' file, whose shape is M6's).
+//   - Views: each view's definition.
+//   - Routines (Postgres): each routine the kernel's procedures file makes,
+//     by name and argument types, its signature only (kind, input
+//     parameters, result): a body is the release's to improve under a
+//     signature it keeps (design §6, the routine rules), so the shape does
+//     not pin it.
 //   - Defs: what a table is made of beyond its columns' types: on SQLite
 //     each table's statement, normalised; on Postgres each default,
 //     constraint, sequence and the like by kind, table and name.
 type Shape struct {
-	Driver  string                       `json:"driver"`
-	Tables  map[string]map[string]string `json:"tables"`
-	Indexes map[string]string            `json:"indexes"`
-	Views   map[string]string            `json:"views"`
-	Defs    map[string]string            `json:"defs"`
+	Driver   string                       `json:"driver"`
+	Tables   map[string]map[string]string `json:"tables"`
+	Indexes  map[string]string            `json:"indexes"`
+	Views    map[string]string            `json:"views"`
+	Routines map[string]string            `json:"routines"`
+	Defs     map[string]string            `json:"defs"`
 }
 
 // NewShape is an empty shape of a driver.
 func NewShape(driver string) Shape {
-	return Shape{Driver: driver, Tables: map[string]map[string]string{}, Indexes: map[string]string{}, Views: map[string]string{}, Defs: map[string]string{}}
+	return Shape{Driver: driver, Tables: map[string]map[string]string{}, Indexes: map[string]string{}, Views: map[string]string{}, Routines: map[string]string{}, Defs: map[string]string{}}
 }
 
 // JSON is the document, indented, keys sorted, one newline at the end.
@@ -85,6 +90,7 @@ func DiffShapes(want, have Shape) []string {
 	}
 	out = append(out, diffMap("index", want.Indexes, have.Indexes)...)
 	out = append(out, diffMap("view", want.Views, have.Views)...)
+	out = append(out, diffMap("routine", want.Routines, have.Routines)...)
 	out = append(out, diffMap("definition", want.Defs, have.Defs)...)
 	return out
 }

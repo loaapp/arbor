@@ -527,6 +527,10 @@ type Deps struct {
 	// of the operator view; cheap, never blocking, no store or network
 	// call. Nil: Warnings alone.
 	LiveWarnings func() []domain.NodeWarning
+	// Unready is the refusal the node answers /healthz with while it takes no
+	// work (the database's floor rose above it: conflict.schema_ahead, wave
+	// M6): nil while it does. Nil function: always ready.
+	Unready func() error
 
 	// Follows is the registry of the follows open on this node (follows.go):
 	// the root's, shared with the node's reflection and the per-stream
@@ -1085,6 +1089,14 @@ func (s *Server) routes() {
 	// Deps.LiveWarnings). A
 	// credential that fails is no failure of the probe.
 	health := s.otel("healthz", s.recover(s.publicAuthn(false, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// a node that has stopped taking work says why, to anyone who asks
+		// (the probe's answer is what takes it out of a load balancer)
+		if s.deps.Unready != nil {
+			if err := s.deps.Unready(); err != nil {
+				WriteError(w, r, err)
+				return
+			}
+		}
 		// The warnings are an operator's view: never an outside identity's,
 		// whatever its own credential carries (outsideOperator's rule; the
 		// probe applies no authorizer, so the scope table's cap is not here).

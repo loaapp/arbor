@@ -121,6 +121,12 @@ func (n *Node) host(ctx context.Context, r *resident, c domain.Claim, run bool, 
 			n.unregister(r)
 			return
 		}
+		if n.isDraining() {
+			// the database's floor rose above this node: the turn that just
+			// ended was its last, and the lease goes back now
+			n.hibernate(ctx, r, epoch, 0)
+			return
+		}
 		asked := n.d.Clock.Now()
 		next, ok, failed := n.nextTurn(ctx, r, viaResidentAsking)
 		if ok {
@@ -165,6 +171,9 @@ func (n *Node) host(ctx context.Context, r *resident, c domain.Claim, run bool, 
 				return
 			case <-r.lostCh:
 				n.unregister(r)
+				return
+			case <-n.draining:
+				n.hibernate(ctx, r, epoch, idle)
 				return
 			case <-timer:
 				n.hibernate(ctx, r, epoch, idle)

@@ -14,7 +14,7 @@ cmd/arbor/            main: cli.Main(os.Args[1:], arbor.WithDocs(docs.FS())) (th
 domain/               entities, abstractions, validation, identity/authz, contract suites (coordtest, ephemeraltest, artifacttest). Imports nothing of ours,
                       reads nothing of the process (no os) and has no exported package variable (a default is a function);
                       domain/check.go is the consistency checker's vocabulary (CheckFinding, the checks of one session's rows);
-                      domain/migration.go is the production migration path's runner (docs/2026-12-29-design-migrations.md, waves M1, M3, M4 and M5):
+                      domain/migration.go is the production migration path's runner (docs/2026-12-29-design-migrations.md, waves M1, M3, M4, M5 and M6):
                       Migration (one numbered, up-only step of one store, per driver, a checksum), Migrator (Plan reads and writes
                       nothing; Apply takes the lock, runs the bootstrap hook, makes the version table and applies each store's missing
                       steps in order; Check), MigrationBackend (its database's side: Lock, Rows, State, Ensure, Apply; implemented by
@@ -32,7 +32,18 @@ domain/               entities, abstractions, validation, identity/authz, contra
                       history it runs over, which proves the runner until the baseline (wave M8), and, as pure functions of text
                       (no os: the root's tests read the files), the proofs' pieces of wave M4: Shape (the document a store's
                       version is pinned by) and DiffShapes, Lint (the migration linter and its `-- lint: allow <rule>: <reason>`
-                      lines, the sealed-column rule included), ParseLock, ReleasedLockChanges and ShapeChangesAgainstBase;
+                      lines, the sealed-column rule included), ParseLock, ReleasedLockChanges and ShapeChangesAgainstBase,
+                      and (M6) RetainedRoutines and ReleaseRoutineProblems (a release keeps the routines of the one before, by
+                      signature), Shape.Routines and AsStore (a synthetic history standing for a real store's);
+                      skew and the floor (M6, domain/migration_release.go): the release list (ReleasesOf: the migrations' named
+                      releases by semver, `unreleased` last; the lock's), adjacency (Postgres crosses one schema release a run,
+                      conflict.migrate_skips_release; MigrateOptions.Chain, SQLite's, and Offline lift it), a contract step
+                      needing its own flag (AllowContract: without it a store's steps stop before its first contract step and the
+                      rest are Deferred, a database with only contract steps left is a node's to open, StoreVersion.ContractPending,
+                      its shape compared as a subset) and, with it, no registered node (MigrateOptions.Nodes, a NodeSource) older than
+                      the step's floor (conflict.migrate_nodes_behind); Offline asks no node at all (migrate_nodes_running); the
+                      archive write version (Migration.ArchiveWrite, `-- archive-write: N`, the state key archive_write_version,
+                      Migrator.ArchiveWriteVersion, archive.NewWriterAt);
                       domain/coordtest/stress adds its checks to a sequential run by Budget.Consistency, off, set by no
                       environment variable
 usecase/              use cases (commands and queries); imports domain, catalog, directory, telemetry (the metric samples) and jsonmerge (the step drawer's state diff);
@@ -579,8 +590,11 @@ telemetry/fleet/      the fleet's read side on domain.EphemeralStore (Redis in a
                       App.OutsideIssuer, the chain's oidc link after users and custom, the recorder of
                       arbor.auth.verify around every link and the arbor.auth.jwks spans on its transport);
                       `arbor admin migrate` (migrate.go: Migrate, MigrateReport, MigratePlan and MigrateCheck over the runner for
-                      Postgres and a SQLite file, `--plan`, `--check` and `--only <store>` (not `--store`: that is the root's flag for the
-                      database); the kernel's 001/002 SQL is the bootstrap hook until the baseline). On a SQLite file the run, under the lock
+                      Postgres and a SQLite file, `--plan`, `--check`, `--only <store>` (not `--store`: that is the root's flag for the
+                      database), `--contract` (a contract step is applied only on its flag; on Postgres the nodes are listed first by
+                      migrate_nodes.go: the fleet's reflection, NodeReflection.Schema.Release, and the connections, a node's pool named
+                      `arbor/<schema release>/<node id>` in application_name, the migrator's `arbor-migrate` not one) and `--offline` (a
+                      stopped Postgres fleet, several releases in a run; SQLite always chains); the kernel's 001/002 SQL is the bootstrap hook until the baseline). On a SQLite file the run, under the lock
                       and before anything writes to the file (read through sqlite.OpenReadOnly), writes sqlite.PreMigrateBackup (<file>.pre-migrate-<from>-<to>, never replaced, in the file's mode,
                       the room checked first, MigrateNoSpace) unless the file is one the run made, nothing is to apply or `--no-backup --yes`
                       (WithMigrateNoBackup; `--yes` is on `admin migrate` for that flag alone, cli's yesWithAFlag), and `arbor dev watch`
@@ -594,7 +608,13 @@ telemetry/fleet/      the fleet's read side on domain.EphemeralStore (Redis in a
                       (schema_version.go: checkVersions at the kernel's open, from arbor_migration, before the shape comparison;
                       an empty SQLite file is versioned there by Migrator.Record, an empty Postgres database refused
                       schema_behind, since only `arbor admin migrate` makes one; CheckStoreVersions is the same for stores an
-                      embedder hands a node); the proofs of docs/2026-12-29-design-migrations.md §4 (wave M4):
+                      embedder hands a node); a database ahead of the binary within its floor, or with only contract steps left, is
+                      compared as a subset (schema_loose.go: every table and column the binary reads, with its type, and no extra
+                      column NOT NULL without a default, on Postgres the kernel's routines by signature and its views); a running
+                      node asks again at each reflection tick (schema_node.go, Deps.Schema: a database whose floor rose above it,
+                      conflict.schema_ahead, drains the node: the turn in flight ends, nothing new is claimed, /healthz answers the
+                      refusal (httpapi.Deps.Unready), NodeReflection.Schema says Draining; it does not exit; runtime/schema.go);
+                      the proofs of docs/2026-12-29-design-migrations.md §4 (wave M4):
                       schema_shape_test.go (a store's shape document, from the functions the check uses), schema_proofs_test.go
                       (ProveHistory: proofs 1 and 2, every version's database against its golden shape in schema/shapes and the
                       last against the head DDL, both drivers), schema_lint_test.go (proof 3 over every migration, with
@@ -661,7 +681,9 @@ tooltest/             one decision for every test that needs a tool CI is suppos
                       sandbox strategy (ARBOR_REQUIRE_SANDBOX), kept apart since it falls under module/coding's import rule
 tests/                the root package's heaviest end-to-end tests, a package per area so no one -race package
                       runs past about five minutes: chaos (the decorator over every store), scenarios (the stories
-                      on every store), faults (the store-call sweeps), floors (the access floors per route); test
+                      on every store), faults (the store-call sweeps), floors (the access floors per route), skew (two
+                      nodes of adjacent schema releases on one Postgres: a stand-in for the previous tag until a second schema release
+                      exists, docs/2026-12-29-design-migrations.md §14); test
                       files only, each package its own embedded Postgres under the integration tag; shipped (what ships
                       beside the Go code, read from disk or the docs package: arbor docs, read_guide, the lint rules in
                       docs/scripting.md, the console's quality types in web/; small, and nothing imports it)

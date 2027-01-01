@@ -50,7 +50,17 @@ func (d *memDatabase) ran(substr ...string) bool {
 
 func (d *memDatabase) HasTable(_ *testing.T, name string) bool { return d.ran("CREATE TABLE", name) }
 func (d *memDatabase) HasColumn(_ *testing.T, table, column string) bool {
-	return d.ran("ALTER TABLE "+table, "ADD COLUMN "+column)
+	// the statements committed, in order: the last word on the column wins
+	has := false
+	for _, s := range d.db.Executed() {
+		switch {
+		case strings.Contains(s, "ALTER TABLE "+table) && strings.Contains(s, "ADD COLUMN "+column):
+			has = true
+		case strings.Contains(s, "ALTER TABLE "+table) && strings.Contains(s, "DROP COLUMN "+column):
+			has = false
+		}
+	}
+	return has
 }
 func (d *memDatabase) HasIndex(_ *testing.T, name string) bool { return d.ran("CREATE INDEX", name) }
 func (d *memDatabase) Fix(*testing.T)                          { d.fixed = true }

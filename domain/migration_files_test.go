@@ -78,3 +78,17 @@ func TestMergeMigrationsJoinsTheDriversLists(t *testing.T) {
 		})
 	}
 }
+
+func TestMigrationFilesReadTheArchiveWriteVersion(t *testing.T) {
+	fsys := fstest.MapFS{
+		"0001_baseline.sqlite.sql": {Data: []byte("-- kind: baseline\nSELECT 1;")},
+		"0002_a.sqlite.sql":        {Data: []byte("-- kind: expand\n-- archive-write: 24\nSELECT 1;")},
+	}
+	ms, err := domain.MigrationFiles("s", domain.DriverSQLite, fsys)
+	require.NoError(t, err)
+	assert.Equal(t, 0, ms[0].ArchiveWrite)
+	assert.Equal(t, 24, ms[1].ArchiveWrite)
+
+	_, err = domain.MigrationFiles("s", domain.DriverSQLite, fstest.MapFS{"0001_a.sqlite.sql": {Data: []byte("-- kind: baseline\n-- archive-write: many\nSELECT 1;")}})
+	require.Error(t, err)
+}

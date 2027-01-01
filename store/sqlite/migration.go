@@ -163,6 +163,14 @@ func (b *MigrationBackend) State(ctx context.Context) (map[string]string, error)
 	return out, nil
 }
 
+// SetState writes one key of the version state (the archive write version).
+func (b *MigrationBackend) SetState(ctx context.Context, key, value string) error {
+	if _, err := b.db.ExecContext(ctx, `INSERT INTO arbor_migration_state ("key", value) VALUES (?, ?) ON CONFLICT ("key") DO UPDATE SET value = excluded.value`, key, value); err != nil {
+		return fail(ctx, "sqlite migration: write arbor_migration_state", err)
+	}
+	return nil
+}
+
 func (b *MigrationBackend) Ensure(ctx context.Context) error {
 	if _, err := b.db.ExecContext(ctx, migrationSchema); err != nil {
 		return fail(ctx, "sqlite migration: create arbor_migration", err)

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/loaapp/arbor/domain/migratetest"
+	"github.com/loaapp/arbor/store/postgres"
 )
 
 // The shape documents of the migration proofs (docs/2026-12-29-design-
@@ -16,11 +17,11 @@ import (
 // itself uses, so a difference the check can see is a difference a document
 // shows. A test file: the binary never builds a document.
 //
-// Not in a document, and so not pinned by it: the kernel's routines and
-// views (002_procs.sql: the routine rules and their signature check are
-// wave M6's, and after the baseline's cut a routine body that differs is the
-// check's schema_drift), and the version tables themselves
-// (arbor_migration, arbor_migration_state), which no store owns.
+// In a Postgres document, with their signatures only (wave M6): the kernel's
+// routines and views (002_procs.sql); a routine's body is the release's to
+// improve and is the strict check's, not the document's. Not in a document:
+// the version tables themselves (arbor_migration, arbor_migration_state),
+// which no store owns.
 
 // isMigrationTable is a table of the version history, not of a store.
 func isMigrationTable(name string) bool { return strings.HasPrefix(name, "arbor_migration") }
@@ -85,7 +86,7 @@ func ShapeOfPostgres(ctx context.Context, pool *pgxpool.Pool) (migratetest.Shape
 			out.Tables[t] = cols
 		}
 	}
-	objs, err := postgresObjects(ctx, tx, schema, database, false)
+	objs, err := postgresObjects(ctx, tx, schema, database, true)
 	if err != nil {
 		return out, err
 	}
@@ -93,6 +94,21 @@ func ShapeOfPostgres(ctx context.Context, pool *pgxpool.Pool) (migratetest.Shape
 		if !isMigrationTable(def[0]) {
 			out.Indexes[name] = def[0] + " | " + def[1]
 		}
+	}
+	for name, def := range objs.views {
+		out.Views[name] = def
+	}
+	names := make([]string, 0)
+	for n := range postgres.ExpectedRoutines() {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	routines, err := routineSignatures(ctx, tx, schema, names)
+	if err != nil {
+		return out, err
+	}
+	for k, r := range routines {
+		out.Routines[k[0]+"("+k[1]+")"] = r.kind + " " + r.inNames + " -> " + r.result
 	}
 	defs, err := readPostgresDefs(ctx, tx, schema)
 	if err != nil {

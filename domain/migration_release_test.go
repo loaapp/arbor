@@ -2,8 +2,10 @@ package domain
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCompareRelease(t *testing.T) {
@@ -57,4 +59,47 @@ func TestSchemaRefusalsNameTheCommandOrRelease(t *testing.T) {
 	assert.Contains(t, SchemaAheadNeeds("kernel", 5, 3, "").Reason, "newer Arbor", "no release known")
 	assert.Contains(t, SchemaUnversioned("arbor.db").Reason, "arbor admin migrate")
 	assert.Contains(t, SchemaDiverged("kernel", 2, "x").Reason, "arbor admin migrate --plan")
+}
+
+func TestTheReleaseListIsTheMigrationsNamedReleasesByVersion(t *testing.T) {
+	ms := []Migration{{Release: "v1.10.0"}, {Release: "v1.2.0"}, {Release: "unreleased"}, {Release: "v1.2.0"}, {Release: ""}, {Release: "v1.1.0"}}
+	rel := ReleasesOf(ms)
+	assert.Equal(t, Releases{"v1.1.0", "v1.2.0", "v1.10.0", "unreleased"}, rel, "semver, not text; what no tag carries last")
+	assert.Equal(t, 2, rel.Rank("v1.10.0"))
+	assert.Equal(t, 3, rel.Rank(""), "a migration with no release is the unreleased one")
+	assert.Equal(t, -1, rel.Rank("v9.0.0"))
+	assert.Equal(t, "unreleased", rel.Top())
+	assert.Equal(t, "v1.2.0", ReleasesOf([]Migration{{Release: "v1.2.0"}, {Release: "v1.1.0"}}).Top())
+	assert.Equal(t, "", ReleasesOf(nil).Top())
+}
+
+func TestAdjacencyAllowsTheNextReleaseAndRefusesTwo(t *testing.T) {
+	rel := Releases{"v1.0.0", "v1.1.0", "v1.2.0", "v1.3.0"}
+	rows := func(r string) []MigrationRow {
+		return []MigrationRow{{Version: 1, Release: r, AppliedAt: time.Unix(1, 0)}}
+	}
+	plan := func(rs ...string) *MigrationPlan {
+		var steps []Migration
+		for _, r := range rs {
+			steps = append(steps, Migration{Release: r})
+		}
+		return &MigrationPlan{Stores: []StorePlan{{Steps: steps}}}
+	}
+	assert.NoError(t, adjacency(rel, rows("v1.0.0"), plan("v1.1.0", "v1.1.0")), "the next release, two steps of it")
+	assert.NoError(t, adjacency(rel, rows("v1.1.0"), plan("v1.1.0")), "the release it is at")
+	assert.NoError(t, adjacency(rel, nil, plan("v1.3.0")), "an empty database begins at any release")
+	err := adjacency(rel, rows("v1.0.0"), plan("v1.1.0", "v1.3.0"))
+	require.Error(t, err)
+	assert.True(t, HasCode(err, CodeMigrateSkipsRelease))
+	assert.Contains(t, err.Error(), "v1.1.0, v1.2.0", "the releases between, in order")
+}
+
+func TestAnArchiveWriteHeaderIsPartOfTheChecksumOnlyWhenGiven(t *testing.T) {
+	m := Migration{Store: "s", Version: 2, Name: "a", Kind: MigrationExpand, SQL: map[string]string{DriverSQLite: "SELECT 1;"}}
+	none := m.Checksum()
+	m.ArchiveWrite = 24
+	with := m.Checksum()
+	assert.NotEqual(t, none, with, "a migration that changes the write version is a different migration")
+	m.ArchiveWrite = 0
+	assert.Equal(t, none, m.Checksum(), "and one that names none checksums as before")
 }

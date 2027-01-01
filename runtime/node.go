@@ -206,6 +206,12 @@ type Deps struct {
 	// it (NodeReflection.Metrics). Nil records nothing.
 	Metrics  *telemetry.Metrics
 	Activity Activity // the node's event window; nil emits nothing
+	// Schema reads what the database demands of this node: the root's check
+	// of arbor_migration against the binary's history (wave M6), run at every
+	// reflection tick. A refusal it finds (NodeSchema.Err: the floor rose
+	// above this node's release) drains the node; a database it could not read
+	// (Unread) changes nothing. Nil: no check.
+	Schema   func(ctx context.Context) domain.NodeSchema
 	Tunables Tunables // the fleet's settings, read every ReflectInterval; nil (or read-only) runs the boot values
 	// Lifecycle is told of sessions a step may have closed, and retries on
 	// every sweep (lifecycle.go); nil tells no one.
@@ -334,6 +340,13 @@ type Node struct {
 	startedAt time.Time           // when Run began, on the Clock
 	stores    []domain.NodeStore  // each probe's last answer (probe.go), under mu
 	backlog   *domain.NodeBacklog // what the last sweep's backlog read found (Sweep), under mu
+	// schema is the last answer of Deps.Schema (schema.go), under mu;
+	// draining is closed once the database's floor rose above this node
+	// (drain), and drainErr is what it answers with.
+	schema    domain.NodeSchema
+	draining  chan struct{}
+	drainOnce sync.Once
+	drainErr  error
 	// clockOffset is the store's clock less the node's as the last renewal
 	// tick read it, clockRead whether one has; clockSkewed whether a skew
 	// episode is on, begun at clockSkewSince: warned, not yet ended (clock.go). Under mu.
@@ -559,7 +572,7 @@ func New(cfg Config, d Deps) *Node {
 	return &Node{
 		cfg: cfg, d: d,
 		residents: map[string]*resident{}, pending: map[string]uint64{}, hosts: map[string]chan struct{}{}, releasing: map[string]int64{}, gaveBack: map[string]gaveBack{},
-		ready: make(chan struct{}), stopped: make(chan struct{}),
+		ready: make(chan struct{}), stopped: make(chan struct{}), draining: make(chan struct{}),
 		knobs: newKnobs(cfg),
 	}
 }
@@ -595,7 +608,7 @@ func (n *Node) Run(ctx context.Context) error {
 	go n.dispatch(ctx, work, poll)
 	go n.leases(ctx, evict, renew)
 	go n.sweeper(ctx, sweep)
-	if n.cfg.ReflectInterval > 0 && (n.d.Fleet != nil || n.d.Tunables != nil || n.d.Metrics != nil) {
+	if n.cfg.ReflectInterval > 0 && (n.d.Fleet != nil || n.d.Tunables != nil || n.d.Metrics != nil || n.d.Schema != nil) {
 		tick := n.loopTimer(loopReflect, n.cfg.ReflectInterval)
 		n.wg.Add(1)
 		go n.reflect(ctx, tick)

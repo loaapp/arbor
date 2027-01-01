@@ -49,6 +49,7 @@ func rowsOf(t *testing.T, b domain.MigrationBackend) []domain.MigrationRow {
 // with its proof.
 func Run(t *testing.T, h Harness) {
 	ctx := context.Background()
+	runSkew(t, h)
 
 	t.Run("applies a history in order, records each row and is idempotent", func(t *testing.T) {
 		db := h.New(t)
@@ -484,7 +485,7 @@ func Run(t *testing.T, h Harness) {
 	t.Run("open: ahead past the floor is refused naming the release to run", func(t *testing.T) {
 		db := h.New(t)
 		b := db.Backend(t)
-		_, err := migrator(b).Apply(ctx, SynthContract())
+		_, err := migratorWith(b, domain.MigrateOptions{AllowContract: true}).Apply(ctx, SynthContract())
 		require.NoError(t, err)
 		_, err = migrator(b).Open(ctx, Synth()[:2], "the-database")
 		require.Error(t, err)

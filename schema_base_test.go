@@ -147,3 +147,17 @@ func TestNoGoldenShapeIsOrphaned(t *testing.T) {
 		}
 	}
 }
+
+// The routine rules (design §6, wave M6): the routines of each release's
+// last kernel version are all in the next release's, under the same
+// signatures. Vacuous until the golden shapes are cut with a second named
+// release; the function is proved on synthetic releases in migratetest.
+func TestEveryReleaseRetainsTheRoutinesOfThePreviousOne(t *testing.T) {
+	lock, err := readLock(".")
+	require.NoError(t, err)
+	shapes, err := readShapeDir(".")
+	require.NoError(t, err)
+	for _, p := range migratetest.ReleaseRoutineProblems(lock, "kernel", shapes) {
+		t.Error(p)
+	}
+}

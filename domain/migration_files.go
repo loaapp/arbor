@@ -22,6 +22,7 @@ import (
 //	-- release: v1.2.0                               (the schema release that introduced it)
 //	-- floor: v1.1.0                                 (the oldest release that still works on it)
 //	-- transactional: false                          (a step that cannot run in a transaction)
+//	-- archive-write: 24                             (the archive format version the nodes write from here on)
 //
 // The whole file, header included, is the step's SQL and so what its
 // checksum covers: a changed word anywhere is an edited migration.
@@ -93,6 +94,12 @@ func readMigrationHeader(m *Migration, body string) error {
 			m.Release = val
 		case "floor":
 			m.Floor = val
+		case "archive-write":
+			n, err := strconv.Atoi(val)
+			if err != nil || n <= 0 {
+				return fmt.Errorf("header %q: archive-write is the archive format version, a number", line)
+			}
+			m.ArchiveWrite = n
 		case "transactional":
 			switch val {
 			case "true":
@@ -155,7 +162,7 @@ func MergeMigrations(lists ...[]Migration) ([]Migration, error) {
 		for i, m := range l {
 			o := &out[i]
 			if m.Store != o.Store || m.Version != o.Version || m.Name != o.Name || m.Kind != o.Kind ||
-				m.Release != o.Release || m.Floor != o.Floor || m.NonTransactional != o.NonTransactional {
+				m.Release != o.Release || m.Floor != o.Floor || m.NonTransactional != o.NonTransactional || m.ArchiveWrite != o.ArchiveWrite {
 				return nil, Internal(fmt.Sprintf("migration %s/%d: the drivers disagree (%s %s %s vs %s %s %s)", o.Store, o.Version, o.Name, o.Kind, o.Release, m.Name, m.Kind, m.Release), nil)
 			}
 			for d, s := range m.SQL {
@@ -207,6 +214,9 @@ func (m *Migrator) Record(ctx context.Context, ms []Migration) (*MigrationReport
 			return report, fmt.Errorf("record %s %d %s: %w", mig.Store, mig.Version, mig.Name, err)
 		}
 		report.Applied = append(report.Applied, row)
+	}
+	if err := m.syncArchiveWrite(ctx, ms, report.Applied); err != nil {
+		return report, err
 	}
 	seen := map[string]bool{}
 	for _, mig := range ms {

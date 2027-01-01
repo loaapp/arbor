@@ -261,3 +261,18 @@ func TestActorIDsAreReadFromAnyVersion(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got, "a file with no actors")
 }
+
+// The archive write version (wave M6): a fleet that still holds a node of the
+// previous release writes the format version that node reads. Until a
+// downgrader exists the only writable version is the current one.
+func TestTheWriteVersionIsTheCurrentOneUntilADowngraderExists(t *testing.T) {
+	a := gen(rand.New(rand.NewSource(1)))
+	var buf bytes.Buffer
+	w, err := archive.NewWriterAt(&buf, a.Session, a.Head, archive.Version)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+
+	_, err = archive.NewWriterAt(&bytes.Buffer{}, a.Session, a.Head, archive.Version-1)
+	require.ErrorIs(t, err, archive.ErrNoWriter)
+	assert.Contains(t, err.Error(), fmt.Sprint(archive.Version-1))
+}

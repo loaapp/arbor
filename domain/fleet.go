@@ -58,6 +58,13 @@ type NodeReflection struct {
 	// (the node pings every store on its reflect tick); none for a node
 	// handed no probes.
 	Stores []NodeStore `json:"stores,omitempty"`
+
+	// Schema is what the node found of the database's schema: the release
+	// it is and the version of every store, and whether it has stopped
+	// taking work because the database's floor rose above it
+	// (docs/2026-12-29-design-migrations.md §6). Nil for a node that has no
+	// history to check (an in-process one).
+	Schema *NodeSchema `json:"schema,omitempty"`
 	// Placer is the placer the node places new sessions by
 	// (docs/2026-11-07-design-placement.md): PlacerByApp, or PlacerCustom for one a
 	// Go main wired (arbor.WithPlacer).
@@ -755,3 +762,23 @@ const (
 	PlacerByApp  = "by_app" // domain.PlaceByApp, the default
 	PlacerCustom = "custom" // one a Go main wired
 )
+
+// NodeSchema is a node's account of the database's schema as the last check
+// read it (runtime.Deps.Schema, run at every reflection tick).
+type NodeSchema struct {
+	// Release is the schema release this binary is (the last of its list);
+	// `arbor admin migrate` reads it before a contract step.
+	Release string         `json:"release,omitempty"`
+	Stores  []StoreVersion `json:"stores,omitempty"`
+	// Draining says the node refuses new work: the database's floor rose
+	// above its release. Refusal and Reason are the error it answers with.
+	Draining bool   `json:"draining,omitempty"`
+	Refusal  string `json:"refusal,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+
+	// Err is the refusal the check found (a database ahead past this binary's
+	// floor), set by the check and never sent; Unread is a check that could
+	// not read the database (the last answer stands).
+	Err    error `json:"-"`
+	Unread error `json:"-"`
+}
