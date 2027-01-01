@@ -40,6 +40,7 @@ func TestAnExpandMigrationThatBreaksARuleIsFound(t *testing.T) {
 	cases := []struct{ name, sql, rule string }{
 		{"DROP COLUMN", `ALTER TABLE session DROP COLUMN note;`, migratetest.RuleDrop},
 		{"DROP TABLE", `DROP TABLE IF EXISTS old_thing;`, migratetest.RuleDrop},
+		{"DROP FUNCTION (a retained routine)", `DROP FUNCTION IF EXISTS commit_step(text, bigint);`, migratetest.RuleDrop},
 		{"DROP INDEX", `DROP INDEX session_idx;`, migratetest.RuleDrop},
 		{"RENAME COLUMN", `ALTER TABLE session RENAME COLUMN a TO b;`, migratetest.RuleRename},
 		{"RENAME TABLE", `ALTER TABLE session RENAME TO sessions;`, migratetest.RuleRename},

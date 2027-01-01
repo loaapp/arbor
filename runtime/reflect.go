@@ -25,6 +25,7 @@ func (n *Node) Reflection() domain.NodeReflection {
 		Residents: make([]domain.NodeResident, 0, len(n.residents)),
 		Config:    n.Effective(),
 		Stores:    n.storesShown(),
+		Schema:    n.schemaShown(),
 		Coding:    n.cfg.Coding,
 		SDKTypes:  n.cfg.SDKTypes,
 		Placer:    n.cfg.Placer,
@@ -108,6 +109,7 @@ func (n *Node) reflect(ctx context.Context, tick <-chan time.Time) {
 	n.sampleMetrics(ctx)
 	n.probeStores(ctx)
 	n.storeWaitEvents()
+	n.checkSchema(ctx)
 	n.writeReflection(ctx)
 	for {
 		select {
@@ -126,6 +128,7 @@ func (n *Node) reflect(ctx context.Context, tick <-chan time.Time) {
 			n.sampleMetrics(ctx)
 			n.probeStores(ctx)
 			n.storeWaitEvents()
+			n.checkSchema(ctx)
 			n.writeReflection(ctx)
 			n.pass(loopReflect, nil)
 		}

@@ -194,6 +194,9 @@ func (n *Node) claimOne(ctx context.Context, a domain.Agent, wake domain.WakeCon
 // (claiming). With take it takes the slot, which register (or unslot, when
 // the claim made nothing) gives back; the caller then holds claimMu shared.
 func (n *Node) admit(agentID string, tok uint64, take bool) bool {
+	if n.isDraining() {
+		return false
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if _, resident := n.residents[agentID]; resident {
@@ -230,6 +233,10 @@ func (n *Node) poll(ctx context.Context) {
 	}()
 	now := n.d.Clock.Now()
 	n.pruneGaveBack(now)
+	if n.isDraining() {
+		n.idleTick(now)
+		return
+	}
 	n.mu.Lock()
 	limit := n.maxResidents() - len(n.residents) - len(n.pending)
 	n.mu.Unlock()

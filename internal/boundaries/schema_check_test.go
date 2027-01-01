@@ -57,7 +57,7 @@ func TestEveryStoreSchemaIsChecked(t *testing.T) {
 					}
 				}
 			case *ast.CallExpr:
-				if fn, ok := n.Fun.(*ast.Ident); ok && fn.Name == "checkSchema" && len(n.Args) == 3 {
+				if fn, ok := n.Fun.(*ast.Ident); ok && (fn.Name == "checkSchema" && len(n.Args) == 3 || fn.Name == "checkSchemaFor" && len(n.Args) == 4) {
 					if lit, ok := n.Args[2].(*ast.BasicLit); ok {
 						s, _ := strconv.Unquote(lit.Value)
 						called = append(called, s)

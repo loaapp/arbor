@@ -574,7 +574,7 @@ func TestAFailingAWSIdentityCommandsErrorCarriesNoValue(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "sources.yaml")
 	awsIdentitySourcesFile(t, file, awsFailHelper(t, dir, "fail"), g.hostport(), "    aws_identity: true\n")
 	env := newAWSProcessEnv()
-	var logs strings.Builder
+	var logs syncBuffer // the node logs from its own goroutines (the typecheck probe) while the test reads
 	a := arbortest.BootApp(t, credCfg(dir, file, &logs), arbor.WithEnvLookup(env.lookup))
 	s := envDoc(g.URL)
 	require.NoError(t, putEnv(a, s))

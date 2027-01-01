@@ -181,6 +181,21 @@ func (b *MigrationBackend) State(ctx context.Context) (map[string]string, error)
 	return out, nil
 }
 
+// SetState writes one key of the version state (the archive write version).
+func (b *MigrationBackend) SetState(ctx context.Context, key, value string) error {
+	d := b.db
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return domain.Unavailable("migration state", err)
+	}
+	if err := d.take("SetState"); err != nil {
+		return err
+	}
+	d.state[key] = value
+	return nil
+}
+
 func (b *MigrationBackend) Ensure(ctx context.Context) error {
 	d := b.db
 	d.mu.Lock()

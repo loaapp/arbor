@@ -86,7 +86,7 @@ func runNodeVersionScenarios(t *testing.T, fresh func(t *testing.T) versionDB) {
 
 	t.Run("ahead past the floor: refused, naming the release to run", func(t *testing.T) {
 		db := fresh(t)
-		require.NoError(t, arbor.Migrate(ctx, db.cfg, arbor.WithMigrations(migratetest.SynthContract())))
+		require.NoError(t, arbor.Migrate(ctx, db.cfg, arbor.WithMigrations(migratetest.SynthContract()), arbor.WithMigrateContract()))
 		err := openAt(ctx, db, history[:2])
 		requireRefusal(t, err, domain.CodeSchemaAhead, "v0.0.3", migratetest.SynthStore)
 	})
@@ -96,6 +96,44 @@ func runNodeVersionScenarios(t *testing.T, fresh func(t *testing.T) versionDB) {
 		require.NoError(t, arbor.Migrate(ctx, db.cfg, arbor.WithMigrations(history)))
 		require.NoError(t, openAt(ctx, db, history[:2]), "version 3's floor is v0.0.1 and this binary is v0.0.2")
 		assert.Len(t, db.versionRows(t), 3)
+	})
+
+	// wave M6: a database ahead of the binary is compared as a subset; the
+	// history stands for the kernel's, whose shape is the one compared
+	kernel := migratetest.AsStore(history, "kernel")
+	fleet := migratetest.AsStore(migratetest.SynthFleet(), "kernel")
+	t.Run("ahead within the floor: a column the newer release added is no drift", func(t *testing.T) {
+		db := fresh(t)
+		require.NoError(t, arbor.Migrate(ctx, db.cfg, arbor.WithMigrations(kernel)))
+		db.exec(t, `ALTER TABLE agent ADD COLUMN newer_release_note TEXT`)
+		err := openAt(ctx, db, kernel[:2])
+		if de := domain.As(err); de != nil {
+			require.NoError(t, err, "%+v", de.Details)
+		}
+		require.NoError(t, err)
+		// at the binary's own version the same column is drift, as before
+		err = openAt(ctx, db, kernel)
+		requireRefusal(t, err, domain.CodeSchemaOutdated)
+	})
+
+	t.Run("ahead within the floor: a column this binary reads that is gone is refused", func(t *testing.T) {
+		db := fresh(t)
+		require.NoError(t, arbor.Migrate(ctx, db.cfg, arbor.WithMigrations(kernel)))
+		db.dropAgentColumn(t)
+		de := requireRefusal(t, openAt(ctx, db, kernel[:2]), domain.CodeSchemaOutdated)
+		var fields []string
+		for _, d := range de.Details {
+			fields = append(fields, d.Field)
+		}
+		assert.Contains(t, fields, "agent.last_session_step")
+	})
+
+	t.Run("a contract step not yet applied: the binary opens, and a column the next release keeps is no drift", func(t *testing.T) {
+		db := fresh(t)
+		require.NoError(t, arbor.Migrate(ctx, db.cfg, arbor.WithMigrations(fleet)))
+		require.Len(t, db.versionRows(t), 2, "the contract step waits for its flag")
+		db.exec(t, `ALTER TABLE agent ADD COLUMN newer_release_note TEXT`)
+		require.NoError(t, openAt(ctx, db, fleet))
 	})
 
 	t.Run("unversioned: tables and no version table is refused, and the open makes none", func(t *testing.T) {

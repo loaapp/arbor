@@ -138,3 +138,43 @@ func SynthHead() string {
 	return `CREATE TABLE synth_item (id TEXT PRIMARY KEY, body TEXT NOT NULL, note TEXT);
 CREATE INDEX synth_item_note_idx ON synth_item (note);`
 }
+
+// SynthFleet is three releases of the synthetic store, one step each: the
+// baseline (v0.0.1), an expand that adds a column (v0.0.2, floor v0.0.1: the
+// previous release keeps working on it) and a contract that drops it again
+// (v0.0.3, floor v0.0.2: a binary older than v0.0.2 is refused, which the
+// nodes' check exists to prevent).
+func SynthFleet() []domain.Migration {
+	return []domain.Migration{
+		synthBaseline(),
+		{Store: SynthStore, Version: 2, Name: "add_note", Kind: domain.MigrationExpand, Release: "v0.0.2", Floor: "v0.0.1",
+			SQL: same(`ALTER TABLE synth_item ADD COLUMN note TEXT;`)},
+		{Store: SynthStore, Version: 3, Name: "drop_note", Kind: domain.MigrationContract, Release: "v0.0.3", Floor: "v0.0.2",
+			SQL: same(`ALTER TABLE synth_item DROP COLUMN note;`)},
+	}
+}
+
+// SynthArchive is Synth with version 2 saying the archive format the nodes
+// write stays at 24 (the release that bumps the format keeps the previous
+// version) and version 3 saying it is 25 now (the next release's step).
+func SynthArchive() []domain.Migration {
+	ms := Synth()
+	ms[1].ArchiveWrite = 24
+	ms[1].Release = "v0.0.2"
+	ms[2].ArchiveWrite = 25
+	ms[2].Release = "v0.0.3"
+	ms[2].Floor = "v0.0.2"
+	return ms
+}
+
+// AsStore is ms with every migration of the store named store instead: a
+// synthetic history standing for a real store's (the kernel's), so that the
+// node's shape check of that store sees a version row of its own.
+func AsStore(ms []domain.Migration, store string) []domain.Migration {
+	out := make([]domain.Migration, len(ms))
+	copy(out, ms)
+	for i := range out {
+		out[i].Store = store
+	}
+	return out
+}

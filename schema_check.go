@@ -97,6 +97,59 @@ func schemaStores() []schemaStore {
 // that is in process), conflict.schema_outdated naming each difference
 // otherwise.
 func checkSchema(ctx context.Context, coord domain.CoordinationStore, name string) error {
+	return checkSchemaFor(ctx, coord, name, schemaMigrations())
+}
+
+// checkSchemaFor is checkSchema for the history ms names: a store the
+// database holds ahead of ms within the floor, or with only contract steps
+// left, is compared as a subset (schema_loose.go), any other as a whole.
+func checkSchemaFor(ctx context.Context, coord domain.CoordinationStore, name string, ms []domain.Migration) error {
+	if looseStore(ctx, coord, name, ms) {
+		return checkSchemaLoose(ctx, coord, name)
+	}
+	return checkSchemaWhole(ctx, coord, name)
+}
+
+// checkSchemaLoose is the subset comparison of schema_loose.go.
+func checkSchemaLoose(ctx context.Context, coord domain.CoordinationStore, name string) error {
+	coord = storeBase(coord)
+	var store *schemaStore
+	for _, s := range schemaStores() {
+		if s.name == name {
+			s := s
+			store = &s
+			break
+		}
+	}
+	if store == nil {
+		return domain.Internal("schema check: unknown store "+name, nil)
+	}
+	switch c := coord.(type) {
+	case *sqlite.Store:
+		diffs, err := compareSQLiteLoose(ctx, c.DB(), store.sqlite())
+		if err != nil {
+			return err
+		}
+		if len(diffs) > 0 {
+			return domain.SchemaOutdated(c.Path(), diffs)
+		}
+	case *postgres.CoordinationStore:
+		procs := ""
+		if name == "kernel" {
+			procs = postgres.Procs()
+		}
+		res, err := comparePostgresLoose(ctx, c.Pool(), store.postgres(), procs)
+		if err != nil {
+			return err
+		}
+		if len(res.diffs) > 0 {
+			return domain.SchemaOutdated(res.database, res.diffs)
+		}
+	}
+	return nil
+}
+
+func checkSchemaWhole(ctx context.Context, coord domain.CoordinationStore, name string) error {
 	coord = storeBase(coord)
 	var store *schemaStore
 	for _, s := range schemaStores() {

@@ -18,10 +18,16 @@ import (
 
 // openPostgres backs coordination with Postgres, its statements traced by
 // tr (StoreTracer; nil none).
-func openPostgres(ctx context.Context, url string, tr trace.Tracer) (domain.CoordinationStore, func() error, error) {
+func openPostgres(ctx context.Context, url string, tr trace.Tracer, appName string) (domain.CoordinationStore, func() error, error) {
 	cfg, err := postgres.ParsePoolConfig(url)
 	if err != nil {
 		return nil, nil, domain.Unavailable("postgres connect", err)
+	}
+	// the pool says who it is (arbor/<schema release>/<node id>), so the
+	// database itself tells `arbor admin migrate` which nodes are attached
+	// (migrate_nodes.go); a name the operator's URL sets stays theirs
+	if appName != "" && cfg.ConnConfig.RuntimeParams["application_name"] == "" {
+		cfg.ConnConfig.RuntimeParams["application_name"] = appName
 	}
 	if t := StoreTracer(tr); t != nil {
 		cfg.ConnConfig.Tracer = t
