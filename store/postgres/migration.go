@@ -285,9 +285,8 @@ func (b *MigrationBackend) applyOutside(ctx context.Context, step domain.Migrati
 		}
 		defer conn.Release()
 	}
-	if _, err := conn.Exec(ctx, `INSERT INTO arbor_migration (store, version, name, checksum, kind, "floor", "release", started_at, applied_at, "binary") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9) ON CONFLICT (store, version) DO NOTHING`,
-		r.Store, r.Version, r.Name, r.Checksum, string(r.Kind), r.Floor, r.Release, r.StartedAt, r.Binary); err != nil {
-		return mapErr(ctx, err)
+	if err := insertBegun(ctx, conn, r); err != nil {
+		return err
 	}
 	if l := limits(false, step.Timeouts); l != "" {
 		if _, err := conn.Exec(ctx, l); err != nil {
@@ -306,7 +305,24 @@ func (b *MigrationBackend) applyOutside(ctx context.Context, step domain.Migrati
 			return stepFail(ctx, step.Migration, err)
 		}
 	}
-	tx, err := conn.Begin(ctx)
+	return finishStep(ctx, conn, step)
+}
+
+var _ domain.MigrationBackfillBackend = (*MigrationBackend)(nil)
+
+// insertBegun writes the step's unfinished row, kept if one is there.
+func insertBegun(ctx context.Context, q migrationQuerier, r domain.MigrationRow) error {
+	if _, err := q.Exec(ctx, `INSERT INTO arbor_migration (store, version, name, checksum, kind, "floor", "release", started_at, applied_at, "binary") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9) ON CONFLICT (store, version) DO NOTHING`,
+		r.Store, r.Version, r.Name, r.Checksum, string(r.Kind), r.Floor, r.Release, r.StartedAt, r.Binary); err != nil {
+		return mapErr(ctx, err)
+	}
+	return nil
+}
+
+// finishStep marks the step's row finished and notes its release.
+func finishStep(ctx context.Context, q migrationQuerier, step domain.MigrationStep) error {
+	r := step.Row
+	tx, err := q.Begin(ctx)
 	if err != nil {
 		return mapErr(ctx, err)
 	}
@@ -321,6 +337,17 @@ func (b *MigrationBackend) applyOutside(ctx context.Context, step domain.Migrati
 		return mapErr(ctx, err)
 	}
 	return nil
+}
+
+// BeginBackfill records a data step in batches as begun: its unfinished row,
+// kept if one is there.
+func (b *MigrationBackend) BeginBackfill(ctx context.Context, step domain.MigrationStep) error {
+	return insertBegun(ctx, b.q(), step.Row)
+}
+
+// FinishBackfill records the step as finished.
+func (b *MigrationBackend) FinishBackfill(ctx context.Context, step domain.MigrationStep) error {
+	return finishStep(ctx, b.q(), step)
 }
 
 var _ domain.MigrationAnalyzer = (*MigrationBackend)(nil)

@@ -1,6 +1,6 @@
 # Upgrading a node or a fleet
 
-How an operator takes a database from one Arbor to the next: back it up, plan, apply, roll the nodes, and (when a release asks for it) contract. The design is `2026-12-29-design-migrations.md`; this page is the procedure. It describes what `arbor admin migrate` does today (waves M1 to M6); what the later waves add is marked **not built yet**. Before the first production release no migration of a real store exists (every store's version 1 is a marker, wave M8 cuts the baseline), so an upgrade of that kind is still "delete the database" (`CLAUDE.md`, "No backwards compatibility"); the procedure below is the one that applies from the baseline on, and the SQLite half already protects a file.
+How an operator takes a database from one Arbor to the next: back it up, plan, apply, roll the nodes, and (when a release asks for it) contract. The design is `2026-12-29-design-migrations.md`; this page is the procedure. It describes what `arbor admin migrate` does today (waves M1 to M7); what the later waves add is marked **not built yet**. Before the first production release no migration of a real store exists (every store's version 1 is a marker, wave M8 cuts the baseline), so an upgrade of that kind is still "delete the database" (`CLAUDE.md`, "No backwards compatibility"); the procedure below is the one that applies from the baseline on, and the SQLite half already protects a file.
 
 The rules the node keeps, whatever the database:
 
@@ -51,6 +51,14 @@ It takes the migration lock (a session advisory lock; another migrator is refuse
 
 The command prints what it applied and the database's versions at the end. A step that fails is a defect of the migration, not of your database: keep the output and stop; the database is as it was before that step.
 
+#### A data step, and the root key
+
+Most migrations are SQL. One that rewrites rows SQL cannot (a JSON shape, a backfill that computes a value) is a **data step**: a Go step the binary carries, listed in `--plan` as `data` with the sealed tables it may read. It runs in batches after the SQL before it, while nodes serve, and changes a row only if the row is still what it read, so a live writer's change is read again, not overwritten.
+
+- **It needs the root key when the database seals its content.** A data step that names a sealed table (the plan lists them) on a database whose content is sealed opens each value through the key source, which is the root key the nodes run with. Give `migrate` the same `--master-key-ref` (or the variable it names) the nodes have. Without it the run is refused before any step is applied, `conflict.migrate_needs_keys` (exit 5), naming the step and the tables: nothing has changed, give the key and rerun. A data step that names no sealed table, and any data step on a database that seals nothing, needs no key. A migration never makes, rotates or replaces a key, and changes no digest: those are `arbor admin recrypt`'s, a separate command and a separate run.
+- **It is resumable.** The step's cursor and lease are a record in the secret plane (`migrate-job.<store>.<version>`, a node record: no reference reads it, no secret is written under it), renewed at each batch. A run that is killed, or whose step fails, leaves the step's version row unfinished, so nodes refuse the database (`schema_behind` names the step) until `arbor admin migrate` is run again; it resumes at the cursor of the last saved batch, and the batch that was in flight is done again (a step is written to leave a finished row as it is). A run that dies without giving its lease back is followed by one that is refused, `conflict.migrate_running` (retryable), until the lease lapses (two minutes), and then resumes. The record is deleted when the step ends.
+- **The SQLite backup covers it.** A data step on a file is undone, as any step is, by the backup taken before the run.
+
 ### 4. Roll the nodes
 
 Start the new binary on one node, watch it (`/healthz`, the node's reflection, the logs), then replace the rest. Two releases may run on one database at once, **adjacent** schema releases only, never R and R+2. A node of the old release finds a database that is ahead of it and runs if every row above its version names a floor at or below its own release, and refuses with `schema_ahead`, naming the release to run, if not. That is how an expand migration is safe to apply before the fleet rolls, and why a rollback is cheap: stop the new binary and start the old one. The old node logs once that the database is ahead.
@@ -95,6 +103,10 @@ arbor admin migrate                 # the backup, then the steps
 - **`arbor dev watch`** migrates the project's local database (`~/.arbor/projects/<name>/arbor.db`) by itself at its start, after the same backup, and says so on stderr (the count of steps and the backup's path). It does it only for a database that is *behind*; one from a newer Arbor, one whose history is not this binary's, and a shape that differs are refused as any node refuses them (`arbor dev reset --yes` is the developer's way out of the last). A database already at the binary's version is not touched.
 - **Rebuilding a table.** SQLite cannot change a column's type or a constraint in place. A migration that must does it as `domain.TableRebuild` (create the new table, copy, drop the old one, rename, make the indexes again) in a data step, beside the Postgres `ALTER` in the migration's Postgres SQL. The runner turns foreign keys off for the step, checks them before the step commits and fails it (nothing applied) if a row lost its parent. The shape comparison against the head DDL is what proves a rebuild kept every column and index.
 
+## Archives
+
+An archive file (a closed session kept in the blob store) has a format version of its own, apart from the database's. A node reads every version from the baseline's (`archive.Baseline`) through a chain of line upgraders, so an upgrade never asks an operator to rewrite or purge an archive: a file a past release wrote imports and reads as the current one. A file **below** the baseline's version (written before the first production release) is refused, `conflict.archive_outdated`, and the session is purged as before. While nodes of two releases run on one database, the writer keeps to the version the older one reads (`arbor_migration_state`'s `archive_write_version`), so no file is written that a node of the fleet cannot read. **Not built yet:** the baseline is not cut (wave M8), so today the baseline and the current version are the same number and the chain has no link.
+
 ## What a failed upgrade looks like
 
 | the node or `migrate` says | it means | do |
@@ -108,4 +120,5 @@ arbor admin migrate                 # the backup, then the steps
 | `conflict.migrate_nodes_behind` | a contract step's floor is above a registered node's release (or the node reports none) | roll or stop the nodes it names, and rerun `--contract` (retryable) |
 | `conflict.migrate_nodes_running` | `--offline` and a node is registered | stop the fleet, wait for its connections to go, rerun (retryable) |
 | `conflict.migrate_running` | another migrator, or on SQLite a node, holds the lock | wait for the other, or stop the node, and rerun |
+| `conflict.migrate_needs_keys` | a data step reads sealed content and this run has no root key | give `migrate` the node's `--master-key-ref` and rerun: nothing was applied |
 | `limit.migrate_backup_space` | the disk cannot hold the SQLite backup | free the space, or `--no-backup --yes` |

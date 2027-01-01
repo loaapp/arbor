@@ -155,7 +155,7 @@ const NodeRecryptJobPrefix = "recrypt-job."
 
 // NodeSecretNames are the names the node keeps secrets under for itself in
 // the plane (the fleet's private keys, fleet-key.<kid> and fleet-key.active;
-// the coding host's key, coding-host-key; the environment's content mode, content-mode; a recrypt job's record, recrypt-job.<scope>). An entry that ends in "." is a
+// the coding host's key, coding-host-key; the environment's content mode, content-mode; a recrypt job's record, recrypt-job.<scope>; a migration's data step's cursor and lease, migrate-job.<store>.<version>). An entry that ends in "." is a
 // prefix, a name starting with it is reserved; any other entry is a name,
 // and it and the names under it ("coding-host-key.v2") are reserved. They
 // are a record kind of their own, never a secret a reference reads: no
@@ -163,7 +163,7 @@ const NodeRecryptJobPrefix = "recrypt-job."
 // A function, so no caller changes the set; a new reserved name is added
 // here and nowhere else.
 func NodeSecretNames() []string {
-	return []string{"fleet-key.", "coding-host-key", NodeContentModeName, NodeRecryptJobPrefix}
+	return []string{"fleet-key.", "coding-host-key", NodeContentModeName, NodeRecryptJobPrefix, NodeMigrateJobPrefix}
 }
 
 // NodeOwnedSecretName reports whether name is one the node keeps for

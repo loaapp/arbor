@@ -285,16 +285,33 @@ func foreignKeyCheck(ctx context.Context, tx *sql.Tx, m domain.Migration) error 
 // applyOutside is a non-transactional step: the unfinished row first (kept
 // if one is there), each statement as it is, the finished row last.
 func (b *MigrationBackend) applyOutside(ctx context.Context, step domain.MigrationStep) error {
-	r := step.Row
-	if _, err := b.db.ExecContext(ctx, `INSERT OR IGNORE INTO arbor_migration (store, version, name, checksum, kind, "floor", "release", started_at, applied_at, "binary") VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
-		r.Store, r.Version, r.Name, r.Checksum, string(r.Kind), r.Floor, r.Release, r.StartedAt.UnixMicro(), r.Binary); err != nil {
-		return fail(ctx, "sqlite migration: record the step as begun", err)
+	if err := b.BeginBackfill(ctx, step); err != nil {
+		return err
 	}
 	for _, stmt := range domain.SplitStatements(step.SQL) {
 		if _, err := b.db.ExecContext(ctx, stmt); err != nil {
 			return stepFail(ctx, step.Migration, err)
 		}
 	}
+	return b.FinishBackfill(ctx, step)
+}
+
+var _ domain.MigrationBackfillBackend = (*MigrationBackend)(nil)
+
+// BeginBackfill records the step as begun: its unfinished row, kept if one is
+// there (the resume of a step a run did not finish).
+func (b *MigrationBackend) BeginBackfill(ctx context.Context, step domain.MigrationStep) error {
+	r := step.Row
+	if _, err := b.db.ExecContext(ctx, `INSERT OR IGNORE INTO arbor_migration (store, version, name, checksum, kind, "floor", "release", started_at, applied_at, "binary") VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+		r.Store, r.Version, r.Name, r.Checksum, string(r.Kind), r.Floor, r.Release, r.StartedAt.UnixMicro(), r.Binary); err != nil {
+		return fail(ctx, "sqlite migration: record the step as begun", err)
+	}
+	return nil
+}
+
+// FinishBackfill records the step as finished.
+func (b *MigrationBackend) FinishBackfill(ctx context.Context, step domain.MigrationStep) error {
+	r := step.Row
 	tx, err := b.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fail(ctx, "sqlite migration: begin", err)

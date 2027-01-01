@@ -95,3 +95,37 @@ func TestTheLintersTablesAndColumnsAreOnesThatExist(t *testing.T) {
 		}
 	}
 }
+
+// unknownSealedTables are the tables a data step names as sealed that no
+// SealedTable describes: a typo the step's declaration would hide, since the
+// runner asks the key source for what the declaration says.
+func unknownSealedTables(ms []domain.Migration) []string {
+	known := map[string]bool{}
+	for _, st := range sealedTables() {
+		known[st.Name] = true
+	}
+	var out []string
+	for _, m := range ms {
+		if m.Backfill == nil {
+			continue
+		}
+		for _, name := range m.Backfill.Sealed {
+			if !known[name] {
+				out = append(out, m.Store+"/"+m.Name+": "+name)
+			}
+		}
+	}
+	return out
+}
+
+// Every data step of every store names sealed tables the recrypt knows. No
+// store has a data step before the baseline; the rule is proved on wrong ones.
+func TestEveryDataStepNamesSealedTablesThatExist(t *testing.T) {
+	assert.Empty(t, unknownSealedTables(schemaMigrations()))
+
+	step := func(sealed ...string) domain.Migration {
+		return domain.Migration{Store: "kernel", Name: "fill", Backfill: &domain.Backfill{Sealed: sealed}}
+	}
+	assert.Empty(t, unknownSealedTables([]domain.Migration{step("agent", "turn_step"), step()}))
+	assert.Equal(t, []string{"kernel/fill: agnt"}, unknownSealedTables([]domain.Migration{step("agent", "agnt")}))
+}

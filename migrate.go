@@ -8,10 +8,13 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/loaapp/arbor/domain"
+	secpg "github.com/loaapp/arbor/secrets/store/postgres"
+	secsqlite "github.com/loaapp/arbor/secrets/store/sqlite"
 	"github.com/loaapp/arbor/store/postgres"
 	"github.com/loaapp/arbor/store/sqlite"
 )
@@ -96,6 +99,14 @@ func WithMigrateContract() MigrateOption { return func(o *migrateOptions) { o.co
 // Postgres database no node is attached to (conflict.migrate_nodes_running
 // otherwise). It implies nothing about contract steps: --contract asks them.
 func WithMigrateOffline() MigrateOption { return func(o *migrateOptions) { o.offline = true } }
+
+// WithMigrateBatch is the most rows a data step reads in a batch (500 by
+// default) and how long a batch holds its job (two minutes by default, renewed
+// at each batch); zero keeps a default. The tests' seam: a small batch makes a
+// step that is killed in the middle of its table.
+func WithMigrateBatch(rows int, lease time.Duration) MigrateOption {
+	return func(o *migrateOptions) { o.limits.BackfillBudget, o.limits.BackfillLease = rows, lease }
+}
 
 // WithMigrateNodes is the nodes' source of a Postgres run in place of the
 // fleet's reflection and the database's connections: the tests' seam.
@@ -193,7 +204,7 @@ func MigrateReport(ctx context.Context, cfg Config, opts ...MigrateOption) (*dom
 		return nil, err
 	}
 	if path != "" {
-		return migrateSQLite(ctx, path, ms, o)
+		return migrateSQLite(ctx, cfg, path, ms, o)
 	}
 	pool, err := migratePool(ctx, pgURL)
 	if err != nil {
@@ -216,6 +227,13 @@ func MigrateReport(ctx context.Context, cfg Config, opts ...MigrateOption) (*dom
 		}
 		defer func() { _ = closeEph() }()
 		o.limits.Nodes = migrateNodeSource(pool, eph, o.clock)
+	}
+	o.limits.Backfill = func(ctx context.Context) (domain.BackfillServices, error) {
+		ss, err := secpg.New(ctx, pool)
+		if err != nil {
+			return domain.BackfillServices{}, err
+		}
+		return o.backfillServices(cfg, postgres.Conn(pool), ss)(ctx)
 	}
 	return domain.NewMigrator(postgres.NewMigrationBackend(pool), o.clock, o.binary, o.limits).Apply(ctx, ms)
 }
@@ -245,7 +263,7 @@ func kernelBootstrap(pool *pgxpool.Pool) func(ctx context.Context) error {
 // first and a disk without it refuses the run before a step. Only then is the
 // file opened for writing and the runner goes on. A run that fails after the
 // backup names it in its error. o.noBackup waives the copy.
-func migrateSQLite(ctx context.Context, path string, ms []domain.Migration, o migrateOptions) (*domain.MigrationReport, error) {
+func migrateSQLite(ctx context.Context, cfg Config, path string, ms []domain.Migration, o migrateOptions) (*domain.MigrationReport, error) {
 	if pid, running := sqlite.Running(path); running {
 		return nil, domain.MigrateRunning("a node holds " + path + ", pid " + itoa(pid))
 	}
@@ -257,6 +275,15 @@ func migrateSQLite(ctx context.Context, path string, ms []domain.Migration, o mi
 	o.limits.Chain = true
 	o.limits.AllowContract = o.contract
 	late := &lateSQLite{lock: sqlite.NewMigrationBackend(nil, path)}
+	// the data steps' services are made once the file is open, which the
+	// runner's bootstrap hook does after the backup
+	var services func(context.Context) (domain.BackfillServices, error)
+	o.limits.Backfill = func(ctx context.Context) (domain.BackfillServices, error) {
+		if services == nil {
+			return domain.BackfillServices{}, domain.Internal("migration: the database is not open yet", nil)
+		}
+		return services(ctx)
+	}
 	defer late.close()
 	var backup string
 	o.limits.Bootstrap = func(ctx context.Context) error {
@@ -274,9 +301,15 @@ func migrateSQLite(ctx context.Context, path string, ms []domain.Migration, o mi
 			return err
 		}
 		late.store, late.in = s, sqlite.NewMigrationBackend(s.DB(), path)
+		ss, err := secsqlite.New(s.DB())
+		if err != nil {
+			return err
+		}
+		services = o.backfillServices(cfg, sqlite.Conn(s.DB()), ss)
 		return nil
 	}
-	rep, err := domain.NewMigrator(late, o.clock, o.binary, o.limits).Apply(ctx, ms)
+	m := domain.NewMigrator(late, o.clock, o.binary, o.limits)
+	rep, err := m.Apply(ctx, ms)
 	if err != nil {
 		return rep, namingTheBackup(err, backup)
 	}
@@ -328,7 +361,10 @@ type lateSQLite struct {
 	store *sqlite.Store
 }
 
-var _ domain.MigrationBackend = (*lateSQLite)(nil)
+var (
+	_ domain.MigrationBackend         = (*lateSQLite)(nil)
+	_ domain.MigrationBackfillBackend = (*lateSQLite)(nil)
+)
 
 func (l *lateSQLite) close() {
 	if l.store != nil {
@@ -366,6 +402,22 @@ func (l *lateSQLite) Ensure(ctx context.Context) error {
 	}
 	return in.Ensure(ctx)
 }
+func (l *lateSQLite) BeginBackfill(ctx context.Context, step domain.MigrationStep) error {
+	in, err := l.open()
+	if err != nil {
+		return err
+	}
+	return in.BeginBackfill(ctx, step)
+}
+
+func (l *lateSQLite) FinishBackfill(ctx context.Context, step domain.MigrationStep) error {
+	in, err := l.open()
+	if err != nil {
+		return err
+	}
+	return in.FinishBackfill(ctx, step)
+}
+
 func (l *lateSQLite) Apply(ctx context.Context, step domain.MigrationStep) error {
 	in, err := l.open()
 	if err != nil {

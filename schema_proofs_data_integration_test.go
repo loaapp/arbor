@@ -65,3 +65,13 @@ func TestDataSurvivesAMigrationOnPostgres(t *testing.T) {
 func TestSealedDataSurvivesAMigrationOnPostgres(t *testing.T) {
 	assert.Empty(t, dataProblems(t, postgresProofDB(t), true, fixtureMigration()))
 }
+
+// The data step of M7 (migrate_backfill_sealed_test.go) on a Postgres database
+// a node sealed: the same proof, the same step, Postgres's casts and numbering.
+func TestASealedDataStepKeepsDigestsKeysAndRecryptStatusOnPostgres(t *testing.T) {
+	sealedStepHolds(t, postgresProofDB(t))
+}
+
+func TestADataStepOnAClearDatabaseNeedsNoKeysOnPostgres(t *testing.T) {
+	clearStepHolds(t, postgresProofDB(t))
+}

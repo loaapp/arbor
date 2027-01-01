@@ -82,6 +82,13 @@ type Migration struct {
 	// Data is a step that SQL cannot make; it runs in the SQL's
 	// transaction, after the SQL. Not with NonTransactional.
 	Data func(ctx context.Context, tx MigrationTx) error
+	// Backfill is a data step that works in batches, resumable by a cursor
+	// kept in the secret plane, through the run's key source where it touches
+	// a sealed table (design §7). It is the whole of its migration: its SQL
+	// holds no statement (the DDL it needs is an earlier expand step's), and
+	// it is neither NonTransactional nor beside a Data step. Its row is
+	// written unfinished before the first batch and finished after the last.
+	Backfill *Backfill
 	// NonTransactional is a step that cannot run in a transaction (CREATE
 	// INDEX CONCURRENTLY). It must be idempotent: it is recorded unfinished
 	// before it runs, and the next migrate runs it again.
@@ -120,6 +127,13 @@ func (m Migration) Checksum() string {
 		fmt.Fprintf(h, "%s\x00%d\x00%s\x00", d, len(m.SQL[d]), m.SQL[d])
 	}
 	fmt.Fprintf(h, "nontx=%t", m.NonTransactional)
+	if m.Backfill != nil {
+		// a Go step's code is not in its checksum; the tables it may read
+		// sealed are, so a reviewed step cannot widen them unseen
+		sealed := append([]string(nil), m.Backfill.Sealed...)
+		sort.Strings(sealed)
+		fmt.Fprintf(h, "backfill=%s", strings.Join(sealed, ","))
+	}
 	if m.ArchiveWrite != 0 {
 		fmt.Fprintf(h, "archive-write=%d", m.ArchiveWrite)
 	}
@@ -152,11 +166,28 @@ func ValidateMigrations(ms []Migration) error {
 				return Internal(fmt.Sprintf("migration %s/%d (%s): no %s SQL; both drivers are required", m.Store, m.Version, m.Name, d), nil)
 			}
 		}
-		empty := true
+		empty, statements := true, false
 		for _, s := range m.SQL {
 			if strings.TrimSpace(s) != "" {
 				empty = false
 			}
+			if len(SplitStatements(s)) > 0 {
+				statements = true
+			}
+		}
+		if m.Backfill != nil {
+			if m.Backfill.Step == nil {
+				return Internal(fmt.Sprintf("migration %s/%d (%s): a backfill has no step", m.Store, m.Version, m.Name), nil)
+			}
+			if m.NonTransactional || m.Data != nil || statements {
+				return Internal(fmt.Sprintf("migration %s/%d (%s): a backfill is the whole of its migration: no SQL statement, no data step, not non-transactional (its DDL is an earlier expand step's)", m.Store, m.Version, m.Name), nil)
+			}
+			for _, t := range m.Backfill.Sealed {
+				if strings.TrimSpace(t) == "" {
+					return Internal(fmt.Sprintf("migration %s/%d (%s): a backfill names an empty sealed table", m.Store, m.Version, m.Name), nil)
+				}
+			}
+			continue
 		}
 		if empty && m.Data == nil {
 			return Internal(fmt.Sprintf("migration %s/%d (%s): no SQL and no data step", m.Store, m.Version, m.Name), nil)
@@ -348,6 +379,9 @@ type PlanStepView struct {
 	SQL              string `json:"sql"`
 	NonTransactional bool   `json:"non_transactional,omitempty"`
 	DataStep         bool   `json:"data_step,omitempty"`
+	// SealedTables are the tables a data step may read sealed (its key
+	// source is the run's).
+	SealedTables []string `json:"sealed_tables,omitempty"`
 }
 
 // PlanStoreView is one store of a plan.
@@ -373,11 +407,11 @@ func (p *MigrationPlan) View() PlanView {
 		sv := PlanStoreView{Store: s.Store, Found: s.Current, Wanted: s.Head, Ahead: s.Ahead, Steps: []PlanStepView{}}
 		for i, m := range s.Steps {
 			sv.Steps = append(sv.Steps, PlanStepView{Version: m.Version, Name: m.Name, Kind: m.Kind, Release: m.Release, Floor: m.Floor, Resume: i == 0 && s.Resume,
-				SQL: m.SQL[p.Driver], NonTransactional: m.NonTransactional, DataStep: m.Data != nil})
+				SQL: m.SQL[p.Driver], NonTransactional: m.NonTransactional, DataStep: m.Data != nil || m.Backfill != nil, SealedTables: backfillSealed(m)})
 		}
 		for _, m := range s.Deferred {
 			sv.Steps = append(sv.Steps, PlanStepView{Version: m.Version, Name: m.Name, Kind: m.Kind, Release: m.Release, Floor: m.Floor, Deferred: true,
-				SQL: m.SQL[p.Driver], NonTransactional: m.NonTransactional, DataStep: m.Data != nil})
+				SQL: m.SQL[p.Driver], NonTransactional: m.NonTransactional, DataStep: m.Data != nil || m.Backfill != nil, SealedTables: backfillSealed(m)})
 		}
 		v.Stores = append(v.Stores, sv)
 	}
@@ -467,6 +501,15 @@ type MigrateOptions struct {
 	// reflection, a Postgres connection's application name); nil where no
 	// node can be running beside the migrator (SQLite holds the file's lock).
 	Nodes NodeSource
+	// Backfill hands the data steps their services (the database, the
+	// register of their jobs, the key source's cipher) once a run has a data
+	// step to apply; nil where the run has none (a plan builds nothing).
+	// BackfillBudget is the most rows a batch reads (500 by default) and
+	// BackfillLease how long a batch holds its job (2 minutes, renewed at
+	// each batch).
+	Backfill       func(ctx context.Context) (BackfillServices, error)
+	BackfillBudget int
+	BackfillLease  time.Duration
 }
 
 func (o MigrateOptions) withDefaults() MigrateOptions {
@@ -478,6 +521,12 @@ func (o MigrateOptions) withDefaults() MigrateOptions {
 	}
 	if o.StatementTimeout <= 0 {
 		o.StatementTimeout = 30 * time.Minute
+	}
+	if o.BackfillBudget <= 0 {
+		o.BackfillBudget = 500
+	}
+	if o.BackfillLease <= 0 {
+		o.BackfillLease = 2 * time.Minute
 	}
 	return o
 }
@@ -634,6 +683,10 @@ func (m *Migrator) Apply(ctx context.Context, ms []Migration) (*MigrationReport,
 	if err != nil {
 		return nil, err
 	}
+	svc, err := m.backfillServices(ctx, p)
+	if err != nil {
+		return nil, err
+	}
 	report := &MigrationReport{}
 	driver := m.backend.Driver()
 	for _, s := range p.Stores {
@@ -653,18 +706,23 @@ func (m *Migrator) Apply(ctx context.Context, ms []Migration) (*MigrationReport,
 					row.StartedAt = r.StartedAt
 				}
 			}
-			if !mig.NonTransactional {
+			if !mig.NonTransactional && mig.Backfill == nil {
 				row.AppliedAt = m.clock.Now()
 			}
-			err := m.backend.Apply(ctx, MigrationStep{
+			ms := MigrationStep{
 				Migration: mig, SQL: text, Row: row,
 				Timeouts: MigrationTimeouts{Lock: m.opts.LockTimeout, Statement: m.opts.StatementTimeout},
 				Now:      m.clock.Now,
-			})
+			}
+			if mig.Backfill != nil {
+				err = m.applyBackfill(ctx, svc, mig, ms)
+			} else {
+				err = m.backend.Apply(ctx, ms)
+			}
 			if err != nil {
 				return report, fmt.Errorf("migrate %s %d %s: %w", mig.Store, mig.Version, mig.Name, err)
 			}
-			if mig.NonTransactional {
+			if mig.NonTransactional || mig.Backfill != nil {
 				row.AppliedAt = m.clock.Now()
 			}
 			report.Applied = append(report.Applied, row)

@@ -276,6 +276,47 @@ func (b *MigrationBackend) Apply(ctx context.Context, step domain.MigrationStep)
 	return nil
 }
 
+var _ domain.MigrationBackfillBackend = (*MigrationBackend)(nil)
+
+// BeginBackfill records a data step in batches as begun: its unfinished row,
+// kept if one is there.
+func (b *MigrationBackend) BeginBackfill(ctx context.Context, step domain.MigrationStep) error {
+	d := b.db
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return domain.Unavailable("migration step", err)
+	}
+	if err := d.take("BeginBackfill"); err != nil {
+		return err
+	}
+	key := rowKey(step.Row.Store, step.Row.Version)
+	if _, ok := d.rows[key]; !ok {
+		unfinished := step.Row
+		unfinished.AppliedAt = time.Time{}
+		d.rows[key] = unfinished
+	}
+	return nil
+}
+
+// FinishBackfill records the step as finished.
+func (b *MigrationBackend) FinishBackfill(ctx context.Context, step domain.MigrationStep) error {
+	d := b.db
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return domain.Unavailable("migration step", err)
+	}
+	if err := d.take("FinishBackfill"); err != nil {
+		return err
+	}
+	done := step.Row
+	done.AppliedAt = step.Now()
+	d.rows[rowKey(done.Store, done.Version)] = done
+	d.noteRelease(done)
+	return nil
+}
+
 func (d *MigrationDatabase) noteRelease(r domain.MigrationRow) {
 	if r.Release != "" {
 		d.state[domain.MigrationStateRelease] = r.Release

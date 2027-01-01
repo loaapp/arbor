@@ -130,7 +130,7 @@ func TestGolden(t *testing.T) {
 	require.NoError(t, err)
 	lines, err := io.ReadAll(gz)
 	require.NoError(t, err)
-	path := filepath.Join("testdata", "golden.jsonl")
+	path := filepath.Join("testdata", fmt.Sprintf("golden-v%d.jsonl", archive.Version))
 	if os.Getenv("ARBOR_WRITE_GOLDEN") != "" {
 		require.NoError(t, os.WriteFile(path, lines, 0o644))
 	}
@@ -225,7 +225,7 @@ func TestAVersionMismatchIsATypedError(t *testing.T) {
 // golden file's, the same file written as another version, and refuses what
 // is no archive of this format or whose actor lines are not JSON.
 func TestActorIDsAreReadFromAnyVersion(t *testing.T) {
-	golden, err := os.ReadFile(filepath.Join("testdata", "golden.jsonl"))
+	golden, err := os.ReadFile(filepath.Join("testdata", fmt.Sprintf("golden-v%d.jsonl", archive.Version)))
 	require.NoError(t, err)
 	var want []string
 	for _, l := range bytes.Split(golden, []byte("\n")) {

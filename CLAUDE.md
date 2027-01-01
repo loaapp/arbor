@@ -14,7 +14,7 @@ cmd/arbor/            main: cli.Main(os.Args[1:], arbor.WithDocs(docs.FS())) (th
 domain/               entities, abstractions, validation, identity/authz, contract suites (coordtest, ephemeraltest, artifacttest). Imports nothing of ours,
                       reads nothing of the process (no os) and has no exported package variable (a default is a function);
                       domain/check.go is the consistency checker's vocabulary (CheckFinding, the checks of one session's rows);
-                      domain/migration.go is the production migration path's runner (docs/2026-12-29-design-migrations.md, waves M1, M3, M4, M5 and M6):
+                      domain/migration.go is the production migration path's runner (docs/2026-12-29-design-migrations.md, waves M1, M3, M4, M5, M6 and M7):
                       Migration (one numbered, up-only step of one store, per driver, a checksum), Migrator (Plan reads and writes
                       nothing; Apply takes the lock, runs the bootstrap hook, makes the version table and applies each store's missing
                       steps in order; Check), MigrationBackend (its database's side: Lock, Rows, State, Ensure, Apply; implemented by
@@ -44,6 +44,17 @@ domain/               entities, abstractions, validation, identity/authz, contra
                       the step's floor (conflict.migrate_nodes_behind); Offline asks no node at all (migrate_nodes_running); the
                       archive write version (Migration.ArchiveWrite, `-- archive-write: N`, the state key archive_write_version,
                       Migrator.ArchiveWriteVersion, archive.NewWriterAt);
+                      data steps (M7, domain/migration_backfill.go): Migration.Backfill, a Go step in batches by a cursor (its row
+                      written unfinished before the first batch and applied after the last, so a killed run is a
+                      schema_behind that `migrate` resumes), its SQL holding no statement; it reads and writes sealed content only
+                      through BackfillBatch.Rewrite (the run's key source, a value opened under the scope it names and sealed under that
+                      scope's current version: a migration never makes, rotates or replaces a key) and writes only through
+                      BackfillBatch.Swap (an UPDATE naming the text it read: the recrypt plane's compare-and-set); the tables it
+                      may read sealed are named in Backfill.Sealed and are in its checksum; a run whose database seals and that has
+                      no key source is refused before any step, conflict.migrate_needs_keys (MigrateNeedsKeys); its cursor and lease
+                      are the node record migrate-job.<store>.<version> (MigrationJob, MigrationJobRegister, MigrationJobName,
+                      MigrateOptions.Backfill|BackfillBudget|BackfillLease, BackfillServices), migratetest.MemRegister and
+                      ItemsHistory/UpperStep its fixtures;
                       domain/coordtest/stress adds its checks to a sequential run by Budget.Consistency, off, set by no
                       environment variable
 usecase/              use cases (commands and queries); imports domain, catalog, directory, telemetry (the metric samples) and jsonmerge (the step drawer's state diff);
@@ -322,7 +333,7 @@ secrets/              the secret plane, a third plane beside the catalog and the
                       store/memory|sqlite|postgres on the node's handle and the suite storetest; secrets.Plane (every
                       value sealed by the node's domain.Cipher under its scope; put, put at a version (PutIf: 0 if
                       absent, one winner), rotate with a grace, erase); the node's own records (the kind KindNode, at the
-                      environment scope: the names domain.NodeSecretNames lists, fleet-key.*, coding-host-key, content-mode and recrypt-job.*, put and read
+                      environment scope: the names domain.NodeSecretNames lists, fleet-key.*, coding-host-key, content-mode, recrypt-job.* and migrate-job.*, put and read
                       through Plane.NodePutIf and NodeValue, never a secret a reference reads: a reference naming one is refused at
                       its resolution (secrets.ResolveRef) and by every writer of a configuration value (domain.CheckNoNodeSecretRef), and no secret is written under one at any scope);
                       secrets.Chain, the node's SecretResolver (participant, partition, app, environment by
@@ -546,7 +557,13 @@ store/redis/          EphemeralStore implementation (targets MemoryDB in prod: c
                       replies unread); the node reaches it through redis_spec.go (a host:port, or a redis:// or rediss:// URL with a user, a CA file and a ${NAME} password reference, never a literal password: docs/model.md "The node's connection to Redis")
 store/localfs/        ArtifactStore on a local directory (S3 stand-in); PutNamed and GetRange (a ranged read) beside Put and Get
 archive/              the archive file of a closed session (docs/2026-10-04-design-archive.md §2): gzip JSON Lines with a versioned
-                      header, a streaming writer and reader over domain's rows; imports domain only
+                      header, a streaming writer and reader over domain's rows; imports domain only. The reader of Version reads every
+                      version from Baseline by a chain of line upgraders (Chain, Upgrader, CurrentChain: one function per bump, a line's record
+                      as its members' bytes, applied as the line is read; a version below Baseline or above Version is a VersionError,
+                      conflict.archive_outdated, the one place the old rule's refusal survives). Baseline is Version until the production baseline is
+                      cut (M8), so the chain has no link yet; a bump from then on adds an upgrader from the version it leaves and a
+                      testdata/golden-v<N>.jsonl for the version it makes, and a released version's golden is never rewritten
+                      (TestTheCurrentChainIsWholeAndEveryVersionHasItsGolden); until then a bump rewrites the golden under its new name
 httpapi/              REST + SSE; exports the edge's envelope and stream (WriteError, StatusOf, WriteJSON, DecodeJSON,
                       NewSSE), the edge's own and nodemod's, and each route's body as a view (StatsView, LedgerView, ...);
                       the consistency checker's two admin reads, GET /v1/admin/check and POST /v1/admin/check/residue (admin:read,
