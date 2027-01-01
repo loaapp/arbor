@@ -94,8 +94,9 @@ func TestAdminMigratePlanWritesNothing(t *testing.T) {
 	assert.False(t, plan.Empty)
 	require.Len(t, plan.Stores, 1)
 	assert.Equal(t, domain.PlanStoreView{Store: "synth", Found: 1, Wanted: 3, Steps: []domain.PlanStepView{
-		{Version: 2, Name: "add_note", Kind: domain.MigrationExpand, SQL: "ALTER TABLE synth_item ADD COLUMN note TEXT;"},
-		{Version: 3, Name: "index_note", Kind: domain.MigrationExpand, SQL: "CREATE INDEX synth_item_note_idx ON synth_item (note);"},
+		// a step says the release it belongs to and its floor (wave M6)
+		{Version: 2, Name: "add_note", Kind: domain.MigrationExpand, Release: "v0.0.2", Floor: "v0.0.1", SQL: "ALTER TABLE synth_item ADD COLUMN note TEXT;"},
+		{Version: 3, Name: "index_note", Kind: domain.MigrationExpand, Release: "v0.0.2", Floor: "v0.0.1", SQL: "CREATE INDEX synth_item_note_idx ON synth_item (note);"},
 	}}, plan.Stores[0])
 	assert.Equal(t, before, fileHash(t, path), "the file is byte for byte what it was")
 	assert.Equal(t, listing, dirListing(t, dir))
@@ -296,4 +297,64 @@ func migrationRowsOf(t *testing.T, path string) []domain.MigrationRow {
 		return nil
 	}
 	return rows
+}
+
+// A contract step is its own flag (wave M6): without --contract a run applies
+// what comes before it and says the rest is deferred, and the database is
+// still at a version this binary runs on.
+func TestAdminMigrateLeavesAContractStepForItsFlag(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "arbor.db")
+	require.NoError(t, runMigrate(t, path, migratetest.SynthFleet()[:2]).err)
+
+	plan := runMigrate(t, path, migratetest.SynthFleet(), "--plan")
+	require.NoError(t, plan.err)
+	assert.Contains(t, plan.out, "deferred 3 drop_note (contract)")
+	assert.NotContains(t, plan.out, "nothing to apply", "a deferred step is not nothing")
+
+	var pv domain.PlanView
+	js := runMigrate(t, path, migratetest.SynthFleet(), "--plan", "--json")
+	require.NoError(t, js.err)
+	require.NoError(t, json.Unmarshal([]byte(js.out), &pv), js.out)
+	step := pv.Stores[0].Steps[0]
+	assert.True(t, step.Deferred)
+	assert.Equal(t, "v0.0.3", step.Release)
+	assert.Equal(t, "v0.0.2", step.Floor)
+
+	run := runMigrate(t, path, migratetest.SynthFleet())
+	require.NoError(t, run.err)
+	assert.Contains(t, run.out, "deferred synth 3 drop_note (contract)")
+	assert.Contains(t, run.out, "--contract")
+	var rep domain.ReportView
+	js = runMigrate(t, path, migratetest.SynthFleet(), "--json")
+	require.NoError(t, js.err)
+	require.NoError(t, json.Unmarshal([]byte(js.out), &rep), js.out)
+	require.Len(t, rep.Deferred, 1)
+	assert.Equal(t, 3, rep.Deferred[0].Version)
+
+	check := runMigrate(t, path, migratetest.SynthFleet(), "--check")
+	require.NoError(t, check.err, "a contract to come is not a database behind")
+
+	done := runMigrate(t, path, migratetest.SynthFleet(), "--contract")
+	require.NoError(t, done.err)
+	assert.Contains(t, done.out, "applied synth 3 drop_note (contract)")
+	assert.NotContains(t, done.out, "deferred")
+}
+
+// SQLite chains through every release in one run: a file has no fleet.
+func TestAdminMigrateOnSQLiteChainsThroughReleases(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "arbor.db")
+	require.NoError(t, runMigrate(t, path, migratetest.SynthFleet()[:1]).err)
+	r := runMigrate(t, path, migratetest.SynthFleet(), "--contract")
+	require.NoError(t, r.err, "two releases past the database, in one run")
+	assert.Contains(t, r.out, "applied synth 2 add_note")
+	assert.Contains(t, r.out, "applied synth 3 drop_note")
+}
+
+func TestAdminMigrateContractAndOfflineAreNotForCheck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "arbor.db")
+	for _, flag := range []string{"--contract", "--offline"} {
+		r := runMigrate(t, path, migratetest.SynthFleet(), "--check", flag)
+		require.Error(t, r.err, flag)
+		assert.Equal(t, 2, r.exit(), flag)
+	}
 }

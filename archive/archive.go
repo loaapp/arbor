@@ -112,8 +112,28 @@ type Writer struct {
 	err  error
 }
 
-// NewWriter starts an archive of session s read at head on w.
+// NewWriter starts an archive of session s read at head on w, in the format
+// this package writes (Version).
 func NewWriter(w io.Writer, s domain.Session, head int64) (*Writer, error) {
+	return NewWriterAt(w, s, head, Version)
+}
+
+// ErrNoWriter is the refusal to write a format version this package has no
+// writer for: NewWriterAt's answer to a version older than Version.
+var ErrNoWriter = errors.New("archive: no writer for that format version")
+
+// NewWriterAt is NewWriter for the format version a fleet in the middle of an
+// upgrade writes (the archive write version, domain.Migrator.ArchiveWriteVersion,
+// docs/2026-12-29-design-migrations.md §6): while a node of the previous
+// release runs, a file it could not read is not written, so the release that
+// bumps Version keeps the version it wrote before, in a downgrader this
+// package then holds. None exists yet (Version 24 is the first a downgrader
+// could be asked for), so any other version is ErrNoWriter: the node is
+// refused at the write, not handed a file half of the fleet cannot read.
+func NewWriterAt(w io.Writer, s domain.Session, head int64, version int) (*Writer, error) {
+	if version != Version {
+		return nil, fmt.Errorf("%w: %d (this package writes %d)", ErrNoWriter, version, Version)
+	}
 	gz, err := gzip.NewWriterLevel(w, gzip.BestCompression)
 	if err != nil {
 		return nil, err

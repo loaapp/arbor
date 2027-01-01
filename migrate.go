@@ -35,6 +35,14 @@ type migrateOptions struct {
 	// how the room for it is asked (nil: the filesystem's).
 	noBackup  bool
 	freeSpace sqlite.FreeSpace
+	// contract is --contract: a contract step is applied (after the nodes'
+	// check on Postgres); offline is --offline: the chain across releases,
+	// on a database no node is attached to.
+	contract, offline bool
+	// nodes replaces the nodes' sources on Postgres: the tests' seam.
+	nodes domain.NodeSource
+	// env reads the Redis password's reference for the fleet's source.
+	env func(string) (string, bool)
 }
 
 // MigrateOption changes what Migrate and MigratePlan run: the tests' seam
@@ -74,6 +82,31 @@ func WithMigrateNoBackup() MigrateOption { return func(o *migrateOptions) { o.no
 // bytes in a directory. The tests' seam (a full disk).
 func WithMigrateFreeSpace(f func(dir string) (uint64, error)) MigrateOption {
 	return func(o *migrateOptions) { o.freeSpace = f }
+}
+
+// WithMigrateContract lets a run apply the contract steps of the history
+// (`arbor admin migrate --contract`): without it a store's steps stop before
+// its first contract step and the rest are left, reported as deferred. On
+// Postgres a contract step is applied only when no node registered on the
+// database is older than its floor (conflict.migrate_nodes_behind).
+func WithMigrateContract() MigrateOption { return func(o *migrateOptions) { o.contract = true } }
+
+// WithMigrateOffline is `arbor admin migrate --offline`: the run may apply
+// the migrations of several releases in one go, as SQLite's always may, on a
+// Postgres database no node is attached to (conflict.migrate_nodes_running
+// otherwise). It implies nothing about contract steps: --contract asks them.
+func WithMigrateOffline() MigrateOption { return func(o *migrateOptions) { o.offline = true } }
+
+// WithMigrateNodes is the nodes' source of a Postgres run in place of the
+// fleet's reflection and the database's connections: the tests' seam.
+func WithMigrateNodes(n domain.NodeSource) MigrateOption {
+	return func(o *migrateOptions) { o.nodes = n }
+}
+
+// WithMigrateEnv is how the run reads the environment (the Redis password's
+// reference); the tests' seam.
+func WithMigrateEnv(f func(string) (string, bool)) MigrateOption {
+	return func(o *migrateOptions) { o.env = f }
 }
 
 // history is the list the run applies: the options' or the stores', limited
@@ -162,15 +195,27 @@ func MigrateReport(ctx context.Context, cfg Config, opts ...MigrateOption) (*dom
 	if path != "" {
 		return migrateSQLite(ctx, path, ms, o)
 	}
-	pool, err := postgres.NewPool(ctx, pgURL)
+	pool, err := migratePool(ctx, pgURL)
 	if err != nil {
-		return nil, domain.Unavailable("postgres connect", err)
+		return nil, err
 	}
 	defer pool.Close()
 	if o.store != "" && o.store != "kernel" {
 		o.limits.Bootstrap = nil // another store's run does not touch the kernel's SQL
 	} else {
 		o.limits.Bootstrap = kernelBootstrap(pool)
+	}
+	o.limits.AllowContract = o.contract
+	o.limits.Offline = o.offline
+	o.limits.Nodes = o.nodes
+	if o.limits.Nodes == nil {
+		var closeEph func() error
+		eph, closeEph, err := migrateEphemeral(ctx, cfg, o.env)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = closeEph() }()
+		o.limits.Nodes = migrateNodeSource(pool, eph, o.clock)
 	}
 	return domain.NewMigrator(postgres.NewMigrationBackend(pool), o.clock, o.binary, o.limits).Apply(ctx, ms)
 }
@@ -207,6 +252,10 @@ func migrateSQLite(ctx context.Context, path string, ms []domain.Migration, o mi
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, domain.Unavailable("create data dir", err)
 	}
+	// no fleet can share the file (the node's lock), so nothing skews: the
+	// chain through every release between is allowed (design §8)
+	o.limits.Chain = true
+	o.limits.AllowContract = o.contract
 	late := &lateSQLite{lock: sqlite.NewMigrationBackend(nil, path)}
 	defer late.close()
 	var backup string
@@ -355,6 +404,8 @@ func MigratePlan(ctx context.Context, cfg Config, opts ...MigrateOption) (*domai
 		return nil, err
 	}
 	if path != "" {
+		o.limits.Chain = true // as the run: a file has no fleet
+		o.limits.AllowContract = o.contract
 		if _, err := os.Stat(path); err != nil {
 			return domain.NewMigrator(absentBackend{domain.DriverSQLite}, o.clock, o.binary, o.limits).Plan(ctx, ms)
 		}
@@ -365,11 +416,22 @@ func MigratePlan(ctx context.Context, cfg Config, opts ...MigrateOption) (*domai
 		defer func() { _ = s.Close() }()
 		return domain.NewMigrator(sqlite.NewMigrationBackend(s.DB(), path), o.clock, o.binary, o.limits).Plan(ctx, ms)
 	}
-	pool, err := postgres.NewPool(ctx, pgURL)
+	pool, err := migratePool(ctx, pgURL)
 	if err != nil {
-		return nil, domain.Unavailable("postgres connect", err)
+		return nil, err
 	}
 	defer pool.Close()
+	o.limits.AllowContract = o.contract
+	o.limits.Offline = o.offline
+	o.limits.Nodes = o.nodes
+	if o.limits.Nodes == nil && (o.contract || o.offline) {
+		eph, closeEph, err := migrateEphemeral(ctx, cfg, o.env)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = closeEph() }()
+		o.limits.Nodes = migrateNodeSource(pool, eph, o.clock)
+	}
 	return domain.NewMigrator(postgres.NewMigrationBackend(pool), o.clock, o.binary, o.limits).Plan(ctx, ms)
 }
 
@@ -409,4 +471,37 @@ func (absentBackend) Ensure(context.Context) error {
 }
 func (absentBackend) Apply(context.Context, domain.MigrationStep) error {
 	return domain.Internal("migration: there is no database to write", nil)
+}
+
+// migratePool is the Postgres pool of a migrate, named so the node check
+// never counts it as a node.
+func migratePool(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	cfg, err := postgres.ParsePoolConfig(url)
+	if err != nil {
+		return nil, domain.Unavailable("postgres connect", err)
+	}
+	cfg.ConnConfig.RuntimeParams["application_name"] = migrateAppName
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, domain.Unavailable("postgres connect", err)
+	}
+	return pool, nil
+}
+
+// migrateEphemeral opens the ephemeral store the fleet's reflection is in,
+// when the configuration has a Redis one; nil (and a no-op closer) when not:
+// the database's own connections are then the only source.
+func migrateEphemeral(ctx context.Context, cfg Config, lookup func(string) (string, bool)) (domain.EphemeralStore, func() error, error) {
+	_, eph := cfg.storeSpecs()
+	if !(strings.HasPrefix(eph, "redis:") || strings.HasPrefix(eph, "rediss://")) || eph == "redis:" {
+		return nil, func() error { return nil }, nil
+	}
+	if lookup == nil {
+		lookup = processEnv
+	}
+	s, closer, err := openRedisSpec(ctx, "ephemeral", eph, lookup, redisPools{Readers: 1}, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s, closer, nil
 }

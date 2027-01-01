@@ -86,6 +86,13 @@ type Migration struct {
 	// INDEX CONCURRENTLY). It must be idempotent: it is recorded unfinished
 	// before it runs, and the next migrate runs it again.
 	NonTransactional bool
+	// ArchiveWrite, when set, is the archive format version the nodes write
+	// once this migration is applied (design §9): an expand of the release that
+	// bumps the format keeps the previous version, and the next release's
+	// contract names the new one. The runner keeps the newest applied one in
+	// arbor_migration_state (MigrationStateArchiveWrite); it is in the SQL's
+	// header (`-- archive-write: 24`), so the checksum covers it.
+	ArchiveWrite int
 }
 
 // MigrationTx is what a Data step may do to the database it runs in.
@@ -113,6 +120,9 @@ func (m Migration) Checksum() string {
 		fmt.Fprintf(h, "%s\x00%d\x00%s\x00", d, len(m.SQL[d]), m.SQL[d])
 	}
 	fmt.Fprintf(h, "nontx=%t", m.NonTransactional)
+	if m.ArchiveWrite != 0 {
+		fmt.Fprintf(h, "archive-write=%d", m.ArchiveWrite)
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -244,12 +254,29 @@ type StorePlan struct {
 	// within its floor (Open only; Floor is the highest floor it records).
 	Ahead bool
 	Floor string
+	// Deferred are the steps left for a run that asks for contract steps
+	// (--contract): the store's steps from its first contract step on. On
+	// Open, a store whose every missing step is a contract step is not
+	// behind: the binary does not use what the step removes, and the steps
+	// are ContractPending.
+	Deferred        []Migration
+	ContractPending bool
 }
 
 // MigrationPlan is what Apply would do.
 type MigrationPlan struct {
 	Driver string
 	Stores []StorePlan
+}
+
+// HasDeferred reports whether a contract step waits for --contract.
+func (p *MigrationPlan) HasDeferred() bool {
+	for _, s := range p.Stores {
+		if len(s.Deferred) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // Empty reports whether nothing is to be applied.
@@ -280,6 +307,14 @@ func (p *MigrationPlan) Text() string {
 				}
 			}
 		}
+		for _, m := range s.Deferred {
+			fmt.Fprintf(&b, "  deferred %d %s (%s): needs --contract, and every node on the release it names\n", m.Version, m.Name, m.Kind)
+			if m.SQL[p.Driver] != "" {
+				for _, line := range strings.Split(strings.TrimRight(m.SQL[p.Driver], "\n"), "\n") {
+					b.WriteString("    " + line + "\n")
+				}
+			}
+		}
 	}
 	return b.String()
 }
@@ -294,6 +329,8 @@ type MigrationReport struct {
 	Applied []MigrationRow
 	// Stores is what the database holds after the run, store by store.
 	Stores []StoreVersion
+	// Deferred are the contract steps the run left for --contract.
+	Deferred []MigrationRow
 }
 
 // PlanStepView is one migration of a plan as `arbor admin migrate --plan
@@ -302,7 +339,11 @@ type PlanStepView struct {
 	Version int           `json:"version"`
 	Name    string        `json:"name"`
 	Kind    MigrationKind `json:"kind"`
+	Release string        `json:"release,omitempty"`
+	Floor   string        `json:"floor,omitempty"`
 	Resume  bool          `json:"resume,omitempty"`
+	// Deferred is a contract step a run without --contract leaves.
+	Deferred bool `json:"deferred,omitempty"`
 	// SQL is the step's text for the database's driver.
 	SQL              string `json:"sql"`
 	NonTransactional bool   `json:"non_transactional,omitempty"`
@@ -331,7 +372,11 @@ func (p *MigrationPlan) View() PlanView {
 	for _, s := range p.Stores {
 		sv := PlanStoreView{Store: s.Store, Found: s.Current, Wanted: s.Head, Ahead: s.Ahead, Steps: []PlanStepView{}}
 		for i, m := range s.Steps {
-			sv.Steps = append(sv.Steps, PlanStepView{Version: m.Version, Name: m.Name, Kind: m.Kind, Resume: i == 0 && s.Resume,
+			sv.Steps = append(sv.Steps, PlanStepView{Version: m.Version, Name: m.Name, Kind: m.Kind, Release: m.Release, Floor: m.Floor, Resume: i == 0 && s.Resume,
+				SQL: m.SQL[p.Driver], NonTransactional: m.NonTransactional, DataStep: m.Data != nil})
+		}
+		for _, m := range s.Deferred {
+			sv.Steps = append(sv.Steps, PlanStepView{Version: m.Version, Name: m.Name, Kind: m.Kind, Release: m.Release, Floor: m.Floor, Deferred: true,
 				SQL: m.SQL[p.Driver], NonTransactional: m.NonTransactional, DataStep: m.Data != nil})
 		}
 		v.Stores = append(v.Stores, sv)
@@ -354,6 +399,8 @@ type ReportView struct {
 	Stores  []StoreVersion `json:"stores"`
 	// Backup is the file the database was copied to before the first step.
 	Backup string `json:"backup,omitempty"`
+	// Deferred are the contract steps the run left: they wait for --contract.
+	Deferred []AppliedView `json:"deferred,omitempty"`
 }
 
 // View is the report as a body to print.
@@ -364,6 +411,9 @@ func (r *MigrationReport) View() ReportView {
 	}
 	for _, a := range r.Applied {
 		v.Applied = append(v.Applied, AppliedView{Store: a.Store, Version: a.Version, Name: a.Name, Kind: a.Kind})
+	}
+	for _, a := range r.Deferred {
+		v.Deferred = append(v.Deferred, AppliedView{Store: a.Store, Version: a.Version, Name: a.Name, Kind: a.Kind})
 	}
 	return v
 }
@@ -380,6 +430,9 @@ func (r *MigrationReport) Text() string {
 	}
 	for _, a := range r.Applied {
 		fmt.Fprintf(&b, "applied %s %d %s (%s)\n", a.Store, a.Version, a.Name, a.Kind)
+	}
+	for _, a := range r.Deferred {
+		fmt.Fprintf(&b, "deferred %s %d %s (%s): run again with --contract once every node is on the release it names (arbor admin migrate --plan)\n", a.Store, a.Version, a.Name, a.Kind)
 	}
 	for _, s := range r.Stores {
 		fmt.Fprintf(&b, "%s: version %d\n", s.Store, s.Found)
@@ -398,9 +451,28 @@ type MigrateOptions struct {
 	// was until the baseline (design wave M8). A failure stops the run with
 	// nothing recorded. Plan never runs it.
 	Bootstrap func(ctx context.Context) error
+	// Chain lets a run apply the migrations of releases more than one past
+	// the database's (design §8, M-D4): SQLite's, where there is no fleet,
+	// and --offline. Without it a plan that skips a release is refused
+	// (conflict.migrate_skips_release).
+	Chain bool
+	// Offline is --offline: the chain on a stopped fleet. It implies Chain
+	// and is accepted only while Nodes lists no node.
+	Offline bool
+	// AllowContract is --contract: a contract step is applied, when no node
+	// registered by Nodes is older than its floor. Without it a store's steps
+	// stop before its first contract step and the rest are deferred.
+	AllowContract bool
+	// Nodes lists the nodes registered on the database (the fleet's
+	// reflection, a Postgres connection's application name); nil where no
+	// node can be running beside the migrator (SQLite holds the file's lock).
+	Nodes NodeSource
 }
 
 func (o MigrateOptions) withDefaults() MigrateOptions {
+	if o.Offline {
+		o.Chain = true
+	}
 	if o.LockTimeout <= 0 {
 		o.LockTimeout = 5 * time.Second
 	}
@@ -437,7 +509,22 @@ func (m *Migrator) Plan(ctx context.Context, ms []Migration) (*MigrationPlan, er
 	if err != nil {
 		return nil, err
 	}
-	return m.plan(ms, rows, false)
+	return m.runPlan(ctx, ms, rows)
+}
+
+// runPlan is plan as Plan and Apply take it: the database's history judged,
+// the releases' adjacency kept (unless the run chains) and the contract gate
+// applied. Both refuse what the other refuses.
+func (m *Migrator) runPlan(ctx context.Context, ms []Migration, rows []MigrationRow) (*MigrationPlan, error) {
+	p, err := m.plan(ms, rows, false)
+	if err != nil {
+		return nil, err
+	}
+	rel := ReleasesOf(ms)
+	if err := m.gate(ctx, rel, rows, p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 // Check is nil when the database holds the binary's version of every store,
@@ -469,6 +556,9 @@ type StoreVersion struct {
 	// Floor is the highest floor among the rows above the binary's version
 	// (Ahead only).
 	Floor string `json:"floor,omitempty"`
+	// ContractPending is a store whose only missing steps are contract steps:
+	// the binary runs on it, and the steps wait for --contract.
+	ContractPending bool `json:"contract_pending,omitempty"`
 }
 
 // SchemaVersions is what Open found: every store the binary lists.
@@ -509,7 +599,7 @@ func (m *Migrator) Open(ctx context.Context, ms []Migration, database string) (*
 		if len(s.Steps) > 0 {
 			return nil, SchemaBehind(s.Store, s.Current, s.Head, s.Resume, s.Steps[0].Name)
 		}
-		out.Stores = append(out.Stores, StoreVersion{Store: s.Store, Found: s.Current, Wanted: s.Head, Ahead: s.Ahead, Floor: s.Floor})
+		out.Stores = append(out.Stores, StoreVersion{Store: s.Store, Found: s.Current, Wanted: s.Head, Ahead: s.Ahead, Floor: s.Floor, ContractPending: s.ContractPending})
 	}
 	return out, nil
 }
@@ -540,7 +630,7 @@ func (m *Migrator) Apply(ctx context.Context, ms []Migration) (*MigrationReport,
 	if err != nil {
 		return nil, err
 	}
-	p, err := m.plan(ms, rows, false)
+	p, err := m.runPlan(ctx, ms, rows)
 	if err != nil {
 		return nil, err
 	}
@@ -593,10 +683,25 @@ func (m *Migrator) Apply(ctx context.Context, ms []Migration) (*MigrationReport,
 	}
 	for _, s := range p.Stores {
 		found := s.Head
-		if s.Ahead {
+		switch {
+		case s.Ahead:
 			found = s.Current
+		case len(s.Deferred) > 0:
+			found = s.Deferred[0].Version - 1
 		}
-		report.Stores = append(report.Stores, StoreVersion{Store: s.Store, Found: found, Wanted: s.Head, Ahead: s.Ahead, Floor: s.Floor})
+		report.Stores = append(report.Stores, StoreVersion{Store: s.Store, Found: found, Wanted: s.Head, Ahead: s.Ahead, Floor: s.Floor, ContractPending: len(s.Deferred) > 0})
+		for _, d := range s.Deferred {
+			report.Deferred = append(report.Deferred, MigrationRow{Store: d.Store, Version: d.Version, Name: d.Name, Kind: d.Kind, Floor: d.Floor, Release: d.Release})
+		}
+	}
+	if len(report.Applied) > 0 || len(rows) > 0 {
+		after, _, err := m.backend.Rows(ctx)
+		if err != nil {
+			return report, err
+		}
+		if err := m.syncArchiveWrite(ctx, ms, after); err != nil {
+			return report, err
+		}
 	}
 	return report, nil
 }
@@ -689,6 +794,12 @@ func (m *Migrator) plan(ms []Migration, rows []MigrationRow, open bool) (*Migrat
 			sp.Steps = append(sp.Steps, list[unfinished.Version-1:]...)
 		} else if current < head {
 			sp.Steps = append(sp.Steps, list[current:]...)
+		}
+		if open && !sp.Resume && onlyContract(sp.Steps) {
+			// the binary does not use what a contract step removes (a
+			// release's contract drops what the release before it no longer
+			// uses): it runs, and the step waits for a migrate --contract
+			sp.Deferred, sp.Steps, sp.ContractPending = sp.Steps, nil, true
 		}
 		p.Stores = append(p.Stores, sp)
 	}
