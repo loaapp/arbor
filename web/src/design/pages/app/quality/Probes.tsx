@@ -211,9 +211,20 @@ function ProbeRowLine({
       <td className={s.num}>
         {p.grades && p.grades.length > 0 ? (
           <span className={s.probeScores}>
-            {p.grades.map((g) => (
-              <span key={g.eval} title={`${g.eval}: ${gradeText(g.scalar)} (threshold ${gradeText(g.threshold)})`}>
-                <GradeValue value={g.scalar} threshold={g.threshold} />
+            {p.grades.map((g, i) => (
+              <span
+                key={`${g.eval}:${i}`}
+                title={
+                  g.scalar === null
+                    ? `${g.eval}: not graded`
+                    : g.threshold !== undefined
+                      ? `${g.eval}: ${gradeText(g.scalar)} (threshold ${gradeText(g.threshold)})`
+                      : `${g.eval}: ${gradeText(g.scalar)}`
+                }
+              >
+                {g.scalar === null
+                  ? <Text size="xs" tone="tertiary">not graded</Text>
+                  : <GradeValue value={g.scalar} threshold={g.threshold} />}
               </span>
             ))}
           </span>

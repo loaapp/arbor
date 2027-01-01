@@ -12,7 +12,8 @@ import type { ReactNode } from 'react';
 import { AppQuality, AppQualityBody } from '../Quality';
 import { AppEvals, cellWords } from '../Evals';
 import { AppEval } from '../Eval';
-import { qualityHubView, resetLiveQualityMock } from '../../../../data/mock/quality';
+import { AppProbeBody } from '../Probe';
+import { probeDetailViewAt, qualityHubView, resetLiveQualityMock } from '../../../../data/mock/quality';
 import { resetLiveAppMocks } from '../../../../data/mock/app';
 import hub from '../../../../data/api/__fixtures__/quality-hub.json';
 
@@ -189,5 +190,32 @@ describe('the eval', () => {
     renderAt('/apps/support/quality/evals/nope?source=mock', <AppEval name="support" ev="nope" />);
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByText(/not_found\.eval/)).toBeTruthy();
+  });
+});
+
+describe('the Probe page: grades with missing thresholds and ungraded nulls', () => {
+  it('prints the resolved threshold, omits threshold when unset, and renders null scalars as "not graded"', () => {
+    const base = probeDetailViewAt('p_0b41', 'support');
+    const view = {
+      ...base,
+      probe: {
+        ...base.probe,
+        grades: [
+          { eval: 'helpful-reply', version: 'v1', scalar: 0.85, threshold: 0.7, measures: [], checks: { passed: 1, failed: [] }, cost: 300 },
+          { eval: 'custom-eval', version: 'v2', scalar: 0.65, measures: [], checks: { passed: 1, failed: [] }, cost: 0 },
+          { eval: 'broken-judge', version: 'v1', scalar: null, threshold: 0.75, measures: [], checks: { passed: 0, failed: [] }, reasoning: 'The grade could not be taken: timeout.', cost: 0 },
+        ],
+      },
+    };
+    renderAt('/apps/support/quality/probes/p_0b41', <AppProbeBody view={view} />);
+    const scores = screen.getByRole('region', { name: 'Evaluation scores' });
+    const items = within(scores).getAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(items[0]!.textContent).toContain('0.85');
+    expect(items[0]!.textContent).toContain('threshold 0.70');
+    expect(items[1]!.textContent).toContain('0.65');
+    expect(items[1]!.textContent).not.toContain('threshold');
+    expect(items[2]!.textContent).toContain('not graded');
+    expect(items[2]!.textContent).not.toContain('0.00');
   });
 });

@@ -22,7 +22,7 @@ import { href, routes } from '../../../console/paths';
 import { ViewFailed } from '../../../console/ViewState';
 import { cellLoaders, runLoaders } from '../../../data/quality';
 import { useView } from '../../../data/useView';
-import type { Band, Bands, CaseLine, CaseRow, OverlayChange, QualityCase, QualityOwner, ReplayGrade, RunGridCell, RunSummary, RunView } from '../../../data/qualityViews';
+import type { Band, Bands, CaseLine, CaseRow, OverlayChange, ProbeGrade, QualityCase, QualityOwner, RunGridCell, RunSummary, RunView } from '../../../data/qualityViews';
 import { GradeValue, RouteLink, Term, would } from './QualityCommon';
 import { BAND_WORDS, EXPLAIN, deltaText, gradeText, listWords } from './words';
 import s from './Quality.module.css';
@@ -95,13 +95,25 @@ export function Changes({ changes, limit }: { changes: readonly OverlayChange[];
 }
 
 /** A replay's grades as chips, one per eval that fired (the scalar against the eval's line), and the evals that didn't fire. */
-export function GradeChips({ grades, didNotFire = [] }: { grades: readonly ReplayGrade[]; didNotFire?: readonly string[] }) {
+export function GradeChips({ grades, didNotFire = [] }: { grades: readonly ProbeGrade[]; didNotFire?: readonly string[] }) {
   return (
     <span className={s.chips}>
-      {grades.map((g) => (
-        <span key={g.eval} className={s.chip} title={`${g.eval}: ${gradeText(g.scalar)}, ${g.scalar < g.threshold ? 'under' : 'at or over'} its line of ${gradeText(g.threshold)}`}>
+      {grades.map((g, i) => (
+        <span
+          key={`${g.eval}:${i}`}
+          className={s.chip}
+          title={
+            g.scalar === null
+              ? `${g.eval}: not graded`
+              : g.threshold !== undefined
+                ? `${g.eval}: ${gradeText(g.scalar)}, ${g.scalar < g.threshold ? 'under' : 'at or over'} its line of ${gradeText(g.threshold)}`
+                : `${g.eval}: ${gradeText(g.scalar)}`
+          }
+        >
           <Text size="xs" tone="tertiary">{g.eval}</Text>
-          <GradeValue value={g.scalar} threshold={g.threshold} />
+          {g.scalar === null
+            ? <Text size="xs" tone="tertiary">not graded</Text>
+            : <GradeValue value={g.scalar} threshold={g.threshold} />}
         </span>
       ))}
       {didNotFire.map((e) => (

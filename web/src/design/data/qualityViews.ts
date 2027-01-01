@@ -709,6 +709,12 @@ export interface BenchmarkView {
 
 /* Probes. */
 
+/** A probe's grade on its replay: scalar is null when the grade could not be taken; threshold is absent when the eval version's line could not be resolved. */
+export type ProbeGrade = Omit<ReplayGrade, 'scalar' | 'threshold'> & {
+  scalar: number | null;
+  threshold?: number;
+};
+
 export interface ProbeRow {
   id: string;
   /** Who probed; absent where the view does not say. */
@@ -724,7 +730,7 @@ export interface ProbeRow {
   /** What the change did, in a sentence (the author's reading, or the replay's reply); absent where the view's row does not carry the replay. */
   outcome?: string;
   /** Every eval that fired on the replay; absent as the outcome is. */
-  grades?: ReplayGrade[];
+  grades?: ProbeGrade[];
   cost: number;
   /** What was kept from it: a case (into which owner), an experiment, nothing. */
   kept: { kind: 'case'; owner: QualityOwner; case: string } | { kind: 'experiment'; id: string; name: string } | null;

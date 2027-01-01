@@ -164,13 +164,17 @@ export function AppProbeBody({ view }: { view: ProbeDetailView }) {
             <Text as="p" size="sm" tone="tertiary">No evaluation matchers fired on the forked replay window.</Text>
           ) : (
             <ul className={s.gradeList}>
-              {p.grades.map((g) => (
-                <li key={g.eval} className={s.gradeItem}>
+              {p.grades.map((g, i) => (
+                <li key={`${g.eval}:${i}`} className={s.gradeItem}>
                   <span className={s.gradeLine}>
                     <RouteLink to={routes.quality(app, `evals/${g.eval}`)}>{g.eval}</RouteLink>
                     <Tag mono>{g.version}</Tag>
-                    <GradeValue value={g.scalar} threshold={g.threshold} />
-                    <Text size="xs" tone="tertiary" tnum>threshold {gradeText(g.threshold)}</Text>
+                    {g.scalar === null
+                      ? <Text size="xs" tone="tertiary">not graded</Text>
+                      : <GradeValue value={g.scalar} threshold={g.threshold} />}
+                    {g.threshold !== undefined && (
+                      <Text size="xs" tone="tertiary" tnum>threshold {gradeText(g.threshold)}</Text>
+                    )}
                     {g.cost > 0 ? <Money micros={g.cost} /> : <Text size="xs" tone="tertiary">free</Text>}
                   </span>
                   <Text size="xs" tone="tertiary">

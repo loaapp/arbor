@@ -2,9 +2,9 @@
 // design-kit node, 2026-11-09, app care): a session's quality, the evals
 // matrix's cell, and the offline pages (the experiment, a run, a cell, the
 // benchmark).
-import { describe, expect, it } from 'vitest';
-import { benchmarkViewOf, cellViewOf, evalGradesOf, experimentViewOf, linesOf, runViewOf, sessionQualityOf, ungradedOf, verdictOf } from '../quality';
-import type { WireBenchmarkPage, WireCellGrades, WireCellPage, WireExperimentCases, WireExperimentReport, WireRunView, WireSessionQualityView } from '../qualityWire';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { benchmarkViewOf, cellViewOf, evalGradesOf, experimentViewOf, linesOf, probeDetailView, runViewOf, sessionQualityOf, ungradedOf, verdictOf } from '../quality';
+import type { WireBenchmarkPage, WireCellGrades, WireCellPage, WireEvalPage, WireExperimentCases, WireExperimentReport, WireProbes, WireRunView, WireSessionQualityView } from '../qualityWire';
 import sessionJson from '../__fixtures__/view-quality-session-care.json';
 import cellGradesJson from '../__fixtures__/quality-cell-grades.json';
 import experimentJson from '../__fixtures__/quality-experiment.json';
@@ -13,6 +13,8 @@ import runJson from '../__fixtures__/quality-run.json';
 import runBenchJson from '../__fixtures__/quality-run-benchmark.json';
 import cellJson from '../__fixtures__/quality-cell.json';
 import benchmarkJson from '../__fixtures__/quality-benchmark.json';
+import evalJson from '../__fixtures__/quality-eval.json';
+import probesJson from '../__fixtures__/quality-probes.json';
 
 const SESSION = sessionJson as unknown as WireSessionQualityView;
 const CELL_GRADES = cellGradesJson as unknown as WireCellGrades;
@@ -246,5 +248,56 @@ describe('view/quality/benchmarks/{name}: the benchmark', () => {
   it('the runs numbered in order, each with its arms, its progress and its score per revision', () => {
     expect(v.runs).toEqual([{ id: run, number: 1, owner: { kind: 'benchmark', id: 'care-basics', name: 'care-basics' }, kind: 'run', arms: ['r1', 'r2'], at: BENCHMARK.runs[0]!.created_at, by: 'richard', status: 'done', progress: { done: 4, of: 4 }, cost: 4404, scores: [{ arm: 'r2', score: 0.75 }] }]);
     expect(v.runs[0]!.evalVersions).toBeUndefined();
+  });
+});
+
+describe('probeDetailView: real eval version thresholds and null grades', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const EVAL_PAGE = evalJson as unknown as WireEvalPage;
+  const PROBES = probesJson as unknown as WireProbes;
+
+  it('resolves each grade\'s threshold from its eval version, leaves unknown ones unset, and keeps null grades as null', async () => {
+    const probeId = PROBES.items[0]!.id;
+    const probeRun: WireRunView = {
+      ...RUN,
+      head: { ...RUN.head, id: probeId, owner: { kind: 'probe', id: probeId } },
+      arms: [{ name: 'probe', revision: 2, overlay: PROBES.items[0]!.overlay }],
+      cases: [CELL.case.id],
+    };
+    const probeCell: WireCellPage = {
+      ...CELL,
+      head: probeRun.head,
+      arm: { name: 'probe', revision: 2, overlay: PROBES.items[0]!.overlay },
+      grades: [
+        CELL.grades[0]!,
+        { ...CELL.grades[0]!, eval: 'unlisted-eval', version: 2, value: 0.65 },
+        { ...CELL.grades[0]!, eval: 'helpful-reply', version: 1, value: null, judge: undefined, error: 'judge timed out' },
+      ],
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const u = new URL(String(input instanceof Request ? input.url : input), 'http://console.test');
+      const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+      if (u.pathname.endsWith('/probes')) return reply(PROBES);
+      if (u.pathname.endsWith(`/runs/${probeId}`)) return reply(probeRun);
+      if (u.pathname.endsWith(`/runs/${probeId}/${CELL.case.id}/probe`)) return reply(probeCell);
+      if (u.pathname.endsWith('/evals/helpful-reply')) return reply(EVAL_PAGE);
+      return reply({ code: 'not_found.eval', reason: u.pathname }, 404);
+    });
+
+    const v = await probeDetailView('care', probeId);
+    expect(v.probe.grades).toHaveLength(3);
+    // 1. threshold resolved from helpful-reply @ v1 (0.7, never hardcoded 0.8)
+    expect(v.probe.grades![0]).toMatchObject({ eval: 'helpful-reply', version: 'v1', scalar: 1, threshold: 0.7 });
+    // 2. eval could not be resolved -> threshold left unset
+    expect(v.probe.grades![1]).toMatchObject({ eval: 'unlisted-eval', version: 'v2', scalar: 0.65 });
+    expect(v.probe.grades![1]!.threshold).toBeUndefined();
+    // 3. grade with value: null stays null (never 0) with its error reasoning
+    expect(v.probe.grades![2]).toMatchObject({
+      eval: 'helpful-reply',
+      version: 'v1',
+      scalar: null,
+      threshold: 0.7,
+      reasoning: 'The grade could not be taken: judge timed out.',
+    });
   });
 });

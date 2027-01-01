@@ -335,11 +335,10 @@ export function bundleManifestOf(m: WireDomainManifest): ReleaseManifest {
       ...(def.ends_session ? { endsSession: true } : {}),
     };
   });
-  const roleKeys = Object.keys(m.session?.roles ?? {});
-  const roles = roleKeys.length > 0 ? roleKeys : ['user'];
+  const roles = Object.keys(m.session?.roles ?? {});
   const schedules = Object.entries(m.schedules ?? {}).map(([name, d]) => ({
     name,
-    posts: [d.kind || 'user_msg', d.root ? `to ${d.root}` : ''].filter(Boolean).join(' '),
+    posts: [d.kind ?? '', d.root ? `to ${d.root}` : ''].filter(Boolean).join(' '),
   }));
   const labels = Object.entries(m.labels ?? {}).map(([name, raw]) => {
     const spec = typeof raw === 'string' ? { type: raw } : raw;

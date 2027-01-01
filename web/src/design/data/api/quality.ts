@@ -11,8 +11,8 @@
 import { api } from '../../../infra/api';
 import type {
   BenchmarkView, BenchmarksView, Candidate, CaseLine, CellView, Check, DecidingEval, DueItem, EvalRow, EvalView, EvalsMatrixView, ExperimentRow, ExperimentStage, ExperimentsView, Grade, JudgeContext,
-  JudgedWindow, Judge, Matcher, MeanN, Monitor, MonitorCounts, MonitorRow, MonitorView, MonitorsView, OverlayChange, ProbeDetailView, ProbeRow, ProbesView,
-  EvalGradesView, ExperimentView, QualityEvent, QualityHead, QualityHubView, QualityOwner, ReplayGrade, RunSummary, RunView, ScoreCell, Scorecard, QualityWindow, SessionCase, SessionQualityView, Trend, Trigger, UngradedMatch, When,
+  JudgedWindow, Judge, Matcher, MeanN, Monitor, MonitorCounts, MonitorRow, MonitorView, MonitorsView, OverlayChange, ProbeDetailView, ProbeGrade, ProbeRow, ProbesView,
+  EvalGradesView, ExperimentView, QualityEvent, QualityHead, QualityHubView, QualityOwner, RunSummary, RunView, ScoreCell, Scorecard, QualityWindow, SessionCase, SessionQualityView, Trend, Trigger, UngradedMatch, When,
 } from '../qualityViews';
 import type {
   WireCheck, WireCondition, WireExperimentCases, WireExperimentReport, WireEvalPage, WireEvalsMatrix, WireExperimentRow, WireExperimentRows, WireGradeRow, WireHeatmap, WireHub,
@@ -959,6 +959,13 @@ export async function probesView(app: string): Promise<ProbesView> {
   return probesViewOf(app, await api<WireProbes>(`${root(app)}/probes`), now());
 }
 
+function thresholdOfVersion(w: WireEvalPage | undefined, ver: number): number | undefined {
+  if (!w) return undefined;
+  const tick = w.versions.find((v) => v.version === ver);
+  if (tick !== undefined) return tick.threshold;
+  return w.eval.version === ver ? w.eval.threshold : undefined;
+}
+
 export async function probeDetailView(app: string, id: string): Promise<ProbeDetailView> {
   const instant = now();
   const [list, run] = await Promise.all([
@@ -968,24 +975,36 @@ export async function probeDetailView(app: string, id: string): Promise<ProbeDet
   const head = headOf(app, run);
   const existing = list.items.find((x) => x.id === id);
   const probeArm = run.arms.find((a) => a.name === 'probe') ?? run.arms[run.arms.length - 1];
+  // A probe replays a single fork point of one session, so its run holds at most one case.
   const caseId = run.cases[0];
   const cell = caseId && probeArm
     ? await api<WireCellPage>(`${root(app)}/runs/${encodeURIComponent(id)}/${encodeURIComponent(caseId)}/${encodeURIComponent(probeArm.name)}`)
     : undefined;
-  const grades: ReplayGrade[] | undefined = cell
-    ? cell.grades.map((g) => ({
-      eval: g.eval,
-      version: version(g.version),
-      scalar: g.value ?? 0,
-      threshold: 0.8,
-      measures: Object.entries(g.measures ?? {}).map(([name, value]) => ({ name, value })),
-      checks: {
-        passed: g.checks.filter((c) => c.status === 'pass').length,
-        failed: g.checks.filter((c) => c.status === 'fail').map((c) => c.name),
-      },
-      ...(g.judge?.reason ? { reasoning: g.judge.reason } : g.error ? { reasoning: `The grade could not be taken: ${g.error}.` } : {}),
-      cost: g.cost_micros,
-    }))
+  const evalNames = cell ? [...new Set(cell.grades.map((g) => g.eval))] : [];
+  const evalEntries = await Promise.all(
+    evalNames.map(async (ev) => [
+      ev,
+      await api<WireEvalPage>(`${root(app)}/evals/${encodeURIComponent(ev)}?limit=1`).catch(() => undefined),
+    ] as const),
+  );
+  const evalPages = new Map(evalEntries);
+  const grades: ProbeGrade[] | undefined = cell
+    ? cell.grades.map((g) => {
+      const threshold = thresholdOfVersion(evalPages.get(g.eval), g.version);
+      return {
+        eval: g.eval,
+        version: version(g.version),
+        scalar: g.value,
+        ...(threshold !== undefined ? { threshold } : {}),
+        measures: Object.entries(g.measures ?? {}).map(([name, value]) => ({ name, value })),
+        checks: {
+          passed: g.checks.filter((c) => c.status === 'pass').length,
+          failed: g.checks.filter((c) => c.status === 'fail').map((c) => c.name),
+        },
+        ...(g.judge?.reason ? { reasoning: g.judge.reason } : g.error ? { reasoning: `The grade could not be taken: ${g.error}.` } : {}),
+        cost: g.cost_micros,
+      };
+    })
     : undefined;
   const baseProbe: ProbeRow = existing
     ? probeRowOf(existing)

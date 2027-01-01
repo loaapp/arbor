@@ -68,7 +68,7 @@ export function ReleaseBlueprint({
               </span>
               {m.schedules.map((sc) => (
                 <Text key={sc.name} size="2xs" tone="secondary" mono>
-                  {sc.name} ({sc.posts})
+                  {sc.name}{sc.posts ? ` (${sc.posts})` : ''}
                 </Text>
               ))}
             </div>
