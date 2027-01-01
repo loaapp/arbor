@@ -120,6 +120,13 @@ func settingsText() []fieldText {
 				{Path: "uploads.seal_under", Default: domain.UploadSealPartition, Enum: []string{domain.UploadSealPartition, domain.UploadSealParticipant}, Description: "whose key seals an uploaded file: partition (the default) seals it under the partition's key like the session's other content, so the session's agents and forks read it and a participant's erase deletes it; participant seals it under the uploader's own key, so erasing the participant destroys the key and the file is gone wherever it was copied, backups included (a read then answers file removed). Text derived from the file stays sealed under the partition's key; a node that seals nothing ignores the key", Example: domain.UploadSealParticipant},
 			},
 		},
+		{
+			Path: "attachments", Description: "the files a person puts on a message: the types the node takes at all and how much a session may hold (an actor says what it accepts itself: its declaration's accepts)",
+			Fields: []fieldText{
+				{Path: "attachments.types", Description: "the node's ceiling list: the media types no actor may accept and no upload may be outside (exact, or a family such as image/*); empty keeps the default (PNG, JPEG, GIF and WebP images, PDF, plain text, Markdown, CSV and JSON). SVG and HTML are off it, script carriers a model provider does not take as an image; widen it deliberately (office files, archives), since a model cannot read a binary and only a tool can", Example: `["image/png","image/jpeg","application/pdf","text/plain"]`},
+				{Path: "attachments.session_bytes", Default: "268435456", Description: "the most bytes a session's uploads may total; an upload past it is refused (limit.attachments) and stores nothing", Example: "67108864"},
+			},
+		},
 		{Path: "version", Description: "optimistic concurrency; bumps on every put"},
 		{Path: "updated_at", Description: "stamped by the use case from its clock"},
 	}

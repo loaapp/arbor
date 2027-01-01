@@ -11,6 +11,7 @@
 //   });
 
 import { defineActor, type InstanceMode, type PrincipalDecl } from './agent';
+import type { Accepts } from './accepts';
 import type { Describe } from './describe';
 import type { ArtifactsExt, ArtifactsOptions } from './modules/artifacts';
 import type { ClientEventsConfig, WakeArg, WiretapOptions } from './modules/host';
@@ -416,6 +417,10 @@ export interface ActorDef<S extends JsonObject = JsonObject, Ext = {}> extends A
   readonly description: Describe | undefined;
   /** What this actor says of itself to the edges that meet it (a card, the generated package, the console). Call once. */
   describe(d: Describe): ActorDef<S, Ext>;
+  /** What this root accepts on a user message as attachments; declaring none refuses them (see `agent(...).accepts()`). Call once. */
+  accepts(a: Accepts): ActorDef<S, Ext>;
+  /** What it accepts as attachments (`.accepts()`); undefined: none. */
+  readonly acceptsDecl: Accepts | undefined;
   /**
    * This actor is an Agent2Agent task (docs/2026-11-07-design-a2a.md §4): the task behavior around its receive
    * (`ctx.task`; the boot starts the task, a post moves it to working, a cancel is the behavior's).

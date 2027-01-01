@@ -1,5 +1,6 @@
 // Core types of the Arbor SDK (docs/model.md §6, docs/scripting.md).
 
+import type { Attachment } from './accepts';
 import type { ParticipantInfo, Speaker } from './participants';
 import type { ModuleHandle } from './modules/resources';
 import type { Memory } from './modules/memory';
@@ -64,11 +65,13 @@ export interface Payloads {
   boot: JsonObject;
   /**
    * A message a client posted. Who spoke is the message's `speaker` (Message.speaker), not the
-   * payload's. `artifacts` are the refs of the session's artifacts the message references (docs/model.md §2.2
-   * "A message that references artifacts"): checked by the node when posted, readable with
-   * `ctx.artifacts`/the artifact tools where the bundle grants them.
+   * payload's. `attachments` are the blobs of the session the message carries, each with the
+   * person's filename (docs/model.md §2.2 "A message that carries attachments"): a root takes them
+   * only where its definition declares `.accepts()`, and the node checks type, size and count when
+   * the message is posted; the model sees them by the loop, a plain actor reads the blob with the
+   * artifact tools where the bundle grants them.
    */
-  user_msg: { text: string; artifacts?: string[] };
+  user_msg: { text: string; attachments?: Attachment[] };
   /**
    * A child's reply. `exit_reason` is stamped by the runtime when the child ended. A typed child's
    * (`.reply(schema)`) carries its `value` beside the text, the text its JSON.

@@ -177,7 +177,7 @@ export class Partitions {
    */
   async send(app: string, partition: string, text: string, opts: PartitionSendOptions): Promise<PartitionPosted> {
     const root = rootOf(opts?.root, 'a post to a partition');
-    const body: Record<string, unknown> = { kind: 'user_msg', payload: opts.artifacts?.length ? { text, artifacts: opts.artifacts } : { text } };
+    const body: Record<string, unknown> = { kind: 'user_msg', payload: opts.attachments?.length ? { text, attachments: opts.attachments.map(({ ref, name, mime }) => ({ ref, name, ...(mime ? { mime } : {}) })) } : { text } };
     if (opts.inputs !== undefined) body['params'] = opts.inputs;
     if (opts.labels !== undefined) body['labels'] = opts.labels;
     if (opts.steps !== undefined) body['steps'] = opts.steps;

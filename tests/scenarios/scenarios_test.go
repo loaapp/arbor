@@ -44,7 +44,7 @@ func scenarios() []scenario {
 		{"CapStopCutsAModelCall", scnCapStopCutsAModelCall},
 		{"CapStopHoldsPastADeadLease", scnCapStopHoldsPastADeadLease},
 		{"CapsByDefinition", scnCapsByDefinition},
-		{"UserMessageReferencesArtifacts", scnUserMessageReferencesArtifacts},
+		{"UserMessageCarriesAttachments", scnUserMessageCarriesAttachments},
 		{"ModelAndCapsByDefinitionReachAChild", scnModelAndCapsByDefinitionReachAChild},
 		{"ResumeAcrossTwoCrashes", scnResumeAcrossTwoCrashes},
 		{"CrashBackoff", scnCrashBackoff},

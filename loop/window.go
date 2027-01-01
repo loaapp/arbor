@@ -208,41 +208,40 @@ func userItem(m domain.Message) domain.Item {
 	return it
 }
 
-// messageArtifacts is a user message's payload.artifacts: the refs of
-// the session's artifacts it references (usecase.PostMessage checked them).
-func messageArtifacts(m domain.Message) []string {
-	var p struct {
-		Artifacts []string `json:"artifacts"`
-	}
-	if json.Unmarshal(m.Payload, &p) != nil {
+// messageAttachments is a user message's payload.attachments: the typed
+// references (ref, the person's filename, a mime hint) of the session's
+// blobs it carries (usecase.PostMessage checked and cleaned them).
+func messageAttachments(m domain.Message) []domain.Attachment {
+	list, err := domain.AttachmentsOf(m.Payload)
+	if err != nil {
 		return nil
 	}
-	return p.Artifacts
+	return list
 }
 
-// withArtifactRefs appends to a user message's text one line per artifact
-// it references, as the model reads it (model.md §2.2 "A message that
-// references artifacts"): [artifact <ref>: <mime>, <size> bytes,
-// "<description>"], the description where the artifact has one. The model
-// reads the bytes with the artifact tools where the bundle grants them. A
-// ref the store does not answer (gone, or the store down) reads
+// withAttachmentLines appends to a user message's text one line per
+// attachment it carries, as the model reads it (model.md §2.2 "A message
+// that carries attachments"): [attachment <name>: <mime>, <size> bytes, ref
+// <ref>, "<description>"], the description where the blob has one. The model
+// reads the bytes with the artifacts module's read tool where the bundle
+// grants it. A ref the store does not answer (gone, or the store down) reads
 // "unavailable": the turn goes on. The lines are part of the item, so a
 // journaled message reads the same on resume without the store.
-func (r *run) withArtifactRefs(ctx context.Context, m domain.Message, it domain.Item) domain.Item {
-	refs := messageArtifacts(m)
-	if len(refs) == 0 {
+func (r *run) withAttachmentLines(ctx context.Context, m domain.Message, it domain.Item) domain.Item {
+	list := messageAttachments(m)
+	if len(list) == 0 {
 		return it
 	}
 	lines := []string{it.Text()}
-	for _, ref := range refs {
+	for _, at := range list {
 		var art domain.Artifact
 		var err error
 		if r.e.cfg.Artifacts == nil {
 			err = domain.New("unavailable.artifacts", "no artifact store")
 		} else {
-			art, err = r.e.cfg.Artifacts.Stat(ctx, r.agent.SessionID, ref)
+			art, err = r.e.cfg.Artifacts.Stat(ctx, r.agent.SessionID, at.Ref)
 		}
-		lines = append(lines, artifactLine(ref, art, err))
+		lines = append(lines, attachmentLine(at, art, err))
 	}
 	meta := it.Arbor
 	out := domain.UserText(strings.Join(lines, "\n"))
@@ -250,12 +249,12 @@ func (r *run) withArtifactRefs(ctx context.Context, m domain.Message, it domain.
 	return out
 }
 
-// artifactLine is one referenced artifact as the model reads it.
-func artifactLine(ref string, art domain.Artifact, err error) string {
+// attachmentLine is one attachment as the model reads it.
+func attachmentLine(at domain.Attachment, art domain.Artifact, err error) string {
 	if err != nil {
-		return "[artifact " + ref + ": unavailable]"
+		return "[attachment " + at.Name + ": unavailable, ref " + at.Ref + "]"
 	}
-	line := fmt.Sprintf("[artifact %s: %s, %d bytes", ref, art.Mime, art.Bytes)
+	line := fmt.Sprintf("[attachment %s: %s, %d bytes, ref %s", at.Name, art.Mime, art.Bytes, at.Ref)
 	if art.Description != "" {
 		line += ", " + strconv.Quote(art.Description)
 	}

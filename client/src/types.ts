@@ -168,10 +168,10 @@ export interface SessionView {
 /** How a partition's sessions run: many (any number, every post opens one), one (at most one running), once (one session ever). */
 export type PartitionMode = 'many' | 'one' | 'once' | (string & {});
 
-/** What a post to a partition takes: the message's artifacts, and what an open takes when the post opens a session. */
+/** What a post to a partition takes: the message's attachments, and what an open takes when the post opens a session. */
 export interface PartitionSendOptions {
-  /** the session's stored artifacts the message references (a session the post opens has none yet) */
-  artifacts?: string[];
+  /** the session's stored attachments the message carries (a session the post opens has none yet) */
+  attachments?: Attachment[];
   /** the app's inputs for an open (the partition input is the address) */
   inputs?: Record<string, unknown>;
   labels?: Record<string, string>;
@@ -481,9 +481,18 @@ export interface Capabilities {
   modules: ModuleInfo[];
 }
 
-/** A stored blob of the session. */
-export interface StoredArtifact {
+/** One attachment on a user message: a blob of the session, named by the person's file (payload.attachments[i]). */
+export interface Attachment {
+  /** the blob's ref, as its upload returned it */
   ref: string;
+  /** the person's filename: no path, at most 255 bytes */
+  name: string;
+  /** a display hint; the blob's recorded type decides */
+  mime?: string;
+}
+
+/** An upload as `session.attachments.put` returns it: the blob's ref, type and size, with the name it was given. */
+export interface StoredAttachment extends Attachment {
   mime: string;
   bytes: number;
 }

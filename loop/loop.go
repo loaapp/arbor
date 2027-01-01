@@ -473,7 +473,7 @@ func (r *run) consume(ctx context.Context, msgs []domain.Message) {
 		}
 		it := userItem(m)
 		if m.Kind == domain.KindUserMsg {
-			it = r.withArtifactRefs(ctx, m, it)
+			it = r.withAttachmentLines(ctx, m, it)
 		}
 		r.conv.pending = append(r.conv.pending, it)
 	}

@@ -934,7 +934,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		// a split route's cohort draw, from the node's injected randomness
 		// (set below, before any session is created)
 		Ramp: func() int { return a.random.Intn(100) }}
-	a.PostMessage = usecase.PostMessage{Coord: stores.Coord, Artifacts: stores.Artifacts, Clock: clock, IDs: ids, Dev: cfg.Dev}
+	a.PostMessage = usecase.PostMessage{Coord: stores.Coord, Artifacts: stores.Artifacts, Settings: usecase.ReadLiveSettings{Catalog: stores.Catalog}.Do, Clock: clock, IDs: ids, Dev: cfg.Dev}
 	a.Roots = usecase.Roots{Coord: stores.Coord, Clock: clock, IDs: ids}
 	a.Tail = usecase.Tail{Coord: stores.Coord, Ephemeral: stores.Ephemeral, Clock: clock}
 	a.Blobs = usecase.Blobs{Artifacts: stores.Artifacts, Clock: clock, Settings: usecase.ReadLiveSettings{Catalog: stores.Catalog}.Do}

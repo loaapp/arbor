@@ -135,7 +135,7 @@ agreed in a scenario, not built; **gap** means asked for and absent;
 | A root ends its own session | all three | shaped | A root may already terminate itself with an outcome, and a session closes with its last actor. Missing: the declaration (off by default, roots only), ending a session while other actors are live, and the agent tool. First kernel item |
 | Fork in production as an isolated trial; fork onto a revision or label | rpg | decided | Fork is dev-mode only today and runs the origin's revision; it also copies module state as of the call |
 | A per-actor cap | assistant | gap | The meter caps a session; "no one workload blows the budget" needs the actor |
-| A message that references artifacts | assistant | gap | A user message carries text only; images and files go to artifacts first |
+| A message that carries attachments | assistant | shaped | A user message names blobs of the session with the person's filename (`payload.attachments`); a root takes them only where it declares `.accepts()`. The model does not see the bytes yet (docs/2026-12-26-design-attachments.md, wave A2) |
 | Partition addressing and partition mode | support, assistant | gap | Post to a partition; the node routes to the active session or opens one; `one`, `many` or `once` per app (decided 2026-10-11, docs/tasks.md item 9) |
 | A successor session; a steps cap | all three | gap | A year of use as a chain of sessions in one partition |
 | A partition claim on a participant token | support | gap | Makes the partition an authorization boundary when it is not identity-sourced |

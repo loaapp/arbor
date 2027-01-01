@@ -275,7 +275,7 @@ var errUnchanged = errors.New("unchanged")
 
 // readTool is read: a reference file's section by path, a named artifact
 // by kind/name[@version], or one of the session's stored artifacts by its
-// ref (art_…: what a user message's payload.artifacts names, model.md §2.2).
+// ref (art_…: what a user message's payload.attachments names, model.md §2.2).
 // An artifact's content is the model's this turn; the journal keeps a
 // placeholder.
 func (k *capability) readTool() module.Tool {

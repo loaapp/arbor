@@ -6,7 +6,7 @@ import { ArborError } from './errors.js';
 import { seg, type Transport } from './http.js';
 import { follow, followLedger, type FollowHost, type Reconnect } from './follow.js';
 import type {
-  Answer, Answered, MessageRead, ConnectionAuthorization, ConnectionStatus, FollowOptions, Frame, LedgerFollowOptions, LedgerFrame, OutboxPage, Participant, Posted, RootTarget, SessionView, StoredArtifact, ToolHandler, WaitingCall, Warning,
+  Answer, Answered, MessageRead, ConnectionAuthorization, ConnectionStatus, FollowOptions, Frame, LedgerFollowOptions, LedgerFrame, OutboxPage, Participant, Posted, RootTarget, SessionView, StoredAttachment, Attachment, ToolHandler, WaitingCall, Warning,
 } from './types.js';
 import {
   callOf, connectionStatusOf, entryOf, participantOf, rootTargetOf, sessionViewOf, type ActorWire, type CallWire, type EntryWire, type MessageWire, type ParticipantWire, type PostedWire,
@@ -75,8 +75,8 @@ export class Session {
   /** client events: messages of the app's own kinds, to a root */
   readonly events: ClientEvents;
   readonly participants: Participants;
-  /** the session's stored artifacts (blobs by ref) */
-  readonly artifacts: SessionArtifacts;
+  /** the session's stored attachments (blobs by ref): what a message carries */
+  readonly attachments: SessionAttachments;
 
   private rootIds: Record<string, string>;
   private entryName?: string;
@@ -100,7 +100,7 @@ export class Session {
     this.tools = new ClientTools();
     this.events = new ClientEvents(this);
     this.participants = new Participants(this.t, deps.transport, this.app, this.id, this.token);
-    this.artifacts = new SessionArtifacts(this.t, this.app, this.id);
+    this.attachments = new SessionAttachments(this.t, this.app, this.id);
   }
 
   /**
@@ -170,13 +170,14 @@ export class Session {
   }
 
   /**
-   * A user message: to the entry root, to the root named, or to the actor `to` names. `artifacts`
-   * names the session's stored artifacts it references (refs `artifacts.put` returned); the node
-   * refuses a ref the caller may not read (`not_found.artifact`).
+   * A user message: to the entry root, to the root named, or to the actor `to` names. `attachments`
+   * are the session's stored blobs it carries (what `attachments.put` returned, or `{ ref, name }`):
+   * the node refuses a ref the caller may not read (`not_found.artifact`) and one the root does not
+   * accept (`req.invalid.attachments`: a root takes attachments only where it declares `.accepts()`).
    */
-  async send(text: string, opts: Addressed & { artifacts?: string[] } = {}): Promise<Posted> {
-    const { artifacts, ...where } = opts;
-    return this.post(where, 'user_msg', artifacts?.length ? { text, artifacts } : { text });
+  async send(text: string, opts: Addressed & { attachments?: Attachment[] } = {}): Promise<Posted> {
+    const { attachments, ...where } = opts;
+    return this.post(where, 'user_msg', attachments?.length ? { text, attachments: attachments.map(({ ref, name, mime }) => ({ ref, name, ...(mime ? { mime } : {}) })) } : { text });
   }
 
   /** @internal a message of kind to a root (the entry when none is named) or an actor */
@@ -404,12 +405,22 @@ export class Participants {
   }
 }
 
-/** A session's stored artifacts: bytes in, a content-addressed ref out. */
-export class SessionArtifacts {
+/**
+ * A session's stored attachments: bytes in, a content-addressed ref out. The node sniffs an upload
+ * against the type it declares and refuses a type outside its list (`req.invalid.attachment_type`)
+ * and a session past its uploads' total (`limit.attachments`).
+ */
+export class SessionAttachments {
   constructor(private readonly t: Transport, private readonly app: string, private readonly id: string) {}
 
-  async put(data: string | Uint8Array | ArrayBuffer | Blob, opts: { mime: string; signal?: AbortSignal }): Promise<StoredArtifact> {
-    return this.t.json<StoredArtifact>('POST', `/v1/apps/${seg(this.app)}/sessions/${seg(this.id)}/artifacts`, { body: data, contentType: opts.mime, signal: opts.signal });
+  /** Store a file and name it: the result is what `send(text, { attachments })` takes. `mime` defaults to a Blob's own type. */
+  async put(data: string | Uint8Array | ArrayBuffer | Blob, opts: { name: string; mime?: string; signal?: AbortSignal }): Promise<StoredAttachment> {
+    const invalid = (field: string, message: string) => new ArborError({ code: 'req.invalid.params', reason: message, details: [{ field, code: 'required', message }], status: 0 });
+    if (typeof opts?.name !== 'string' || opts.name.trim() === '') throw invalid('name', 'an attachment needs the file\'s name');
+    const mime = opts.mime ?? (typeof Blob !== 'undefined' && data instanceof Blob && data.type ? data.type : '');
+    if (mime === '') throw invalid('mime', 'an attachment needs its mime type (a Blob carries its own)');
+    const up = await this.t.json<{ ref: string; mime: string; bytes: number }>('POST', `/v1/apps/${seg(this.app)}/sessions/${seg(this.id)}/artifacts`, { body: data, contentType: mime, signal: opts.signal });
+    return { ref: up.ref, name: opts.name, mime: up.mime, bytes: up.bytes };
   }
 
   async get(ref: string, opts: { signal?: AbortSignal } = {}): Promise<{ mime: string; data: Uint8Array }> {

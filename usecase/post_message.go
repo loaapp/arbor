@@ -23,11 +23,14 @@ import (
 // under onExhausted: refuse turns user messages away
 // (conflict.budget_exhausted, §10.2), and an actor whose inbox control
 // refuses the caller's role turns its user messages away
-// (conflict.inbox_refused, §2.2 "The inbox control"). A user message's payload.artifacts
-// names artifacts of the session by ref (§2.2 "A message that references
-// artifacts"): each must be one the caller may read in the session's
-// artifact store (not_found.artifact otherwise), and the message lands
-// with the refs.
+// (conflict.inbox_refused, §2.2 "The inbox control"). A user message's
+// payload.attachments names blobs of the session by ref, with the person's
+// filename (§2.2 "A message that carries attachments"): each must be one
+// the caller may read in the session's artifact store (not_found.artifact
+// otherwise) and fit what the actor declares it accepts (AgentDef.Accepts:
+// declaring none refuses; types, size, count) inside the node's ceiling
+// list (attachments.types), else req.invalid.attachments; the message lands
+// with the cleaned, typed list.
 type PostMessage struct {
 	Coord interface {
 		domain.Actors
@@ -41,8 +44,11 @@ type PostMessage struct {
 	// Artifacts is the session's artifact store the refs are checked
 	// against; nil refuses a message that names any.
 	Artifacts domain.ArtifactStore
-	Clock     domain.Clock
-	IDs       domain.IDGen
+	// Settings reads an app's live configuration, for the node's ceiling
+	// list of attachment types (attachments.types); nil: the default list.
+	Settings func(ctx context.Context, app string) (domain.AppSettings, error)
+	Clock    domain.Clock
+	IDs      domain.IDGen
 	// Dev is a development node's: an operator there posts anywhere, an
 	// internal actor included (docs/2026-11-06-design-exposure.md D3).
 	Dev bool
@@ -203,7 +209,7 @@ func (u PostMessage) Do(ctx context.Context, c domain.Caller, cmd PostMessageCmd
 		return PostMessageResult{}, err
 	}
 	if kind == domain.KindUserMsg {
-		if err := u.checkArtifactRefs(ctx, c, session.ID, payload); err != nil {
+		if payload, err = u.checkAttachments(ctx, c, session, agent, payload); err != nil {
 			return PostMessageResult{}, err
 		}
 	}
@@ -400,6 +406,12 @@ func (u PostMessage) keyedRepeat(ctx context.Context, c domain.Caller, sessionID
 	}
 	if payload, perr = stampPoster(payload, c.Poster()); perr != nil {
 		return PostMessageResult{}, false, nil
+	}
+	if kind == domain.KindUserMsg {
+		// the message is kept with its attachments as the door cleans them
+		if payload, perr = cleanAttachments(payload); perr != nil {
+			return PostMessageResult{}, false, nil
+		}
 	}
 	id := KeyedMessageID(c, cmd.AgentID, cmd.Key)
 	stored, ok, err := u.Coord.MessageByID(ctx, sessionID, id)
@@ -673,53 +685,102 @@ func inboxRole(c domain.Caller) string {
 	return ""
 }
 
-// maxMessageArtifacts is how many artifacts one user message may name.
-const maxMessageArtifacts = 32
-
-// checkArtifactRefs checks a user message's payload.artifacts: absent or
-// null is none; otherwise a list of refs, each one of the session's
-// artifacts the caller may read (domain.Caller.ReadsBlob). A ref that is
-// not there, or not the caller's to read, is not_found.artifact: a caller
-// learns nothing of a blob it may not read.
-func (u PostMessage) checkArtifactRefs(ctx context.Context, c domain.Caller, sessionID string, payload json.RawMessage) error {
-	var body struct {
-		Artifacts json.RawMessage `json:"artifacts"`
+// checkAttachments checks a user message's payload.attachments (absent,
+// null or empty is none): the list is well formed (domain.AttachmentsOf),
+// the actor declares that it accepts attachments (a definition that
+// declares none takes none) and at most as many as it says, and each names
+// one of the session's blobs the caller may read (domain.Caller.ReadsBlob:
+// not_found.artifact otherwise, a caller learns nothing of a blob it may
+// not read) of a type inside the node's ceiling list and the actor's and
+// within the actor's size. It returns the payload with the list as the
+// message keeps it (cleanAttachments).
+func (u PostMessage) checkAttachments(ctx context.Context, c domain.Caller, session domain.Session, agent domain.Agent, payload json.RawMessage) (json.RawMessage, error) {
+	list, err := domain.AttachmentsOf(payload)
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(payload, &body); err != nil {
-		return domain.Invalid("payload must be a JSON object", domain.FieldDetail("payload", "format.object", err.Error()))
+	if len(list) == 0 {
+		return payload, nil
 	}
-	if !jsonPresentRaw(body.Artifacts) {
-		return nil
+	refuse := func(reason, code, message string) error {
+		return domain.New(domain.CodeAttachments, reason).WithDetails(domain.FieldDetail("payload.attachments", code, message))
 	}
-	var refs []string
-	if err := json.Unmarshal(body.Artifacts, &refs); err != nil {
-		return domain.Invalid("payload.artifacts is a list of artifact refs", domain.FieldDetail("payload.artifacts", "type.array", "a list of refs (strings) of the session's artifacts"))
+	var accepts *domain.AcceptsDecl
+	if m, err := domain.ManifestOf(session); err == nil {
+		if def, ok := m.Agents[agent.Template()]; ok {
+			accepts = def.Accepts
+		}
 	}
-	if len(refs) > maxMessageArtifacts {
-		return domain.Invalid("too many artifacts on one message", domain.FieldDetail("payload.artifacts", "max_items", fmt.Sprintf("at most %d", maxMessageArtifacts)))
+	if accepts == nil {
+		return nil, refuse(fmt.Sprintf("%s takes no attachments: its definition declares no accepts (declare agent(...).accepts({ types: ['image/*'] }) to take them)", agent.Template()),
+			domain.DetailNotAccepted, "the actor declares no accepts, and declaring none refuses")
 	}
-	if len(refs) == 0 {
-		return nil
+	if n := accepts.CountOrDefault(); len(list) > n {
+		return nil, refuse(fmt.Sprintf("%s takes at most %d attachments on a message (%d named)", agent.Template(), n, len(list)),
+			domain.DetailMaxCount, fmt.Sprintf("at most %d", n))
 	}
 	if u.Artifacts == nil {
-		return domain.Invalid("this node keeps no artifacts", domain.FieldDetail("payload.artifacts", "not_supported", "no artifact store"))
+		return nil, domain.Invalid("this node keeps no attachments", domain.FieldDetail("payload.attachments", "not_supported", "no artifact store"))
 	}
-	for i, ref := range refs {
-		if ref == "" {
-			return domain.Invalid("an artifact ref is empty", domain.FieldDetail(fmt.Sprintf("payload.artifacts[%d]", i), "required", "a ref the session's artifact store returned"))
+	ceiling := domain.DefaultAttachmentTypes()
+	if u.Settings != nil {
+		s, err := u.Settings(ctx, session.App)
+		if err != nil {
+			return nil, err
 		}
-		art, err := u.Artifacts.Stat(ctx, sessionID, ref)
+		ceiling = s.Attachments.TypesOrDefault()
+	}
+	for i := range list {
+		art, err := u.Artifacts.Stat(ctx, session.ID, list[i].Ref)
 		if err != nil {
 			if domain.HasCode(err, "not_found") {
-				return domain.NotFound("artifact", ref)
+				return nil, domain.NotFound("artifact", list[i].Ref)
 			}
-			return err
+			return nil, err
 		}
 		if !c.ReadsBlob(art) {
-			return domain.NotFound("artifact", ref)
+			return nil, domain.NotFound("artifact", list[i].Ref)
+		}
+		mt := domain.NormalMime(art.Mime)
+		name := list[i].Name
+		switch {
+		case !domain.MimeMatches(ceiling, mt):
+			return nil, refuse(fmt.Sprintf("%s (%s) is a type this node does not take as an attachment: its list is %s", name, mt, strings.Join(ceiling, ", ")),
+				domain.DetailCeiling, "the node's attachments.types leaves "+mt+" out")
+		case !domain.MimeMatches(accepts.Types, mt):
+			return nil, refuse(fmt.Sprintf("%s does not accept %s (%s): it accepts %s", agent.Template(), name, mt, strings.Join(accepts.Types, ", ")),
+				domain.DetailType, "accepted: "+strings.Join(accepts.Types, ", "))
+		case accepts.MaxBytes > 0 && art.Bytes > accepts.MaxBytes:
+			return nil, refuse(fmt.Sprintf("%s is %d bytes: %s accepts at most %d bytes an attachment", name, art.Bytes, agent.Template(), accepts.MaxBytes),
+				domain.DetailMaxBytes, fmt.Sprintf("at most %d bytes", accepts.MaxBytes))
 		}
 	}
-	return nil
+	return cleanAttachments(payload)
+}
+
+// cleanAttachments is payload with its attachments as a message keeps them:
+// each names a file without a path or control characters, and a mime hint
+// is the bare media type. Pure, so a keyed post's repeat compares equal to
+// what the first post stored.
+func cleanAttachments(payload json.RawMessage) (json.RawMessage, error) {
+	list, err := domain.AttachmentsOf(payload)
+	if err != nil || len(list) == 0 {
+		return payload, err
+	}
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &body); err != nil {
+		return nil, domain.Invalid("payload must be a JSON object", domain.FieldDetail("payload", "format.object", err.Error()))
+	}
+	raw, err := json.Marshal(list)
+	if err != nil {
+		return nil, domain.Internal("encode the attachments", err)
+	}
+	body["attachments"] = raw
+	out, err := json.Marshal(body)
+	if err != nil {
+		return nil, domain.Internal("encode the payload", err)
+	}
+	return out, nil
 }
 
 // jsonPresentRaw is false for an absent or null value.

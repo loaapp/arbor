@@ -96,9 +96,13 @@ type AppSettings struct {
 	HTTP map[string]HTTPEndpointSettings `json:"http,omitempty" arbor:""`
 	// Uploads is how the app's uploads are kept (UploadSettings,
 	// uploads.*): whose key seals a file a participant uploads.
-	Uploads   *UploadSettings `json:"uploads,omitempty" arbor:""`
-	Version   int             `json:"version" arbor:""`             // optimistic concurrency; bumps on every put
-	UpdatedAt time.Time       `json:"updated_at,omitzero" arbor:""` // stamped by the use case from its clock
+	Uploads *UploadSettings `json:"uploads,omitempty" arbor:""`
+	// Attachments is the node's ceiling list of attachment types and the
+	// bytes a session's uploads may total (AttachmentSettings,
+	// attachments.*, docs/2026-12-26-design-attachments.md §3).
+	Attachments *AttachmentSettings `json:"attachments,omitempty" arbor:""`
+	Version     int                 `json:"version" arbor:""`             // optimistic concurrency; bumps on every put
+	UpdatedAt   time.Time           `json:"updated_at,omitzero" arbor:""` // stamped by the use case from its clock
 	// Sections is the components' sections by name (docs/configuration-model.md
 	// §6: a resource module's own configuration, SettingsSection), each as
 	// its JSON: in the document's JSON form a member beside the kernel's
@@ -331,6 +335,9 @@ func settingsShapeDetails(s AppSettings, apis []string) []Detail {
 	details = append(details, httpSettingsDetails(s.HTTP)...)
 	if s.Uploads != nil {
 		details = append(details, s.Uploads.details("uploads")...)
+	}
+	if s.Attachments != nil {
+		details = append(details, s.Attachments.details("attachments")...)
 	}
 	details = append(details, scheduleSettingsDetails(s.Schedules)...)
 	details = append(details, settingsCredentialPlaceDetails(s)...)

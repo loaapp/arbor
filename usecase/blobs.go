@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/loaapp/arbor/domain"
 )
@@ -16,13 +18,18 @@ import (
 type Blobs struct {
 	Artifacts domain.ArtifactStore
 	Clock     domain.Clock
-	// Settings reads an app's live configuration, for uploads.seal_under;
-	// nil: the partition's key seals every upload.
+	// Settings reads an app's live configuration, for uploads.seal_under
+	// (nil: the partition's key seals every upload) and the attachments
+	// section (nil: the default ceiling list and session total).
 	Settings func(ctx context.Context, app string) (domain.AppSettings, error)
 }
 
 // Put stores data as a blob of the caller's session, by the caller's
-// subject.
+// subject. The type it declares must be one the node takes (the ceiling
+// list, attachments.types: SVG and HTML are off it) and must not contradict
+// the bytes (domain.SniffAttachment), both req.invalid.attachment_type; the
+// session's uploads total at most attachments.session_bytes, the upload
+// past it limit.attachments. A refused upload stores nothing.
 func (u Blobs) Put(ctx context.Context, c domain.Caller, mime string, data []byte) (domain.Artifact, error) {
 	session, err := callerSession(c)
 	if err != nil {
@@ -31,20 +38,65 @@ func (u Blobs) Put(ctx context.Context, c domain.Caller, mime string, data []byt
 	if !c.May(domain.ActionUpload) {
 		return domain.Artifact{}, c.Refuse("no session.upload grant on this session")
 	}
+	var settings domain.AppSettings
+	if u.Settings != nil {
+		if settings, err = u.Settings(ctx, session.App); err != nil {
+			return domain.Artifact{}, err
+		}
+	}
+	mime, err = domain.SniffAttachment(mime, data)
+	if err != nil {
+		return domain.Artifact{}, err
+	}
+	if ceiling := settings.Attachments.TypesOrDefault(); !domain.MimeMatches(ceiling, mime) {
+		return domain.Artifact{}, domain.New(domain.CodeAttachmentType, fmt.Sprintf("this node does not take %s uploads: it takes %s", mime, strings.Join(ceiling, ", "))).
+			WithDetails(domain.FieldDetail("content_type", domain.DetailCeiling, "the node's attachments.types leaves "+mime+" out"))
+	}
+	if err := u.checkSessionBytes(ctx, c, session, settings.Attachments, data); err != nil {
+		return domain.Artifact{}, err
+	}
 	// a store that seals content takes the key an upload is sealed under:
 	// the partition's, as all of the session's content, unless the app's
 	// uploads.seal_under says the uploader's own (docs/2026-12-26-design-
 	// content-encryption.md §11, D6); a store that seals nothing has none
 	if sealer, ok := u.Artifacts.(domain.ArtifactSealer); ok && u.Settings != nil && c.Identity.Subject != "" {
-		settings, err := u.Settings(ctx, session.App)
-		if err != nil {
-			return domain.Artifact{}, err
-		}
 		if settings.Uploads.SealUnderOrDefault() == domain.UploadSealParticipant {
 			return sealer.PutUnder(ctx, domain.ParticipantScope(session.App, c.Identity.Subject), session.ID, mime, data, c.Identity.Subject, u.Clock.Now())
 		}
 	}
 	return u.Artifacts.Put(ctx, session.ID, mime, data, c.Identity.Subject, u.Clock.Now())
+}
+
+// checkSessionBytes refuses an upload that would take what the session's
+// clients uploaded past attachments.session_bytes. What counts is what
+// people put there: the blobs a participant of the session or the caller
+// created, never an agent's or the platform's (a model exchange, a
+// remembered result). Bytes the session already holds (the same content
+// again) add nothing.
+func (u Blobs) checkSessionBytes(ctx context.Context, c domain.Caller, session domain.Session, cfg *domain.AttachmentSettings, data []byte) error {
+	limit := cfg.SessionBytesOrDefault()
+	if _, err := u.Artifacts.Stat(ctx, session.ID, domain.ArtifactRef(data)); err == nil {
+		return nil
+	}
+	held, err := u.Artifacts.List(ctx, session.ID)
+	if err != nil {
+		return err
+	}
+	people := map[string]bool{c.Identity.Subject: true}
+	for _, p := range session.Participants {
+		people[p.Subject] = true
+	}
+	var total int64
+	for _, a := range held {
+		if people[a.CreatedBy] && a.Mime != domain.ExchangeMIME {
+			total += a.Bytes
+		}
+	}
+	if total+int64(len(data)) > limit {
+		return domain.New(domain.CodeLimitAttachments, fmt.Sprintf("this session's uploads total %d bytes and hold at most %d (attachments.session_bytes): %d more would pass it", total, limit, len(data))).
+			WithDetails(domain.FieldDetail("body", "session_bytes", fmt.Sprintf("at most %d bytes of uploads a session", limit)))
+	}
+	return nil
 }
 
 // Get reads the caller's session's blob ref.

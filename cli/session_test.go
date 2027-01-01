@@ -259,10 +259,13 @@ func TestSessionSendToAPartition(t *testing.T) {
 	defer srv.Close()
 	cfg := &cliConfig{Server: srv.URL}
 
-	out, errOut, err := runSession(t, cfg, "send", "--app", "care", "--partition", "acme", "--root", "front", "--input", "tier=gold", "--artifact", "b1", "hello")
+	out, errOut, err := runSession(t, cfg, "send", "--app", "care", "--partition", "acme", "--root", "front", "--input", "tier=gold", "--attachment", "b1=brief.md", "--attachment", "b2", "hello")
 	require.NoError(t, err)
 	assert.Equal(t, "POST /v1/apps/care/ingress/latest/partitions/acme/roots/front/messages", gotPath, "latest and the root named")
-	assert.Equal(t, map[string]any{"text": "hello", "artifacts": []any{"b1"}}, gotBody["payload"])
+	assert.Equal(t, map[string]any{"text": "hello", "attachments": []any{
+		map[string]any{"ref": "b1", "name": "brief.md"},
+		map[string]any{"ref": "b2", "name": "b2"},
+	}}, gotBody["payload"], "ref=name, the name the ref itself without one")
 	assert.Equal(t, map[string]any{"tier": "gold"}, gotBody["params"])
 	assert.Equal(t, "user_msg", gotBody["kind"])
 	assert.Equal(t, "s1\n", out, "the session id alone on stdout")

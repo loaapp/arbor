@@ -96,7 +96,7 @@ How late a timer can arrive, and why it is never lost: [WAKE-1](quality-report.m
 
 Capabilities an actor declares stay where they are: `.artifacts()` gives `ctx.artifacts`, `.subagents()` `ctx.subagents`;
 `.labels()`, `.wake()`, `.wiretap()`, `.clientEvents()`, `.participants()`,
-`.instance()`, `.describe()`, `.a2aTask()` and `.use()` (a module without tools or hooks) work as they do on an agent. Give `receive` after them,
+`.instance()`, `.describe()`, `.accepts()`, `.a2aTask()` and `.use()` (a module without tools or hooks) work as they do on an agent. Give `receive` after them,
 `actor(name, { state }).receive((ctx, batch) => ...)`, and its
 ctx is typed with what they add. What only a loop uses (`instructions`,
 `tools`, `skills`, `docs`, `context`, `prompts`, `hooks`) is an agent's.
@@ -478,6 +478,7 @@ them. To vary a definition, chain from it or use `extend()`.
 | `.instance('singleton' \| 'participant' \| 'role' \| 'key' \| \`label:${key}\`)` | `agents[name].instance` (absent: singleton) | — | a root's route mode (see "Route modes"); a non-root is `instance/not-a-root`, an undeclared label is `instance/unknown-label`; called once |
 | `.principal('app' \| 'opener')` | `agents[name].principal` (absent: the app) | — | who a root's rows act for (see "Principals"): `ctx.principal`; a bound actor's outbox is its principal's by default; a non-root is `principal/not-a-root`, a role-, label- or key-instanced root `principal/shared-instance`; called once; also on an `actor()` |
 | `.describe({ summary?, description?, tags?, examples? })` | `agents[name].describe` | — | what the definition says of itself to the edges that meet it: an A2A card's name, description and skill, the generated package's documentation, the console (see "Agent2Agent"); also on an `actor()`; called once |
+| `.accepts({ types, maxBytes?, maxCount? })` | `agents[name].accepts = {types, max_bytes?, max_count?}` (absent: none) | — | what a root takes as attachments on a user message (see "Attachments"): media types exact or a family (`'image/*'`, lower-case, at least one), the most bytes one may have (absent: the node's upload ceiling) and the most a message may carry (0 to 32, absent: 32); **declaring none refuses**; also on an `actor()`; called once |
 | `.a2aTask({ onReply?, replyArtifact?, onCancel? })` | `agents[name].modules['a2a-task']` for an agent (an actor's receive is wrapped) | the task behavior around the loop: what a final reply means (`onReply`), the tools `complete_task` and `request_input` under `'tool'` | `ctx.task` (see "Agent2Agent"); also on an `actor()`; called once; wired with its context by `a2a()` |
 | `.skills([combat, { skill: travel, loaded: true }], { maxLoaded? })` | `agents[name].skills = [{name, loaded?}]`, `max_skills?`; `manifest.skills[name]` | `skill_list`, `skill_load`, `skill_unload`; a loaded skill's tools; its rules as a `[skill: <name>]` block of the tail (see "Skills") | — (a skill's tool handlers get the hook ctx) |
 | `.docs({ search: true, paths? })` | `modules.docs = { search, paths? }` | `search`, `read` over the shipped `docs/**` files (see "Reference files and search") | — |
@@ -969,6 +970,27 @@ export default bundle({
   instance of the definition: a staff member who takes over a
   `participant`-keyed `assist` from a departed colleague reads what the
   earlier instance kept.
+
+#### Attachments
+
+A person puts a file on a message by uploading it to the session (`POST …/artifacts`) and naming it on the
+message (`payload.attachments: [{ref, name, mime?}]`, docs/model.md §2.2 "A message that carries attachments").
+**A root takes none unless it declares so**:
+
+```ts
+const support = agent('support', { instructions: '…' })
+  .accepts({ types: ['image/*', 'application/pdf'], maxBytes: 8 << 20, maxCount: 5 })
+```
+
+`types` are exact media types or a family, lower-case; `maxBytes` bounds one attachment (absent: the node's upload
+ceiling, 15 MiB by default); `maxCount` a message (absent: 32). A post that names an attachment to a root with no
+`.accepts()`, of a type or size it does not take, or more than it takes, is refused at the door with
+`req.invalid.attachments` and the reason says what the root accepts, so the client can tell the person. The node
+keeps a ceiling list of types no root may exceed (`attachments.types`: images, PDF, plain text, Markdown, CSV and
+JSON; SVG and HTML are off it), and an upload whose bytes contradict its declared type is refused before it is
+stored (`req.invalid.attachment_type`). A plain actor's `m.body.attachments` is `Attachment[]`
+(`{ ref, name, mime? }`); an agent's model is shown one line per attachment, and the artifacts module's `read` tool
+reads a blob by its `art_…` ref. `.accepts()` is also on an `actor()`, called once.
 
 #### Principals
 

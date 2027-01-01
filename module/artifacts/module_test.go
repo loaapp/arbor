@@ -603,7 +603,7 @@ func TestRoutes(t *testing.T) {
 }
 
 // read takes a session artifact's ref too (art_…, what a user message's
-// payload.artifacts names, model.md §2.2): a text blob's content is the
+// payload.attachments names, model.md §2.2): a text blob's content is the
 // model's this turn, a binary one is described, not shown; the journal
 // keeps a placeholder. Another session's ref is not found.
 func TestReadSessionBlobByRef(t *testing.T) {

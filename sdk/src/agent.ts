@@ -6,6 +6,7 @@
 
 import { labelsModule, type LabelDecl, type LabelSpec } from './modules/labels';
 import { checkModuleAllowList } from './modules/allow';
+import { checkAccepts, type Accepts } from './accepts';
 import { checkDescribe, type Describe } from './describe';
 import { clientEventsModule, contextModule, docsModule, heardModule, runModule, scriptToolModule, toolsModule, type ClientEventsConfig, type ContextOptions, type DocsOptions, type RunOptions, type ToolsOptions, type WakeArg, type WiretapOptions, wakeModule, wiretapModule } from './modules/host';
 import { artifactsModule, type ArtifactsExt, type ArtifactsOptions } from './modules/artifacts';
@@ -253,6 +254,8 @@ export interface AgentDef<Ext = {}> extends AgentRef {
   readonly replyDecl: ReplyDecl | undefined;
   /** What it says of itself (`.describe()`); undefined: an edge falls back to its name. */
   readonly description: Describe | undefined;
+  /** What it accepts as attachments (`.accepts()`); undefined: none. */
+  readonly acceptsDecl: Accepts | undefined;
 
   /**
    * Prompts this agent loads at run time (`loadPrompt` from `arbor:prompt`), as "source:id[@ref]"
@@ -371,6 +374,14 @@ export interface AgentDef<Ext = {}> extends AgentRef {
    */
   describe(d: Describe): AgentDef<Ext>;
   /**
+   * What this root accepts on a user message as attachments (docs/model.md §2.2 "A message that carries
+   * attachments"): media types (exact, or a family such as `'image/*'`), the most bytes one may have and
+   * the most a message may carry. **Declaring none refuses**: a post that names an attachment to a root
+   * without `.accepts()` is `req.invalid.attachments`. The node keeps a ceiling list of types no root
+   * may exceed (`attachments.types`: images, PDF and plain text by default; SVG and HTML off). Call once.
+   */
+  accepts(a: Accepts): AgentDef<Ext>;
+  /**
    * This agent is an Agent2Agent task (docs/2026-11-07-design-a2a.md §4): the task behavior around its loop,
    * `ctx.task` in its hooks and tools, and what its final reply means (`onReply`). Wire it with its
    * context agent through `a2a({ context, task })`. Call once.
@@ -405,6 +416,7 @@ interface State {
   maxSkills?: number;
   reply?: ReplyDecl;
   describe?: Describe;
+  accepts?: Accepts;
   /** A relay's declaration and hooks (relay.ts); its handler is the relay's receive. */
   relay?: RelaySpec;
   /** The task behavior (`.a2aTask()`, a2a.ts). */
@@ -461,7 +473,7 @@ export function extend<Ext>(def: AgentDef<Ext>, overrides: Partial<AgentConfig> 
   }
   return make({ kind: 'agent', name: next, config: { ...def.config, ...config }, modules: def.modules.filter((m) => m.name !== 'a2a-task'), hookSet: def.hookSet as Hooks<any>, prompts: def.promptDecls, participants: def.participantRoles, instance: def.instanceMode,
     ...(def.principalDecl !== undefined ? { principal: def.principalDecl } : {}),
-    skills: def.skillRefs.length ? def.skillRefs : undefined, maxSkills: def.maxSkills, reply: def.replyDecl, describe: def.description, ...(def.a2aTaskSpec ? { a2aTask: def.a2aTaskSpec } : {}) });
+    skills: def.skillRefs.length ? def.skillRefs : undefined, maxSkills: def.maxSkills, reply: def.replyDecl, describe: def.description, ...(def.acceptsDecl ? { accepts: def.acceptsDecl } : {}), ...(def.a2aTaskSpec ? { a2aTask: def.a2aTaskSpec } : {}) });
 }
 
 // The builder's methods live once, on the two classes below, and read the definition's state from
@@ -578,6 +590,12 @@ function withDescribe(s: State, d: Describe): unknown {
   return make({ ...s, describe: Object.freeze(checkDescribe(d, at)) });
 }
 
+function withAccepts(s: State, a: Accepts): unknown {
+  const at = `${s.kind} ${s.name}: .accepts()`;
+  if (s.accepts !== undefined) throw new Error(`${at} is called twice; declare what a root accepts once`);
+  return make({ ...s, accepts: Object.freeze(checkAccepts(a, at)) });
+}
+
 function withA2ATask(s: State, opts?: A2ATaskOptions<any>): unknown {
   const at = `${s.kind} ${s.name}: .a2aTask()`;
   if (s.a2aTask !== undefined) throw new Error(`${at} is called twice`);
@@ -611,6 +629,7 @@ class AgentImpl {
   readonly maxSkills: number | undefined;
   readonly replyDecl: ReplyDecl | undefined;
   readonly description: Describe | undefined;
+  readonly acceptsDecl: Accepts | undefined;
   readonly a2aTaskSpec: A2ATaskSpec | undefined;
 
   constructor(s: State) {
@@ -627,6 +646,7 @@ class AgentImpl {
     this.maxSkills = s.maxSkills;
     this.replyDecl = s.reply;
     this.description = s.describe;
+    this.acceptsDecl = s.accepts;
     this.a2aTaskSpec = s.a2aTask;
     Object.freeze(this);
   }
@@ -650,6 +670,7 @@ class AgentImpl {
   artifacts(kinds: string[], opts?: ArtifactsOptions) { return attachTo(stateOf(this), artifactsModule(kinds, opts)); }
   reply(schema: JsonSchema, opts?: ReplyOptions) { return withReply(stateOf(this), schema, opts); }
   describe(d: Describe) { return withDescribe(stateOf(this), d); }
+  accepts(a: Accepts) { return withAccepts(stateOf(this), a); }
   a2aTask(opts?: A2ATaskOptions<any>) { return withA2ATask(stateOf(this), opts); }
   hooks(hooks: Hooks<any>) {
     const s = stateOf(this);
@@ -685,6 +706,7 @@ class ActorImpl {
   readonly maxSkills = undefined;
   readonly replyDecl = undefined;
   readonly description: Describe | undefined;
+  readonly acceptsDecl: Accepts | undefined;
   readonly relay?: RelaySpec;
   readonly hooks?: (hooks: RelayHooks<any>) => unknown;
 
@@ -700,6 +722,7 @@ class ActorImpl {
     this.instanceMode = s.instance;
     this.principalDecl = s.principal;
     this.description = s.describe;
+    this.acceptsDecl = s.accepts;
     if (s.relay) {
       // a relay (relay.ts): its spec, and its hooks, which make a new receive
       const spec = s.relay;
@@ -713,6 +736,7 @@ class ActorImpl {
   }
   a2aTask(opts?: A2ATaskOptions<any>) { return withA2ATask(stateOf(this), opts); }
   describe(d: Describe) { return withDescribe(stateOf(this), d); }
+  accepts(a: Accepts) { return withAccepts(stateOf(this), a); }
   subagents(...templates: (AgentRef | SubagentTemplate)[]) { return attachTo(stateOf(this), subagentsModule(templates)); }
   wiretap(source: AgentRef | string, opts?: WiretapOptions) { return attachTo(stateOf(this), wiretapModule(source, opts)); }
   labels(decl: LabelDecl) { return attachTo(stateOf(this), labelsModule(decl)); }
