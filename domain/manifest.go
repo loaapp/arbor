@@ -414,6 +414,12 @@ type AgentDef struct {
 	// package's documentation, the console's actor view. Nil: an edge
 	// falls back to its name. The kernel never reads it.
 	Describe *Describe `json:"describe,omitempty"`
+	// Accepts is what the definition takes on a user message as
+	// attachments (the SDK's .accepts(), docs/2026-12-26-design-attachments.md
+	// §4): nil means none, and a post that names an attachment to an
+	// actor declaring none is refused (CodeAttachments). Read by the door
+	// (usecase.PostMessage), which holds the node's ceiling list over it.
+	Accepts *AcceptsDecl `json:"accepts,omitempty"`
 }
 
 // BundleTools is the bundle's own tools across its definitions
@@ -741,6 +747,7 @@ func ParseManifest(raw json.RawMessage) (Manifest, error) {
 		details = append(details, relayDetails(n, def)...)
 		details = append(details, workspaceDetails(n, def, m.Uses)...)
 		details = append(details, describeDetails("agents."+n+".describe", def.Describe)...)
+		details = append(details, acceptsDetails("agents."+n+".accepts", def.Accepts)...)
 		if def.EndsSession && !contains(m.Roots, n) {
 			details = append(details, FieldDetail("agents."+n+".ends_session", "not_root", fmt.Sprintf("%q declares that it ends its session, but only a root may: a child ends itself, its parent closes it", n)))
 		}

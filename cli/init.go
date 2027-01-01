@@ -172,7 +172,7 @@ func agentAsk() []string {
 		"arbor draft publish", "arbor draft discard", "arbor label set", "arbor label rm",
 		"arbor ingress set", "arbor ingress rm", "arbor deploy", "arbor settings override",
 		"arbor settings replace", "arbor session terminate", "arbor dev reset", "arbor dev clone",
-		"arbor connection revoke", "arbor session workspace kill", "arbor dev token",
+		"arbor connection revoke", "arbor session workspace kill", "arbor session attachment add", "arbor dev token",
 		"arbor quality eval rm", "arbor quality benchmark rm", "arbor quality benchmark case rm", "arbor quality case rm",
 		"arbor quality experiment rm", "arbor quality monitor rm", "arbor quality probe rm",
 	}
@@ -220,7 +220,7 @@ arbor binary (so it matches the CLI installed):
 Run reads and staging freely; ask before arbor draft publish, draft discard,
 label set, label rm, ingress set, ingress rm, deploy, settings override,
 settings replace, session terminate, dev reset, dev clone, connection revoke,
-session workspace kill, dev token and every quality ... rm. A destructive command (rm,
+session workspace kill, session attachment add, dev token and every quality ... rm. A destructive command (rm,
 purge, erase, discard, terminate, revoke, kill, reset and their like) runs
 only with --yes, after its arguments, and refuses without it: pass --yes once
 the person has agreed. In Claude Code, paste this into .claude/settings.json:

@@ -3494,6 +3494,55 @@
               ]
             }
           ]
+        },
+        {
+          "key": "attachments",
+          "title": "Attachments",
+          "sentence": "The files a person may put on a message: the media types this node takes at all (an actor says which of them it accepts) and the bytes a session's uploads may total.",
+          "fields": [
+            {
+              "path": "attachments",
+              "type": "object",
+              "required": false,
+              "description": "the files a person puts on a message: the types the node takes at all and how much a session may hold (an actor says what it accepts itself: its declaration's accepts)",
+              "example": "",
+              "default": "",
+              "secret": false,
+              "scopes": [
+                "app"
+              ],
+              "live": false,
+              "home": "any"
+            },
+            {
+              "path": "attachments.types",
+              "type": "list",
+              "required": false,
+              "description": "the node's ceiling list: the media types no actor may accept and no upload may be outside (exact, or a family such as image/*); empty keeps the default (PNG, JPEG, GIF and WebP images, PDF, plain text, Markdown, CSV and JSON). SVG and HTML are off it, script carriers a model provider does not take as an image; widen it deliberately (office files, archives), since a model cannot read a binary and only a tool can",
+              "example": "[\"image/png\",\"image/jpeg\",\"application/pdf\",\"text/plain\"]",
+              "default": "",
+              "secret": false,
+              "scopes": [
+                "env"
+              ],
+              "live": false,
+              "home": "environment"
+            },
+            {
+              "path": "attachments.session_bytes",
+              "type": "integer",
+              "required": false,
+              "description": "the most bytes a session's uploads may total; an upload past it is refused (limit.attachments) and stores nothing",
+              "example": "67108864",
+              "default": "268435456",
+              "secret": false,
+              "scopes": [
+                "app"
+              ],
+              "live": false,
+              "home": "any"
+            }
+          ]
         }
       ]
     },

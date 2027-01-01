@@ -117,24 +117,24 @@ describe('actor()', () => {
     expect(via).toEqual({ made: 'definition', entry: 'outbox', sourceUrn: 'rpg:table:1' });
   });
 
-  it('reads the artifacts a user message references, typed by isMessage', async () => {
+  it('reads the attachments a user message carries, typed by isMessage', async () => {
     const refs: string[][] = [];
     const reader = actor('reader', {
       receive(_ctx, batch) {
         for (const m of batch) {
           if (isMessage(m, 'user_msg')) {
-            const named: string[] | undefined = m.body.artifacts;
-            refs.push(named ?? []);
+            const named = m.body.attachments;
+            refs.push((named ?? []).map((a) => `${a.ref}:${a.name}`));
           }
         }
       },
     });
     const { host } = fakeHost();
     await bundle({ app: 'x', roots: [reader] , session: { exposed: [reader] } }).activate<'actor'>('reader', host).receive(JSON.stringify([
-      wire(1, 'user_msg', { text: 'read this', artifacts: ['art_a', 'art_b'] }),
+      wire(1, 'user_msg', { text: 'read this', attachments: [{ ref: 'art_a', name: 'a.png' }, { ref: 'art_b', name: 'b.pdf' }] }),
       wire(2, 'user_msg', { text: 'no refs' }),
     ]));
-    expect(refs).toEqual([['art_a', 'art_b'], []]);
+    expect(refs).toEqual([['art_a:a.png', 'art_b:b.pdf'], []]);
   });
 
   it('sends to an address, later, and emits for one participant', async () => {

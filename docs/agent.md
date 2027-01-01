@@ -198,7 +198,7 @@ first, and refuses any other key with `req.invalid.params` naming the key and it
 <name> <text>` (both, and `session open`, go under an `Idempotency-Key`: one per run, printed as
 `key: …` on stderr and as `key` in the `--json` body; when a run fails with the answer lost, run it again with
 `--key <that key>` and the node answers the first attempt, marked `repeated`, instead of storing a second
-message or opening a second session); `arbor session outbox --session <id> [--after <pos>] [--limit <n>]
+message or opening a second session); `arbor session attachment add --session <id> <file>` stores a file in the session and prints `ref=name`, which `arbor session send --session <id> --attachment ref=name <text>` (repeatable) carries on the message: a root takes attachments only where its code declares `.accepts({ types, maxBytes?, maxCount? })`, else the post is `req.invalid.attachments` and says what the root would accept; the node's own list of types (`attachments.types`) and a session's uploads total (`attachments.session_bytes`) are settings; `arbor session outbox --session <id> [--after <pos>] [--limit <n>]
 [--json]` (`{entries, next}`). A session's routes are under its app
 (`/v1/apps/{app}/sessions/{id}/…`): inside a project a session command uses the project's
 app; outside one pass `--app <app>` (an operator's credentials find it by the session's id);
@@ -396,7 +396,7 @@ and leave it held. `arbor dev token` is on the permission recipe's ask list for 
 Generically: **allow reads and staging; ask before `draft publish`, `draft discard`,
 `label set`, `label rm`, `ingress set`, `ingress rm`, `deploy`, `settings override`,
 `settings replace`, `session terminate`, `dev reset`, `dev clone`, `connection revoke`,
-`session workspace kill`, `dev token` and every `quality … rm`; deny nothing.** Every destructive
+`session workspace kill`, `session attachment add`, `dev token` and every `quality … rm`; deny nothing.** Every destructive
 command among them also refuses without `--yes`. A write with a
 different blast radius is always its own command, never a flag on a safe one, so the
 prefixes tell them apart. In Claude Code, in `.claude/settings.json`:
@@ -443,6 +443,7 @@ prefixes tell them apart. In Claude Code, in `.claude/settings.json`:
       "Bash(arbor dev clone:*)",
       "Bash(arbor connection revoke:*)",
       "Bash(arbor session workspace kill:*)",
+      "Bash(arbor session attachment add:*)",
       "Bash(arbor dev token:*)",
       "Bash(arbor quality eval rm:*)",
       "Bash(arbor quality benchmark rm:*)",

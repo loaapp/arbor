@@ -2,6 +2,7 @@
 // through subagents and wiretaps; the result emits manifest v2
 // (internal/domain/manifest.go) and binds agents to the host at run time.
 
+import { acceptsWire, type AcceptsWire } from './accepts';
 import { checkAnnotations, type Describe } from './describe';
 import { agentName, declaredLabels, instructionsPromptDecl, instructionsRef, modelDefaultsWire, modelRolePattern, type AgentDef, type ManifestModelDefaults } from './agent';
 import { normalizeParticipants, validRoleName, type ParticipantRole, type ParticipantsDecl } from './participants';
@@ -428,6 +429,8 @@ export interface ManifestAgent {
   reply?: { schema: JsonSchema; retries: number };
   /** What it says of itself (`.describe()`, domain.AgentDef.Describe); absent when it says nothing. */
   describe?: Describe;
+  /** What it accepts as attachments (`.accepts()`, domain.AgentDef.Accepts); absent means none: a post naming one is refused. */
+  accepts?: AcceptsWire;
 }
 
 /** A client tool as the manifest declares it (domain.ClientToolDecl). */
@@ -691,6 +694,7 @@ export function bundle<const C extends ConnectionsDecl = {}>(
         if (mocks.length) entryDef.mock_tools = mocks;
         if (Object.keys(toolParams).length) entryDef.tool_params = toolParams;
         if ((a as { description?: Describe }).description) entryDef.describe = JSON.parse(JSON.stringify((a as { description?: Describe }).description)) as Describe;
+        if (a.acceptsDecl) entryDef.accepts = acceptsWire(a.acceptsDecl);
         if (a.replyDecl) entryDef.reply = { schema: JSON.parse(JSON.stringify(a.replyDecl.schema)) as JsonSchema, retries: a.replyDecl.retries };
         out.agents[a.name] = entryDef;
       }

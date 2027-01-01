@@ -41,11 +41,11 @@ describe('partitions', () => {
       ['POST', '/v1/apps/support/sessions/s1/roots/front/messages', () => json(202, { message_id: 'm2', seq: 5, agent_id: 'a1' })],
     ]);
     const arbor = connect({ url: BASE, token: TOKEN, fetch: node.fetch, contract: 'c1' });
-    const res = await arbor.partitions.send('support', 'acme', 'hello', { artifacts: ['blob-1'], inputs: { tier: 'gold' }, labels: { k: 'v' }, ingress: 'prod', root: 'web' });
+    const res = await arbor.partitions.send('support', 'acme', 'hello', { attachments: [{ ref: 'blob-1', name: 'a.png' }], inputs: { tier: 'gold' }, labels: { k: 'v' }, ingress: 'prod', root: 'web' });
     const [req] = node.to('POST', '/v1/apps/support/ingress/prod/partitions/acme/roots/web/messages');
     expect(req!.headers['authorization']).toBe('Bearer tok-amy');
     expect(req!.headers['x-arbor-contract']).toBe('c1');
-    expect(JSON.parse(req!.body!)).toEqual({ kind: 'user_msg', payload: { text: 'hello', artifacts: ['blob-1'] }, params: { tier: 'gold' }, labels: { k: 'v' } });
+    expect(JSON.parse(req!.body!)).toEqual({ kind: 'user_msg', payload: { text: 'hello', attachments: [{ ref: 'blob-1', name: 'a.png' }] }, params: { tier: 'gold' }, labels: { k: 'v' } });
     expect(res.opened).toBe(true);
     expect(res.session.ingress).toBe('prod');
     expect(res.session).not.toHaveProperty('gateway');

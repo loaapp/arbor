@@ -704,11 +704,17 @@ func TestSessionOpenSendFollowFromTheShell(t *testing.T) {
 	assert.True(t, domain.HasCode(err, "not_found"), "%v", err)
 }
 
-// arbor session artifact add stores a file in the session and prints its
-// ref; arbor session send --artifact references it (repeatable), and the
-// message lands with the refs; a ref the session does not hold is refused.
-func TestSessionSendReferencesAStoredArtifact(t *testing.T) {
+// arbor session attachment add stores a file in the session and prints
+// `ref=name`, the value arbor session send --attachment takes (repeatable);
+// the message lands with the typed list where the root declares .accepts(),
+// and a ref the session does not hold, a type the root does not accept and a
+// node's refusal of the bytes' lie are refused.
+func TestSessionSendCarriesAStoredAttachment(t *testing.T) {
 	dir, _ := newProject(t, "hello")
+	app := filepath.Join(dir, "app.ts")
+	src, err := os.ReadFile(app)
+	require.NoError(t, err)
+	writeFile(t, app, strings.Replace(string(src), ".wake('chat')", ".accepts({ types: ['text/markdown'] })\n  .wake('chat')", 1))
 	n := arbortest.New(t)
 	addEnv(t, "test", n)
 	mustArbor(t, "deploy", "--env", "test")
@@ -718,22 +724,30 @@ func TestSessionSendReferencesAStoredArtifact(t *testing.T) {
 	file := filepath.Join(dir, "brief.md")
 	writeFile(t, file, "# The brief\n")
 	var put struct {
-		Ref, Mime string
-		Bytes     int64
+		Ref, Name, Mime string
+		Bytes           int64
 	}
-	require.NoError(t, json.Unmarshal([]byte(mustArbor(t, "session", "artifact", "add", "--env", "test", "--session", sid, file, "--json")), &put))
+	require.NoError(t, json.Unmarshal([]byte(mustArbor(t, "session", "attachment", "add", "--env", "test", "--session", sid, file, "--json")), &put))
 	assert.True(t, strings.HasPrefix(put.Ref, "art_"), put.Ref)
+	assert.Equal(t, "brief.md", put.Name, "the file's own name")
 	assert.Equal(t, "text/markdown", put.Mime, "the mime from the file's extension")
 	assert.EqualValues(t, 12, put.Bytes)
-	out := mustArbor(t, "session", "artifact", "add", "--env", "test", "--session", sid, file, "--mime", "text/plain")
-	assert.Contains(t, out, "art_", "the ref on stdout")
+	note := filepath.Join(dir, "note.txt")
+	writeFile(t, note, "just a note\n")
+	plain := strings.TrimSpace(mustArbor(t, "session", "attachment", "add", "--env", "test", "--session", sid, note))
+	assert.True(t, strings.HasPrefix(plain, "art_") && strings.HasSuffix(plain, "=note.txt"), "ref=name on stdout: %s", plain)
 
-	mustArbor(t, "session", "send", "--env", "test", "--session", sid, "--artifact", put.Ref, "read", "this")
+	mustArbor(t, "session", "send", "--env", "test", "--session", sid, "--attachment", put.Ref+"="+put.Name, "read", "this")
 	n.WaitLedger(sid, func(r usecaseLedger) bool { return strings.Contains(arbortest.Dump(r), "hello: read this") })
 	assert.Contains(t, arbortest.Dump(n.Ledger(sid)), put.Ref, "the message landed with the ref")
 
-	_, _, err := runArbor(t, "", "session", "send", "--env", "test", "--session", sid, "--artifact", "art_nope", "hi")
+	_, _, err = runArbor(t, "", "session", "send", "--env", "test", "--session", sid, "--attachment", "art_nope=x.md", "hi")
 	assert.True(t, domain.HasCode(err, "not_found.artifact"), "%v", err)
+	_, _, err = runArbor(t, "", "session", "send", "--env", "test", "--session", sid, "--attachment", plain, "hi")
+	assert.True(t, domain.HasCode(err, domain.CodeAttachments), "text/plain is not text/markdown: %v", err)
+	writeFile(t, filepath.Join(dir, "lie.png"), "not a png")
+	_, _, err = runArbor(t, "", "session", "attachment", "add", "--env", "test", "--session", sid, filepath.Join(dir, "lie.png"))
+	assert.True(t, domain.HasCode(err, domain.CodeAttachmentType), "%v", err)
 }
 
 // ---- docs and help -----------------------------------------------------------

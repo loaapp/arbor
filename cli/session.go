@@ -57,7 +57,7 @@ session of another app needs --app.
 	c.AddCommand(newSessionOpenCmd(cfg), newSessionGetCmd(cfg), newSessionListCmd(cfg), newSessionSendCmd(cfg), newSessionFollowCmd(cfg), newSessionOutboxCmd(cfg),
 		newSessionJoinCmd(cfg), newSessionLeaveCmd(cfg), newSessionIdentifyCmd(cfg),
 		call, newChatCmd(cfg), newSessionTerminateCmd(cfg),
-		newSessionForkCmd(cfg), newSessionImportCmd(cfg), newSessionArchiveCmd(cfg), newSessionReplayCmd(cfg), newSessionCompareCmd(cfg), newSessionArtifactCmd(cfg), newSessionRootCmd(cfg),
+		newSessionForkCmd(cfg), newSessionImportCmd(cfg), newSessionArchiveCmd(cfg), newSessionReplayCmd(cfg), newSessionCompareCmd(cfg), newSessionAttachmentCmd(cfg), newSessionRootCmd(cfg),
 		newSessionWorkspaceCmd(cfg), newSessionActivityCmd(cfg))
 	return c
 }
@@ -361,17 +361,19 @@ func (v sessionView) entryRoot() (string, error) {
 
 func newSessionSendCmd(cfg *cliConfig) *cobra.Command {
 	var session, root, partition, app, ingress, key string
-	var artifacts, inputs, labels []string
+	var attachments, inputs, labels []string
 	var asJSON bool
 	c := &cobra.Command{
-		Use:   "send (--session <id> [--root <name>] | --partition <key> --root <name> [--app <app>] [--ingress <name>] [--input k=v]...) [--artifact <ref>]... <text>",
+		Use:   "send (--session <id> [--root <name>] | --partition <key> --root <name> [--app <app>] [--ingress <name>] [--input k=v]...) [--attachment <ref>[=<name>]]... <text>",
 		Short: "Send a user message to a session's entry root or a root by name, or to a partition",
 		Long: `Posts a user message (POST /v1/apps/{app}/sessions/{id}/roots/{name}/messages) to the
-session's entry root, or to --root. --artifact references one of the
-session's stored artifacts by its ref (repeatable; arbor session artifact
-add stores a file and prints its ref): the node refuses a ref you may not
-read (not_found.artifact). Prints the message's id; arbor session follow
-shows what comes back.
+session's entry root, or to --root. --attachment carries one of the
+session's stored blobs, by its ref and the file's name as ref=name (repeatable;
+arbor session attachment add stores a file and prints that value; a bare ref
+names the file by the ref): the node refuses a ref you may not read
+(not_found.artifact) and any attachment to a root that declares no .accepts()
+or one of a type, size or count it does not accept (req.invalid.attachments).
+Prints the message's id; arbor session follow shows what comes back.
 
 --partition posts to the partition address instead, through an ingress, to
 the root --root names (POST
@@ -413,8 +415,12 @@ message.
 			cl, key = withKey(cl, key)
 			ctx := cmd.Context()
 			payload := map[string]any{"text": strings.Join(args, " ")}
-			if len(artifacts) > 0 {
-				payload["artifacts"] = artifacts
+			if len(attachments) > 0 {
+				list, err := attachmentFlags(attachments)
+				if err != nil {
+					return err
+				}
+				payload["attachments"] = list
 			}
 			body := map[string]any{"kind": domain.KindUserMsg, "payload": payload}
 			if partition != "" {
@@ -463,7 +469,7 @@ message.
 	c.Flags().StringArrayVar(&inputs, "input", nil, "with --partition: an input k=v for the open (repeatable; a value that parses as JSON is JSON)")
 	c.Flags().StringArrayVar(&labels, "label", nil, "with --partition: a label k=v for the open (repeatable)")
 	c.Flags().StringVar(&ingress, "ingress", catalog.IngressLatest, "with --partition: the ingress the post comes through")
-	c.Flags().StringArrayVar(&artifacts, "artifact", nil, "a stored artifact's ref the message references (repeatable)")
+	c.Flags().StringArrayVar(&attachments, "attachment", nil, "a stored blob the message carries, as ref=name (repeatable; arbor session attachment add prints it)")
 	c.Flags().StringVar(&key, "key", "", keyFlagHelp)
 	c.Flags().BoolVar(&asJSON, "json", false, "print the node's answer as JSON")
 	return c
@@ -526,23 +532,46 @@ func sendToPartition(cmd *cobra.Command, cl *client, key, address, partition, ro
 	return nil
 }
 
-// newSessionArtifactCmd is `arbor session artifact`: the session's stored
-// artifacts (POST /v1/apps/{app}/sessions/{id}/artifacts), what @arbor/client's
-// session.artifacts does.
-func newSessionArtifactCmd(cfg *cliConfig) *cobra.Command {
-	c := &cobra.Command{Use: "artifact", Short: "The session's stored artifacts: add a file and print its ref"}
+// attachmentFlags reads --attachment values, ref=name each (the name is the
+// ref itself where none is given), as the message's payload.attachments.
+func attachmentFlags(values []string) ([]map[string]string, error) {
+	var out []map[string]string
+	for i, v := range values {
+		ref, name, _ := strings.Cut(v, "=")
+		if ref == "" {
+			return nil, domain.Invalid("--attachment is ref or ref=name", domain.FieldDetail(fmt.Sprintf("attachment[%d]", i), "required", "the ref arbor session attachment add printed"))
+		}
+		if name == "" {
+			name = ref
+		}
+		out = append(out, map[string]string{"ref": ref, "name": name})
+	}
+	return out, nil
+}
+
+// newSessionAttachmentCmd is `arbor session attachment`: the session's
+// stored attachments (POST /v1/apps/{app}/sessions/{id}/artifacts), what
+// @arbor/client's session.attachments does.
+func newSessionAttachmentCmd(cfg *cliConfig) *cobra.Command {
+	c := &cobra.Command{Use: "attachment", Short: "The session's stored attachments: add a file and print what send --attachment takes"}
 	var session, app, mimeType string
 	var asJSON bool
 	put := &cobra.Command{
 		Use:   "add --session <id> [--mime <type>] <file>",
-		Short: "Store a file in the session and print its ref (for arbor session send --artifact)",
-		Long: `Stores the file's bytes in the session's artifact store (POST
-/v1/apps/{app}/sessions/{id}/artifacts; the caller needs the session.upload action) and
-prints its ref, which arbor session send --artifact references. The mime is
---mime, else the file extension's, else application/octet-stream.
+		Short: "Store a file in the session and print ref=name (for arbor session send --attachment)",
+		Long: `Stores the file's bytes in the session (POST /v1/apps/{app}/sessions/{id}/artifacts;
+the caller needs the session.upload action) and prints ref=name, the value arbor
+session send --attachment takes: the name is the file's own, without its path.
+The mime is --mime, else the file extension's, else application/octet-stream.
+The node sniffs the bytes against the type (req.invalid.attachment_type when
+they contradict it), takes only the types on its list (PNG, JPEG, GIF and WebP
+images, PDF, plain text, Markdown, CSV and JSON unless the environment widens
+it: attachments.types), and refuses an upload that takes the session past
+attachments.session_bytes (limit.attachments).
 
-  arbor session artifact add --session s-1 receipt.pdf
-  arbor session artifact add --session s-1 receipt.pdf --json | jq -r .ref`,
+  arbor session attachment add --session s-1 receipt.pdf
+  arbor session send --session s-1 --attachment "$(arbor session attachment add --session s-1 receipt.pdf)" "what is the total?"
+  arbor session attachment add --session s-1 receipt.pdf --json | jq -r .ref`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cl, _, err := cfg.sessionClient(cmd, cfg.Env)
@@ -565,17 +594,19 @@ prints its ref, which arbor session send --artifact references. The mime is
 			if err := cl.doRaw(cmd.Context(), "POST", ref.path("/artifacts"), mt, data, &out); err != nil {
 				return err
 			}
+			name := domain.CleanAttachmentName(filepath.Base(args[0]))
+			out["name"] = name
 			if asJSON {
 				return writeJSON(cmd.OutOrStdout(), out)
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), out["ref"])
+			fmt.Fprintf(cmd.OutOrStdout(), "%v=%s\n", out["ref"], name)
 			return nil
 		},
 	}
 	put.Flags().StringVar(&session, "session", "", "the session's id (required)")
 	addAppFlag(put, &app)
 	put.Flags().StringVar(&mimeType, "mime", "", "the file's mime type (default: from its extension)")
-	put.Flags().BoolVar(&asJSON, "json", false, "print the stored artifact as JSON")
+	put.Flags().BoolVar(&asJSON, "json", false, "print the stored attachment as JSON ({ref, name, mime, bytes})")
 	_ = put.MarkFlagRequired("session")
 	c.AddCommand(put)
 	return c

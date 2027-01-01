@@ -841,21 +841,58 @@ commits one or changes what it shows; a `null` value removes it). A key is names
 projection's own fields; a participant's read of the projection keeps it
 (`domain.ReadFilter`). The kernel stores both opaque and reads neither.
 
-**A message that references artifacts.** A `user_msg` may name the session's stored
-artifacts by ref: `POST …/messages` with `{kind: "user_msg", payload: {text,
-artifacts: ["<ref>", …]}}`, the refs `POST /v1/apps/{app}/sessions/{id}/artifacts` returned (at
-most 32). `PostMessage` checks each against the session's artifact store: a ref the
-session does not hold, or one the caller may not read (`domain.Caller.ReadsBlob`), is
-`not_found.artifact` and nothing lands; a list that is not of strings is `req.invalid`.
-The message is stored with the refs. A plain actor reads them in `m.body.artifacts`
-(the SDK's `user_msg` body); the agent loop gives the model the text and then one line
-per ref, `[artifact <ref>: <mime>, <size> bytes, "<description>"]` (the description
-where the artifact has one; `[artifact <ref>: unavailable]` when the store does not
-answer), resolved as the message is consumed and journaled with it; the artifacts
-module's `read` tool takes an `art_…` ref and reads the session's blob (a text one's
-content, a binary one described). `@arbor/client`'s `send(text, { artifacts })`,
-`arbor session artifact add <file>` and `arbor session send --artifact <ref>`, and the
-console's composer (a paperclip that stores the file as it is picked) send them.
+**A message that carries attachments** (built 2026-12-26 to 2027-01-01, wave A1 of
+`docs/2026-12-26-design-attachments.md`; it replaced the message's older list of bare refs, with no alias). A `user_msg` may
+carry blobs of the session by reference: `POST …/messages` with `{kind: "user_msg", payload: {text,
+attachments: [{ref, name, mime?}, …]}}`, the `ref` a `POST /v1/apps/{app}/sessions/{id}/artifacts` returned
+and `name` the person's filename (no path, no control characters, at most 255 bytes: the door cleans it; it
+is per message, not on the blob, which is content-addressed, so two names of one file are one blob and two
+references; `mime` is a display hint, the blob's recorded type decides). The route keeps its path: a blob is
+the artifact store's, and "artifact" stays the artifacts module's word (glossary). Three things decide
+whether the post lands, and each refusal lands nothing:
+
+- **The actor's declaration.** An actor takes attachments only where its definition declares them
+  (`domain.AgentDef.Accepts`, the SDK's `.accepts({ types, maxBytes?, maxCount? })` on an `agent()` or an
+  `actor()`): media types exact or a family (`image/*`), the most bytes one attachment may have (absent: the
+  node's upload ceiling) and the most one message may carry (absent and at most 32, `domain.MaxMessageAttachments`).
+  **Declaring none refuses**: a post that names an attachment to an actor with no `accepts` is
+  `req.invalid.attachments` (400), detail `not_accepted`, field `payload.attachments`, its reason saying how
+  to declare; a type the actor does not list is detail `type` (the reason names what it accepts), a blob over
+  `maxBytes` detail `max_bytes`, more than it takes detail `max_count`. A session whose pinned manifest cannot
+  be read declares nothing.
+- **The node's ceiling list.** `attachments.types` (environment scope, a list of exact types or families;
+  default `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `application/pdf`, `text/plain`, `text/markdown`,
+  `text/csv`, `application/json`; `domain.DefaultAttachmentTypes`) is the set of types no actor may accept and no
+  upload may be outside. SVG and HTML are off it (script carriers a model provider does not take as an image);
+  an operator widens it. A blob whose recorded type is outside the list is `req.invalid.attachments`, detail
+  `ceiling`. The revision check does not read a declaration against the list yet (wave A3): a root that names a
+  type outside it is refused at the post.
+- **What the caller may read.** Each ref must be a blob of the session the caller may read
+  (`domain.Caller.ReadsBlob`): a ref the session does not hold, or one the caller may not read, is
+  `not_found.artifact`; a list that is not of `{ref, name, mime?}` entries, an entry without a ref or a name, or
+  an unknown field is `req.invalid.params` with the entry's field.
+
+**The upload** (`usecase.Blobs.Put`, behind `POST …/artifacts`) holds the same list and sniffs the bytes
+(`domain.SniffAttachment`): a type outside the ceiling list, or one the bytes contradict, is
+`req.invalid.attachment_type` (400) and stores nothing. The sniff reads a magic-number table for PDF, PNG, JPEG,
+GIF and WebP and `http.DetectContentType` for the rest: a file with a known signature must be declared as that
+type, a type that names a signature must have it, a text type (`text/*`) must be text, `application/json` must
+be valid JSON, and a binary with no signature is contradicted by no declared type that names none. The stored
+type is the declared one lower-cased without parameters (`text/csv` stays `text/csv`, which the bytes cannot
+tell from `text/plain`). A session's uploads total at most `attachments.session_bytes` (default 256 MiB,
+`app` scope): what participants of the session and the caller uploaded counts, never an agent's or the
+platform's blobs, and the same content again adds nothing; the upload past it is `limit.attachments` (429).
+
+The message is stored with the cleaned list. A plain actor reads it in `m.body.attachments` (the SDK's
+`user_msg` body, `Attachment {ref, name, mime?}`); the agent loop gives the model the text and then one line
+per attachment, `[attachment <name>: <mime>, <size> bytes, ref <ref>, "<description>"]` (the description
+where the blob has one; `[attachment <name>: unavailable, ref <ref>]` when the store does not answer),
+resolved as the message is consumed and journaled with it; the artifacts module's `read` tool takes an
+`art_…` ref and reads the session's blob (a text one's content, a binary one described). The model does not
+see an image's or a file's bytes yet: wave A2 of the design makes the turn a message arrives in carry them.
+`@arbor/client`'s `session.attachments.put(data, { name, mime? })` and `send(text, { attachments })`,
+`arbor session attachment add <file>` (prints `ref=name`) and `arbor session send --attachment ref=name`
+send them.
 
 **A key on a post** (built 2026-11-16). A write whose first attempt applied and whose reply was lost would be
 applied twice when a client repeated it, so every route that posts a message, a client event or a post to a

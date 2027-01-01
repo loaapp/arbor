@@ -12,11 +12,12 @@ import (
 	"github.com/loaapp/arbor/store/memory"
 )
 
-// A user message that references artifacts (payload.artifacts) reaches the
-// model as its text then one line per ref: the mime, the size and the
-// description where the artifact has one; a ref the store no longer has
-// says it is unavailable rather than failing the turn.
-func TestUserMessageArtifactsRenderOneLinePerRef(t *testing.T) {
+// A user message that carries attachments (payload.attachments) reaches the
+// model as its text then one line per attachment: the person's filename,
+// the blob's mime and size, its ref and the description where it has one; a
+// ref the store no longer has says it is unavailable rather than failing the
+// turn.
+func TestUserMessageAttachmentsRenderOneLineEach(t *testing.T) {
 	arts := memory.NewArtifactStore()
 	h := newHarness(t, func(c *loop.Config) { c.Artifacts = arts })
 	ctx := context.Background()
@@ -27,13 +28,13 @@ func TestUserMessageArtifactsRenderOneLinePerRef(t *testing.T) {
 	require.NoError(t, err)
 
 	h.gw.plan = []reply{{text: "read it"}}
-	payload := `{"text":"what does this say?","artifacts":["` + brief.Ref + `","` + photo.Ref + `","art_gone"]}`
+	payload := `{"text":"what does this say?","attachments":[{"ref":"` + brief.Ref + `","name":"brief.md"},{"ref":"` + photo.Ref + `","name":"photo.png","mime":"image/png"},{"ref":"art_gone","name":"gone.txt"}]}`
 	h.run(h.request(h.turn([]domain.Message{h.msg(1, domain.KindUserMsg, payload)})))
 
 	seen := texts(h.gw.requests()[0].Items)
 	want := "what does this say?\n" +
-		"[artifact " + brief.Ref + `: text/markdown, 24 bytes, "the morning brief"]` + "\n" +
-		"[artifact " + photo.Ref + ": image/png, 3 bytes]\n" +
-		"[artifact art_gone: unavailable]"
+		"[attachment brief.md: text/markdown, 24 bytes, ref " + brief.Ref + `, "the morning brief"]` + "\n" +
+		"[attachment photo.png: image/png, 3 bytes, ref " + photo.Ref + "]\n" +
+		"[attachment gone.txt: unavailable, ref art_gone]"
 	assert.Contains(t, seen, want)
 }

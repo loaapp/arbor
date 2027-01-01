@@ -74,7 +74,7 @@ var referenceGroups = []struct {
 	keys  []string
 }{
 	{"Access", []string{"role", "capability", "http", "coding"}},
-	{"Behavior", []string{"var", "app.model", "model", "prompt", "tool", "actor", "app.guardrails", "app.supervisor", "app.loop", "app.tools", "schedule", "uploads"}},
+	{"Behavior", []string{"var", "app.model", "model", "prompt", "tool", "actor", "app.guardrails", "app.supervisor", "app.loop", "app.tools", "schedule", "uploads", "attachments"}},
 	{"Limits and ends", []string{"app.budget", "app.caps", "app.steps", "app.lifetime", "app.retention", "app.artifacts"}},
 }
 
@@ -104,6 +104,7 @@ var referenceSentences = map[string]string{
 	"app.loop":       "How the agent loop treats a model's output.",
 	"app.tools":      "How this environment treats the code's tools: whether a mock tool (an output schema and no handler) is answered by the model or refused.",
 	"uploads":        "Whose key seals an uploaded file on a node that seals its content: the partition's, like the session's other content, or the uploader's own.",
+	"attachments":    "The files a person may put on a message: the media types this node takes at all (an actor says which of them it accepts) and the bytes a session's uploads may total.",
 	"schedule":       "When each schedule the code declares fires in this environment, as a post to its partition: a cron expression or every so often, in UTC; whether a firing waits out a running session; paused or not.",
 	"app.budget":     "The default pool for a new session and where it changes mode.",
 	"app.caps":       "Caps on the meter's counters beyond the budget's, for a session, an actor or a subtree.",

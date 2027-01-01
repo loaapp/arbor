@@ -201,16 +201,17 @@ describe('a session', () => {
     expect(await s.send('mine', { root: 'seat' })).toEqual({ messageId: 'm2', seq: 5, to: 'a7' });
   });
 
-  it('sends a user message that references the session artifacts it stored', async () => {
+  it('sends a user message that carries the attachments it stored', async () => {
     const { node, s } = await opened([
       ['POST', '/v1/apps/rpg/sessions/s1/artifacts', () => json(201, { ref: 'art_1', mime: 'text/plain', bytes: 9 })],
       ['POST', '/v1/apps/rpg/sessions/s1/roots/narrator/messages', () => json(202, { message_id: 'm1', seq: 4, agent_id: 'a1' })],
     ]);
-    const stored = await s.artifacts.put('the brief', { mime: 'text/plain' });
-    await s.send('read this', { artifacts: [stored.ref] });
-    expect(JSON.parse(node.calls[2]!.body!)).toEqual({ kind: 'user_msg', payload: { text: 'read this', artifacts: ['art_1'] } });
-    await s.send('no refs', { artifacts: [] });
-    expect(JSON.parse(node.calls[3]!.body!)).toEqual({ kind: 'user_msg', payload: { text: 'no refs' } });
+    const stored = await s.attachments.put('the brief', { name: 'brief.txt', mime: 'text/plain' });
+    expect(stored).toEqual({ ref: 'art_1', name: 'brief.txt', mime: 'text/plain', bytes: 9 });
+    await s.send('read this', { attachments: [stored] });
+    expect(JSON.parse(node.calls[2]!.body!)).toEqual({ kind: 'user_msg', payload: { text: 'read this', attachments: [{ ref: 'art_1', name: 'brief.txt', mime: 'text/plain' }] } });
+    await s.send('no files', { attachments: [] });
+    expect(JSON.parse(node.calls[3]!.body!)).toEqual({ kind: 'user_msg', payload: { text: 'no files' } });
   });
 
   it('finds the entry root by reading the session when it has several', async () => {
@@ -308,20 +309,31 @@ describe('a session', () => {
     expect(JSON.parse(id!.body!)).toEqual({});
   });
 
-  it('puts and gets the session artifacts', async () => {
+  it('puts and gets the session attachments', async () => {
     const { node, s } = await opened([
       ['POST', '/v1/apps/rpg/sessions/s1/artifacts', () => json(201, { ref: 'sha256:ab', mime: 'image/png', bytes: 3 })],
       ['GET', '/v1/apps/rpg/sessions/s1/artifacts/sha256%3Aab', () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'Content-Type': 'image/png' } })],
     ]);
-    expect(await s.artifacts.put(new Uint8Array([1, 2, 3]), { mime: 'image/png' })).toEqual({ ref: 'sha256:ab', mime: 'image/png', bytes: 3 });
+    expect(await s.attachments.put(new Uint8Array([1, 2, 3]), { name: 'a.png', mime: 'image/png' })).toEqual({ ref: 'sha256:ab', name: 'a.png', mime: 'image/png', bytes: 3 });
     const [put] = node.to('POST', '/v1/apps/rpg/sessions/s1/artifacts');
     expect(put!.headers['content-type']).toBe('image/png');
     expect(Array.from(put!.bytes!)).toEqual([1, 2, 3]);
-    const got = await s.artifacts.get('sha256:ab');
+    const got = await s.attachments.get('sha256:ab');
     expect(got.mime).toBe('image/png');
     expect(Array.from(got.data)).toEqual([1, 2, 3]);
-    await s.artifacts.put('# notes', { mime: 'text/markdown' });
+    await s.attachments.put('# notes', { name: 'notes.md', mime: 'text/markdown' });
     expect(node.to('POST', '/v1/apps/rpg/sessions/s1/artifacts')[1]!.body).toBe('# notes');
+  });
+
+  it('needs a name, and a blob carries its own type', async () => {
+    const { node, s } = await opened([
+      ['POST', '/v1/apps/rpg/sessions/s1/artifacts', () => json(201, { ref: 'art_2', mime: 'image/png', bytes: 3 })],
+    ]);
+    await expect(s.attachments.put('x', { name: '', mime: 'text/plain' })).rejects.toThrow(/name/);
+    const stored = await s.attachments.put(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }), { name: 'shot.png' });
+    expect(stored).toEqual({ ref: 'art_2', name: 'shot.png', mime: 'image/png', bytes: 3 });
+    expect(node.to('POST', '/v1/apps/rpg/sessions/s1/artifacts')[0]!.headers['content-type']).toBe('image/png');
+    await expect(s.attachments.put('x', { name: 'x.txt' })).rejects.toThrow(/mime/);
   });
 
   it('reads a console view of the session as the node sends it', async () => {
