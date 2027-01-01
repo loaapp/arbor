@@ -177,6 +177,9 @@ type provider struct {
 	in   chan struct{} // a blocking call arrived
 	live int
 	peak int
+	// carries, when set, is what Capabilities reports in place of the
+	// default (tools and streaming)
+	carries *model.Capabilities
 }
 
 func newProvider(name string, plan ...step) *provider {
@@ -185,6 +188,9 @@ func newProvider(name string, plan ...step) *provider {
 
 func (p *provider) Name() string { return p.name }
 func (p *provider) Capabilities() model.Capabilities {
+	if p.carries != nil {
+		return *p.carries
+	}
 	return model.Capabilities{Tools: true, Streaming: true}
 }
 

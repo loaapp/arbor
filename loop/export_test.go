@@ -114,9 +114,13 @@ func ReplayDiff(fork, recorded model.Request, forkPurpose, recordedPurpose strin
 	return a.diff(b)
 }
 
-// InlineImages is inlineImages, for the tests.
-func InlineImages(ctx context.Context, arts domain.ArtifactStore, items []domain.Item) []domain.Item {
-	return inlineImages(ctx, arts, items)
+// ResolveAttachments is resolveAttachments for items that are all of the
+// current turn, over the store.
+func ResolveAttachments(ctx context.Context, arts domain.ArtifactStore, items []domain.Item) []domain.Item {
+	e := &Engine{cfg: Config{Artifacts: arts}}
+	r := &run{e: e}
+	sent, _ := r.resolveAttachments(ctx, items, nil, 0, true)
+	return sent
 }
 
 // RequestView is requestView, which marshals each item itself: the

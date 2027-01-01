@@ -629,6 +629,10 @@ func (c *call) attempt(ctx context.Context, provider model.Provider, cand domain
 	req.Options = cand.OptionsFor()         // only its own API's entry: an Anthropic option never reaches an OpenAI fallback
 	req.ServerTools = cand.ServerToolsFor() // likewise its own API's list
 	req.Structured = cand.Structured        // how this candidate is asked for a typed reply (model.Structured)
+	// a file or an image this candidate's API does not carry is said in
+	// words, in its place: the turn goes on, and a fallback that can carry it
+	// is still sent it whole
+	req.Items = withoutUncarried(req.Items, provider.Capabilities())
 	// What the candidate's model accepts, when the pricer knows it (the
 	// price sheet's efforts): the provider rounds a level it lacks down.
 	req.Efforts = nil

@@ -676,6 +676,11 @@ type SessionParams struct {
 	// (AppSettings.Artifacts), pinned so the artifacts module reads the
 	// session's, never the catalog.
 	Artifacts map[string]ArtifactLimits `json:"artifacts,omitempty"`
+	// Attachments is the settings' attachments section
+	// (AppSettings.Attachments), pinned so the loop reads the session's
+	// text cap and tool-result threshold (InlineBytesOrDefault,
+	// ResultThresholdOrDefault), never the catalog. Nil: the defaults.
+	Attachments *AttachmentSettings `json:"attachments,omitempty"`
 	// Exposure is the http module each exposed instanced root's instances
 	// carry (AppSettings.ExposureOf), by the root's name, and RootCaps the
 	// settings' actor and subtree caps a root takes (AppSettings.Caps),

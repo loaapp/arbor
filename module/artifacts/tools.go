@@ -280,7 +280,7 @@ var errUnchanged = errors.New("unchanged")
 // placeholder.
 func (k *capability) readTool() module.Tool {
 	return module.Tool{Name: ToolRead,
-		Description: "Reads one thing whole into this turn: a named artifact by \"kind/name\" (or \"kind/name@3\" for an earlier version), a shipped reference file by its path (\"docs/rules/combat.md\") with an optional section (the heading path or its last part), or a file attached to a message by its ref (\"art_…\"). Use the refs search, the artifact index and the messages give you.",
+		Description: "Reads one thing whole into this turn: a named artifact by \"kind/name\" (or \"kind/name@3\" for an earlier version), a shipped reference file by its path (\"docs/rules/combat.md\") with an optional section (the heading path or its last part), or a file attached to a message by its ref (\"art_…\"; an image or a PDF is shown to you, text is returned as text). Use the refs search, the artifact index and the messages give you.",
 		Parameters: schema(map[string]any{
 			"ref":     map[string]any{"type": "string", "description": "kind/name[@version], a docs/… path, or an attached file's art_… ref"},
 			"section": map[string]any{"type": "string", "description": "a reference file's section heading"},
@@ -350,6 +350,20 @@ func (k *capability) readBlob(ctx context.Context, c module.CallInfo, ref string
 	if art.Description != "" {
 		out["description"] = art.Description
 	}
+	if kind, ok := shownAs(art.Mime); ok {
+		// an image or a PDF is shown to the model, not described: the result
+		// is parts, the file by its handle, and the loop hands the model its
+		// bytes on this turn (the journal keeps the handle)
+		out["note"] = "shown below"
+		handle := map[string]any{"artifact": ref, "scope": c.Session.ID, "mime": art.Mime, "bytes": art.Bytes}
+		part := map[string]any{"type": kind}
+		if kind == domain.PartInputImage {
+			part["image"] = handle
+		} else {
+			part["file"], part["filename"] = handle, ref
+		}
+		return mustJSON(map[string]any{"parts": []any{map[string]any{"type": domain.PartInputText, "text": string(mustJSON(out))}, part}}), nil
+	}
 	if textual(art.Mime) {
 		if strings.HasPrefix(art.Mime, "application/json") && json.Valid(data) {
 			out["content"] = json.RawMessage(data)
@@ -363,6 +377,18 @@ func (k *capability) readBlob(ctx context.Context, c module.CallInfo, ref string
 		c.Journal(mustJSON(map[string]any{"kind": "blob", "ref": ref, "mime": art.Mime, "bytes": art.Bytes, "preview": Preview(data, PlaceholderPreview)}))
 	}
 	return mustJSON(out), nil
+}
+
+// shownAs is the part type a file of this media type is shown to the model
+// as (an image, a PDF); ok false for any other.
+func shownAs(mime string) (string, bool) {
+	switch strings.ToLower(strings.SplitN(mime, ";", 2)[0]) {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+		return domain.PartInputImage, true
+	case "application/pdf":
+		return domain.PartInputFile, true
+	}
+	return "", false
 }
 
 // textual is a mime whose bytes a model reads as text.

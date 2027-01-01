@@ -234,7 +234,9 @@ func coveredSpan(covered []domain.Item, epochs []int64) (from, through int64) {
 // the stored span, or, with nothing to store it, carried verbatim.
 func (r *run) compact(ctx context.Context, policy domain.ModelPolicy, covered []domain.Item, epochs []int64, why foldOf) (*domain.Item, error) {
 	from, through := coveredSpan(covered, epochs)
-	items := append(forModel(covered, r.cfg.voices), domain.UserText(compactAsk))
+	// a file the covered span named is an index line there, never bytes
+	sent, _ := r.resolveAttachments(ctx, forModel(covered, r.cfg.voices), nil, 0, false)
+	items := append(sent, domain.UserText(compactAsk))
 	mp := foldPolicy(r.maintenancePolicy(policy))
 	req := model.Request{Instructions: compactInstructions, Items: items}
 	digest := r.digestOf(req, mp, domain.DigestItems{History: len(covered), Total: len(items)}, false, 0)

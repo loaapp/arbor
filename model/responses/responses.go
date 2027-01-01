@@ -315,6 +315,24 @@ func input(items []domain.Item) (oai.ResponseInputParam, error) {
 							return nil, model.Invalid(name, fmt.Sprintf("item %d's image must be a URL, a data URL, or a file id", n))
 						}
 						list = append(list, oai.ResponseFunctionCallOutputItemUnionParam{OfInputImage: &img})
+					case domain.PartInputFile:
+						var f oai.ResponseInputFileContentParam
+						switch ref := referenceOf(p.File); {
+						case strings.HasPrefix(ref.Inline, "http://"), strings.HasPrefix(ref.Inline, "https://"):
+							f.FileURL = param.NewOpt(ref.Inline)
+						case ref.Inline != "":
+							f.FileData = param.NewOpt(ref.Inline)
+						case ref.ID != "":
+							f.FileID = param.NewOpt(ref.ID)
+						case ref.URL != "":
+							f.FileURL = param.NewOpt(ref.URL)
+						default:
+							return nil, model.Invalid(name, fmt.Sprintf("item %d's file must be a URL, file data, or a file id", n))
+						}
+						if p.Filename != "" {
+							f.Filename = param.NewOpt(p.Filename)
+						}
+						list = append(list, oai.ResponseFunctionCallOutputItemUnionParam{OfInputFile: &f})
 					}
 				}
 				output = oai.ResponseInputItemFunctionCallOutputOutputUnionParam{OfResponseFunctionCallOutputItemArray: list}

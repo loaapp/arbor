@@ -164,7 +164,7 @@ func (r *run) resultOutput(ctx context.Context, c domain.Item, text string) (jou
 	if ph, ok := r.takeJournalAs(c.CallID); ok {
 		return ph, true // a result the turn has (a read artifact), the journal its placeholder (§9 "Artifacts")
 	}
-	if len(text) <= PlaceholderThreshold {
+	if int64(len(text)) <= r.cfg.attach.ResultThresholdOrDefault() {
 		return text, false
 	}
 	ph := placeholderFor(text)

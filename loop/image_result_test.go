@@ -61,7 +61,7 @@ func TestAToolResultMayCarryAnImage(t *testing.T) {
 	missing, _ := json.Marshal(map[string]any{"parts": []map[string]any{{"type": "input_image", "image": map[string]any{"artifact": "art_gone", "scope": "x"}}}})
 	parts, ok := domain.ToolResultParts(missing)
 	require.True(t, ok)
-	got := loop.InlineImages(ctx, arts, []domain.Item{domain.FunctionResultParts("c9", "shot", parts)})
+	got := loop.ResolveAttachments(ctx, arts, []domain.Item{domain.FunctionResultParts("c9", "shot", parts)})
 	assert.Contains(t, got[0].OutputText(), "art_gone")
 	assert.Contains(t, got[0].OutputText(), "unavailable")
 

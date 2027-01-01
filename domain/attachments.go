@@ -54,6 +54,15 @@ const maxAttachmentName = 255
 // a session's uploads may total.
 const DefaultAttachmentSessionBytes int64 = 256 << 20
 
+// DefaultAttachmentInlineBytes is attachments.inline_bytes unset: how much of
+// a text attachment the loop puts in the model's request as text.
+const DefaultAttachmentInlineBytes int64 = 64 << 10
+
+// DefaultResultThresholdBytes is attachments.result_threshold_bytes unset: the
+// size past which a tool result is stored once as a blob and, after the turn
+// it was produced in, read from an index entry (the loop's placeholder).
+const DefaultResultThresholdBytes int64 = 4 << 10
+
 // DefaultAttachmentTypes is the node's ceiling list when attachments.types
 // is unset: the types no root may exceed. SVG and HTML are off it (script
 // carriers a provider does not take as an image); an operator widens it.
@@ -135,6 +144,30 @@ type AttachmentSettings struct {
 	// SessionBytes caps the total bytes of what a session's participants
 	// upload; 0: DefaultAttachmentSessionBytes.
 	SessionBytes int64 `json:"session_bytes,omitempty" arbor:""`
+	// InlineBytes is how much of a text attachment the model reads as text
+	// on the turn it arrives in (the head, with a note that read reaches the
+	// rest); 0: DefaultAttachmentInlineBytes. Pinned on the session.
+	InlineBytes int64 `json:"inline_bytes,omitempty" arbor:""`
+	// ResultThresholdBytes is the size past which a tool result is kept as a
+	// blob and the journal holds an index entry (the turn it was produced in
+	// reads it whole); 0: DefaultResultThresholdBytes. Pinned on the session.
+	ResultThresholdBytes int64 `json:"result_threshold_bytes,omitempty" arbor:""`
+}
+
+// InlineBytesOrDefault is the text cap in force.
+func (a *AttachmentSettings) InlineBytesOrDefault() int64 {
+	if a == nil || a.InlineBytes <= 0 {
+		return DefaultAttachmentInlineBytes
+	}
+	return a.InlineBytes
+}
+
+// ResultThresholdOrDefault is the tool-result threshold in force.
+func (a *AttachmentSettings) ResultThresholdOrDefault() int64 {
+	if a == nil || a.ResultThresholdBytes <= 0 {
+		return DefaultResultThresholdBytes
+	}
+	return a.ResultThresholdBytes
 }
 
 // TypesOrDefault is the ceiling list in force.
@@ -162,6 +195,12 @@ func (a AttachmentSettings) details(prefix string) []Detail {
 	}
 	if a.SessionBytes < 0 {
 		out = append(out, FieldDetail(prefix+".session_bytes", "min", "at least 0 (0: the default)"))
+	}
+	if a.InlineBytes < 0 {
+		out = append(out, FieldDetail(prefix+".inline_bytes", "min", "at least 0 (0: the default)"))
+	}
+	if a.ResultThresholdBytes < 0 {
+		out = append(out, FieldDetail(prefix+".result_threshold_bytes", "min", "at least 0 (0: the default)"))
 	}
 	return out
 }

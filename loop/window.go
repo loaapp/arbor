@@ -219,20 +219,25 @@ func messageAttachments(m domain.Message) []domain.Attachment {
 	return list
 }
 
-// withAttachmentLines appends to a user message's text one line per
-// attachment it carries, as the model reads it (model.md §2.2 "A message
-// that carries attachments"): [attachment <name>: <mime>, <size> bytes, ref
-// <ref>, "<description>"], the description where the blob has one. The model
-// reads the bytes with the artifacts module's read tool where the bundle
-// grants it. A ref the store does not answer (gone, or the store down) reads
-// "unavailable": the turn goes on. The lines are part of the item, so a
-// journaled message reads the same on resume without the store.
-func (r *run) withAttachmentLines(ctx context.Context, m domain.Message, it domain.Item) domain.Item {
+// withAttachments is a user message's item with what its payload.attachments
+// carry (model.md §2.2 "A message that carries attachments"): its text, then
+// one index line per attachment, [attachment <name>: <mime>, <size> bytes,
+// ref <ref>, "<description>", turn <n>] (the description where the blob has
+// one), and after the text one handle part per file the store holds: an
+// input_image for an image, an input_file for anything else. The lines are the
+// model's index of what exists (the turn it arrived in, and every later one);
+// the handle parts are what resolveAttachments turns into the file's bytes on
+// that turn alone, and the journal keeps only handles. A ref the store does
+// not answer (gone, or the store down) reads "unavailable" and has no part:
+// the turn goes on. All of it is part of the item, so a journaled message
+// reads the same on resume without the store.
+func (r *run) withAttachments(ctx context.Context, m domain.Message, it domain.Item) domain.Item {
 	list := messageAttachments(m)
 	if len(list) == 0 {
 		return it
 	}
 	lines := []string{it.Text()}
+	var handles []domain.Part
 	for _, at := range list {
 		var art domain.Artifact
 		var err error
@@ -241,16 +246,26 @@ func (r *run) withAttachmentLines(ctx context.Context, m domain.Message, it doma
 		} else {
 			art, err = r.e.cfg.Artifacts.Stat(ctx, r.agent.SessionID, at.Ref)
 		}
-		lines = append(lines, attachmentLine(at, art, err))
+		lines = append(lines, attachmentLine(at, art, err, r.agent.Epoch))
+		if err != nil {
+			continue
+		}
+		ref := mustJSON(domain.ImageRef{Artifact: at.Ref, Scope: r.agent.SessionID, MIME: art.Mime, Name: at.Name, Bytes: art.Bytes})
+		if isImage(strings.ToLower(art.Mime)) {
+			handles = append(handles, domain.Part{Type: domain.PartInputImage, Image: ref})
+		} else {
+			handles = append(handles, domain.Part{Type: domain.PartInputFile, File: ref, Filename: at.Name})
+		}
 	}
-	meta := it.Arbor
 	out := domain.UserText(strings.Join(lines, "\n"))
-	out.Arbor = meta
+	out.Content.Parts = append(out.Content.Parts, handles...)
+	out.Arbor = it.Arbor
 	return out
 }
 
-// attachmentLine is one attachment as the model reads it.
-func attachmentLine(at domain.Attachment, art domain.Artifact, err error) string {
+// attachmentLine is one attachment as the model reads it; turn is the epoch
+// it arrived in.
+func attachmentLine(at domain.Attachment, art domain.Artifact, err error, turn int64) string {
 	if err != nil {
 		return "[attachment " + at.Name + ": unavailable, ref " + at.Ref + "]"
 	}
@@ -258,7 +273,7 @@ func attachmentLine(at domain.Attachment, art domain.Artifact, err error) string
 	if art.Description != "" {
 		line += ", " + strconv.Quote(art.Description)
 	}
-	return line + "]"
+	return line + ", turn " + strconv.FormatInt(turn, 10) + "]"
 }
 
 // postedSpeaker is the speaker PostMessage stamped on a client-posted
@@ -384,15 +399,26 @@ func render(it domain.Item, v *voices) string {
 // digest dropped, everything else as it is. A summary that carries the
 // user's turns verbatim (no store held its span) is followed by them.
 func forModel(items []domain.Item, v *voices) []domain.Item {
+	out, _ := forModelEpochs(items, nil, v)
+	return out
+}
+
+// forModelEpochs is forModel that carries each item's epoch along: the
+// items it adds (a summary's verbatim turns) take their summary's.
+func forModelEpochs(items []domain.Item, epochs []int64, v *voices) ([]domain.Item, []int64) {
 	out := make([]domain.Item, 0, len(items))
-	for _, it := range items {
+	var outEpochs []int64
+	if epochs != nil {
+		outEpochs = make([]int64, 0, len(items))
+	}
+	for i, it := range items {
 		var verbatim domain.Item
 		carries := false
 		if it.Arbor != nil && it.Arbor.Compaction != nil {
 			verbatim, carries = verbatimTurns(it.Arbor.Compaction)
 		}
 		if it.Kind() == domain.ItemMessage && it.Role == domain.RoleUser && it.Arbor != nil {
-			it = domain.UserText(render(it, v))
+			it = withRenderedText(it, render(it, v))
 		}
 		if it.Arbor != nil && (it.Arbor.Digest != nil || it.Arbor.Exchange != "" || it.Arbor.Intercepted != "" || it.Kind() == domain.ItemFunctionCallResult) {
 			// the digest of what an earlier call saw, the exchange it was
@@ -414,11 +440,38 @@ func forModel(items []domain.Item, v *voices) []domain.Item {
 			}
 		}
 		out = append(out, it)
+		if epochs != nil {
+			outEpochs = append(outEpochs, epochs[i])
+		}
 		if carries {
 			out = append(out, verbatim)
+			if epochs != nil {
+				outEpochs = append(outEpochs, epochs[i])
+			}
 		}
 	}
-	return out
+	return out, outEpochs
+}
+
+// withRenderedText is a user item with its provenance in the text: the text
+// part as render gives it, and the parts that are not text (the handles of
+// its attachments) kept as they are.
+func withRenderedText(it domain.Item, text string) domain.Item {
+	if it.Content.IsString || len(it.Content.Parts) == 0 {
+		return domain.UserText(text)
+	}
+	var rest []domain.Part
+	for _, p := range it.Content.Parts {
+		if p.Type == domain.PartInputImage || p.Type == domain.PartInputFile {
+			rest = append(rest, p)
+		}
+	}
+	if len(rest) == 0 {
+		return domain.UserText(text)
+	}
+	// like domain.UserText, with no provenance record: it is in the text
+	return domain.Item{Type: domain.ItemMessage, Role: domain.RoleUser,
+		Content: domain.Parts(append([]domain.Part{{Type: domain.PartInputText, Text: text}}, rest...)...)}
 }
 
 // observation renders a wiretap payload (the runtime's tap payload: source,
@@ -510,7 +563,7 @@ type Placeholder struct {
 // PlaceholderThreshold is the inline limit for a tool result;
 // PlaceholderPreview is how much of a large one the placeholder keeps.
 const (
-	PlaceholderThreshold = 4 * 1024
+	PlaceholderThreshold = int(domain.DefaultResultThresholdBytes)
 	PlaceholderPreview   = 256
 )
 

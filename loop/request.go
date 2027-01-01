@@ -25,6 +25,9 @@ type window struct {
 	// every item after them is the call's dynamic tail.
 	stable int
 	memory []domain.MemoryEntry
+	// epochs is the epoch (the turn) of each of the first len(epochs) items:
+	// what resolveAttachments reads to tell this turn's from an earlier one's.
+	epochs []int64
 }
 
 // request is the model's view of the conversation: the window, what this
@@ -37,14 +40,16 @@ func (r *run) request(ctx context.Context, policy domain.ModelPolicy) (model.Req
 		s.fn(ctx, r, w)
 	}
 	r.gen.tail = append([]domain.Item(nil), w.items[min(w.stable, len(w.items)):]...)
-	// an image a result names by its handle is handed to the model as itself
-	req := model.Request{Instructions: w.instructions, Items: inlineImages(ctx, r.e.cfg.Artifacts, w.items), Stream: r.req.Turn.Deltas != nil, ToolChoice: w.toolChoice, Tools: w.tools}
+	// a file a message or a result names by its handle is handed to the model
+	// as itself on the turn it arrived in and as an index line after it
+	sent, recorded := r.resolveAttachments(ctx, w.items, w.epochs, r.turnEpoch(), true)
+	req := model.Request{Instructions: w.instructions, Items: sent, Stream: r.req.Turn.Deltas != nil, ToolChoice: w.toolChoice, Tools: w.tools}
 	if r.typed() {
 		// a typed reply (reply.go): every call asks for the schema, and none
 		// streams, so no fragment reaches the client
 		req.Format, req.Schema, req.Stream = model.FormatSchema, r.replySchema(), false
 	}
-	digest := r.digestWith(req, r.wire.marshal(req.Items), policy, domain.DigestItems{History: len(r.conv.history), Journal: len(r.conv.journal), Pending: len(r.conv.pending), Total: len(w.items)}, w.notes, len(w.memory))
+	digest := r.digestWith(req, r.wire.marshalAs(req.Items, recorded), policy, domain.DigestItems{History: len(r.conv.history), Journal: len(r.conv.journal), Pending: len(r.conv.pending), Total: len(w.items)}, w.notes, len(w.memory))
 	digest.PrefixHash = prefixHash(req.Instructions, r.conv.history, r.cfg.voices)
 	return req, digest
 }
@@ -56,7 +61,14 @@ func windowConversation(_ context.Context, r *run, w *window) {
 	items = append(items, r.conv.history...)
 	items = append(items, r.conv.journal[r.conv.journalFrom:]...)
 	items = append(items, r.conv.pending...)
-	w.items = forModel(items, r.cfg.voices)
+	var epochs []int64 // nil when not known: every item is the turn's, and every file is sent
+	if len(r.conv.epochs) == len(r.conv.history) {
+		epochs = append(make([]int64, 0, len(items)), r.conv.epochs...)
+		for len(epochs) < len(items) {
+			epochs = append(epochs, r.agent.Epoch)
+		}
+	}
+	w.items, w.epochs = forModelEpochs(items, epochs, r.cfg.voices)
 	w.stable = len(w.items)
 }
 
@@ -178,4 +190,14 @@ func (r *run) digestWith(req model.Request, raws []json.RawMessage, policy domai
 		ContextHash: hex.EncodeToString(ctxHash.Sum(nil))[:32], ToolsHash: hex.EncodeToString(toolsHash.Sum(nil))[:32],
 		Items: counts, Chars: chars, Tools: names, ToolSchemas: schemas, Candidates: candidates, Notes: notes, Memory: memory, Withheld: r.conv.withheld,
 	}
+}
+
+// turnEpoch is the epoch the turn the model is answering began at: the
+// resumed turn's first step's, else the claim's. An item of an earlier epoch
+// is an earlier turn's.
+func (r *run) turnEpoch() int64 {
+	if len(r.conv.resumeSteps) > 0 {
+		return r.conv.resumeSteps[0].Epoch
+	}
+	return r.agent.Epoch
 }

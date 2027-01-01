@@ -418,6 +418,12 @@ func messages(items []domain.Item) (system []sdk.TextBlockParam, msgs []sdk.Mess
 							return nil, nil, model.Invalid(name, fmt.Sprintf("item %d has an image that %s", n, err))
 						}
 						result.Content = append(result.Content, sdk.ToolResultBlockParamContentUnion{OfImage: &sdk.ImageBlockParam{Source: src.image()}})
+					case domain.PartInputFile:
+						src, err := sourceOf(p.File)
+						if err != nil {
+							return nil, nil, model.Invalid(name, fmt.Sprintf("item %d has a file that %s", n, err))
+						}
+						result.Content = append(result.Content, sdk.ToolResultBlockParamContentUnion{OfDocument: &sdk.DocumentBlockParam{Source: src.document()}})
 					}
 				}
 			} else {

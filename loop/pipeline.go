@@ -283,6 +283,7 @@ func (e *Engine) newRun(req domain.LoopRequest) *run {
 	r.b.stateBase = r.stepStateBase
 	r.esc = newEscalation(tc)
 	r.cfg.voices = e.voicesFor(a, tc.Session)
+	r.cfg.attach = domain.ParamsOf(tc.Session).Attachments
 	r.cfg.maxCalls, r.cfg.maxParallel = e.knobInt(domain.TunableMaxCalls, e.cfg.MaxCalls), e.knobInt(domain.TunableMaxParallelTool, e.cfg.MaxParallelTools)
 	if cfg, ok, err := domain.ModuleConfig[domain.HTTPConfig](a.Modules, domain.ModuleHTTP); err == nil && ok {
 		r.cfg.exposure = cfg

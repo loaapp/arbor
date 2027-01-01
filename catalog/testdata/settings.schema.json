@@ -867,6 +867,22 @@
       "additionalProperties": false,
       "description": "the files a person puts on a message: the types the node takes at all and how much a session may hold (an actor says what it accepts itself: its declaration's accepts)",
       "properties": {
+        "inline_bytes": {
+          "default": 65536,
+          "description": "how much of a text attachment (plain text, Markdown, CSV, JSON) the model reads as text on the turn it arrives in; past it the head is sent with a note that read brings the rest. After that turn the model sees one index line and reads the file again with read. Pinned when a session opens",
+          "examples": [
+            16384
+          ],
+          "type": "integer"
+        },
+        "result_threshold_bytes": {
+          "default": 4096,
+          "description": "the size past which a tool result is stored once as a file and the conversation keeps an index entry: the turn that produced the result reads it whole, later turns read it with recall. Pinned when a session opens",
+          "examples": [
+            32768
+          ],
+          "type": "integer"
+        },
         "session_bytes": {
           "default": 268435456,
           "description": "the most bytes a session's uploads may total; an upload past it is refused (limit.attachments) and stores nothing",
