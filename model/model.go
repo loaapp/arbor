@@ -31,12 +31,20 @@ type Provider interface {
 // Capabilities is what a provider can carry. The gateway validates a
 // policy's candidates against an agent's needs with it (model.md §17.3).
 type Capabilities struct {
-	Tools        bool // function calling
-	Streaming    bool
-	Reasoning    bool // returns reasoning, as summaries or raw text
-	Images       bool // input_image parts
-	Files        bool // input_file parts
-	CacheControl bool // honors promptCacheBreakpoint
+	Tools     bool // function calling
+	Streaming bool
+	Reasoning bool // returns reasoning, as summaries or raw text
+	Images    bool // input_image parts
+	Files     bool // input_file parts
+	// MaxImageBytes and MaxFileBytes are the most one image and one file
+	// the API takes, in the bytes of the file itself (a limit the provider
+	// states on the base64 form is converted), from the provider's public
+	// documentation; 0 is unknown: the provider states none, and nothing is
+	// degraded by size. The gateway sends a note in place of a part over
+	// them (withoutUncarried), never a request the provider would refuse.
+	MaxImageBytes int64
+	MaxFileBytes  int64
+	CacheControl  bool // honors promptCacheBreakpoint
 	// Schema says the API's own structured output is how a typed reply
 	// (FormatSchema) goes out by default, a candidate's structured left
 	// unset (Structured): native when true, prompted when false. A

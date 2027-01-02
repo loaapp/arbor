@@ -103,7 +103,12 @@ func (p *Provider) Name() string { return name }
 // ignored rather than honored; a typed reply is its structured output
 // (text.format json_schema) unless the candidate asks for prompted.
 func (p *Provider) Capabilities() model.Capabilities {
-	return model.Capabilities{Tools: true, Streaming: true, Reasoning: true, Images: true, Files: true, Schema: true}
+	// MaxFileBytes: OpenAI's file inputs guide (developers.openai.com/api/docs/guides/pdf-files,
+	// read 2027-01-01) states each file under 50 MB and 50 MB across a request.
+	// Its images guide states no size per image (512 MB for a request, 1,500
+	// images): MaxImageBytes is unknown.
+	return model.Capabilities{Tools: true, Streaming: true, Reasoning: true, Images: true, Files: true, Schema: true,
+		MaxFileBytes: 50_000_000}
 }
 
 // normalized splits the API's counts into the five buckets: input tokens

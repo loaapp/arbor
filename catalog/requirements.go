@@ -286,22 +286,9 @@ func ReasoningWarnings(m domain.Manifest, s domain.AppSettings, efforts EffortsF
 	}
 	var out []domain.Detail
 	for _, name := range sortedKeys(m.Agents) {
-		defaults, err := m.Agents[name].ModelDefaults()
-		if err != nil {
-			continue // a malformed default is the manifest's own refusal
-		}
-		var cfg domain.ModelConfig
-		if s.Model != nil {
-			cfg = *s.Model
-		}
-		if role := m.Agents[name].Model; role != "" {
-			if rc, _, ok := s.ModelForRole(m, role); ok {
-				cfg = cfg.Merge(rc)
-			}
-		}
-		cfg = cfg.Merge(defaults)
-		if tuning, ok := s.Actors[name]; ok && tuning.Model != nil {
-			cfg = cfg.Merge(*tuning.Model)
+		cfg, ok := agentModelConfig(m, s, name)
+		if !ok {
+			continue
 		}
 		if cfg.Model == "" || cfg.Reasoning == "" {
 			continue
@@ -318,6 +305,31 @@ func ReasoningWarnings(m domain.Manifest, s domain.AppSettings, efforts EffortsF
 			fmt.Sprintf("agent %q reasons at %q: %s accepts %s; it will be sent as %q", name, cfg.Reasoning, cfg.Model, strings.Join(accepted, ", "), sent)))
 	}
 	return out
+}
+
+// agentModelConfig is an agent's model configuration as a session would pin
+// it (the app's model, its role's mapping, the bundle's agent defaults, the
+// actor's tuning); ok is false for a malformed default, which the manifest's
+// own check refuses. The node's base model and the providers' records are
+// not known here.
+func agentModelConfig(m domain.Manifest, s domain.AppSettings, name string) (cfg domain.ModelConfig, ok bool) {
+	defaults, err := m.Agents[name].ModelDefaults()
+	if err != nil {
+		return domain.ModelConfig{}, false
+	}
+	if s.Model != nil {
+		cfg = *s.Model
+	}
+	if role := m.Agents[name].Model; role != "" {
+		if rc, _, ok := s.ModelForRole(m, role); ok {
+			cfg = cfg.Merge(rc)
+		}
+	}
+	cfg = cfg.Merge(defaults)
+	if tuning, ok := s.Actors[name]; ok && tuning.Model != nil {
+		cfg = cfg.Merge(*tuning.Model)
+	}
+	return cfg, true
 }
 
 // AgentsReadingVar lists, sorted, every agent whose instructions read

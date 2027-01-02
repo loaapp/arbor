@@ -87,6 +87,9 @@ type ListReleases struct {
 	// model lacks is warned of (catalog.ReasoningWarnings). Nil: unknown,
 	// no warning.
 	Efforts catalog.EffortsFunc
+	// Attachments is what the node knows of its models' attachments, for the
+	// check of what each agent accepts (catalog.AttachmentDetails); nil: not checked.
+	Attachments *catalog.AttachmentNode
 }
 
 // Do runs the query.
@@ -118,7 +121,7 @@ func (u ListReleases) Do(ctx context.Context, app string) ([]ReleaseRow, error) 
 			if err != nil {
 				return nil, err
 			}
-			c, err := checkRevision(ctx, u.Coord, u.Settings, m, settings, prompts, capabilitiesOf(u.Capabilities), u.Efforts)
+			c, err := checkRevision(ctx, u.Coord, u.Settings, m, settings, prompts, capabilitiesOf(u.Capabilities), u.Efforts, u.Attachments)
 			if err != nil {
 				return nil, err
 			}
@@ -156,6 +159,9 @@ type GetRelease struct {
 	// model lacks is warned of (catalog.ReasoningWarnings). Nil: unknown,
 	// no warning.
 	Efforts catalog.EffortsFunc
+	// Attachments is what the node knows of its models' attachments, for the
+	// check of what each agent accepts (catalog.AttachmentDetails); nil: not checked.
+	Attachments *catalog.AttachmentNode
 }
 
 // Do runs the query.
@@ -191,7 +197,7 @@ func (u GetRelease) Do(ctx context.Context, app string, version string) (Release
 	if err != nil {
 		return ReleaseDetail{}, err
 	}
-	check, err := checkRevision(ctx, u.Coord, u.Settings, m, settings, prompts, capabilitiesOf(u.Capabilities), u.Efforts)
+	check, err := checkRevision(ctx, u.Coord, u.Settings, m, settings, prompts, capabilitiesOf(u.Capabilities), u.Efforts, u.Attachments)
 	if err != nil {
 		return ReleaseDetail{}, err
 	}

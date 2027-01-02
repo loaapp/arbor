@@ -53,7 +53,7 @@ func latestRelease(ctx context.Context, coord catalog.Store, app string) (string
 // time that the settings are still at the version read
 // (catalog.CodeSettingsMoved); the prompts the checks read are not
 // re-checked (a revision does not snapshot them).
-func revisionTerms(ctx context.Context, coord catalog.Store, modules domain.ModuleCatalog, w *domain.SettingsWalk, caps []string, efforts catalog.EffortsFunc, app string, manifest domain.Manifest, strict bool) (domain.AppSettings, []domain.Detail, error) {
+func revisionTerms(ctx context.Context, coord catalog.Store, modules domain.ModuleCatalog, w *domain.SettingsWalk, caps []string, efforts catalog.EffortsFunc, attach *catalog.AttachmentNode, app string, manifest domain.Manifest, strict bool) (domain.AppSettings, []domain.Detail, error) {
 	if _, err := acceptUses(modules, manifest); err != nil {
 		return domain.AppSettings{}, nil, err
 	}
@@ -68,7 +68,7 @@ func revisionTerms(ctx context.Context, coord catalog.Store, modules domain.Modu
 			return domain.AppSettings{}, nil, err
 		}
 		if strict {
-			check, err := checkRevision(ctx, coord, w, manifest, settings, prompts, caps, efforts)
+			check, err := checkRevision(ctx, coord, w, manifest, settings, prompts, caps, efforts, attach)
 			if err != nil {
 				return domain.AppSettings{}, nil, err
 			}
@@ -189,6 +189,9 @@ type PublishRevision struct {
 	// model lacks is warned of (catalog.ReasoningWarnings). Nil: unknown,
 	// no warning.
 	Efforts catalog.EffortsFunc
+	// Attachments is what the node knows of its models' attachments, for the
+	// check of what each agent accepts (catalog.AttachmentDetails); nil: not checked.
+	Attachments *catalog.AttachmentNode
 	// Admits is each ingress kind's admission (catalog.IngressKindAdmits):
 	// a label an ingress follows moves only onto a revision its kind
 	// admits. Nil admits every app.
@@ -251,7 +254,7 @@ func (u PublishRevision) attempt(ctx context.Context, cmd PublishRevisionCmd, la
 	if err != nil {
 		return PublishRevisionResult{}, err
 	}
-	settings, warnings, err := revisionTerms(ctx, u.Coord, u.Modules, u.Settings, capabilitiesOf(u.Capabilities), u.Efforts, cmd.App, manifest, cmd.Strict)
+	settings, warnings, err := revisionTerms(ctx, u.Coord, u.Modules, u.Settings, capabilitiesOf(u.Capabilities), u.Efforts, u.Attachments, cmd.App, manifest, cmd.Strict)
 	if err != nil {
 		return PublishRevisionResult{}, err
 	}

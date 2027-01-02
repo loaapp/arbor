@@ -1086,11 +1086,24 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		}
 		return builtInProfiles.EffortsOf(context.Background(), model)
 	})
-	a.PublishRevision = usecase.PublishRevision{Coord: stores.Catalog, Clock: clock, Modules: registry, Capabilities: capabilities, Admits: admits, Settings: settingsWalk, Efforts: efforts}
+	// what the revision check knows of the models' attachments: the provider
+	// registry's capabilities by API, and the converter chain's coverage
+	attachmentNode := &catalog.AttachmentNode{
+		API: func(api string) (catalog.AttachmentAPI, bool) {
+			reg := deps.Providers
+			if reg == nil {
+				reg = providers.Default()
+			}
+			c, ok := reg.Capabilities(api)
+			return catalog.AttachmentAPI{Images: c.Images, Files: c.Files}, ok
+		},
+		Converts: func(mime string) bool { _, ok := attachmentConverters(deps).For(mime); return ok },
+	}
+	a.PublishRevision = usecase.PublishRevision{Coord: stores.Catalog, Clock: clock, Modules: registry, Capabilities: capabilities, Admits: admits, Settings: settingsWalk, Efforts: efforts, Attachments: attachmentNode}
 	a.GetDraft = usecase.GetDraft{Coord: stores.Catalog}
 	a.StageDraft = usecase.StageDraft{Coord: stores.Catalog, Clock: clock, ModelAPIs: modelAPIs, Settings: settingsWalk}
-	a.PatchDraft = usecase.PatchDraft{Coord: stores.Catalog, Clock: clock, ModelAPIs: modelAPIs, Capabilities: capabilities, Settings: settingsWalk, Efforts: efforts}
-	a.ReviewDraft = usecase.ReviewDraft{Coord: stores.Catalog, Modules: registry, ModelAPIs: modelAPIs, Capabilities: capabilities, Admits: admits, Settings: settingsWalk, Efforts: efforts}
+	a.PatchDraft = usecase.PatchDraft{Coord: stores.Catalog, Clock: clock, ModelAPIs: modelAPIs, Capabilities: capabilities, Settings: settingsWalk, Efforts: efforts, Attachments: attachmentNode}
+	a.ReviewDraft = usecase.ReviewDraft{Coord: stores.Catalog, Modules: registry, ModelAPIs: modelAPIs, Capabilities: capabilities, Admits: admits, Settings: settingsWalk, Efforts: efforts, Attachments: attachmentNode}
 	a.PublishDraft = usecase.PublishDraft{Review: a.ReviewDraft, Clock: clock}
 	a.DiscardDraft = usecase.DiscardDraft{Coord: stores.Catalog}
 	a.GetBundleSource = usecase.GetBundleSource{Coord: stores.Catalog}
@@ -1112,8 +1125,8 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	a.Callers = usecase.Callers{Coord: stores.Coord, Apps: stores.Catalog, Catalog: registry}
 	a.AnswerChildHold = usecase.AnswerChildHold{Agents: stores.Coord, Messages: stores.Coord, Callers: a.Callers, Post: a.PostMessage, Identity: domain.ServiceIdentity(usecase.RelaySubject)}
 	a.ListBuilds = usecase.ListBuilds{Coord: stores.Catalog}
-	a.ListReleases = usecase.ListReleases{Coord: stores.Catalog, Capabilities: capabilities, Settings: settingsWalk, Efforts: efforts}
-	a.GetRelease = usecase.GetRelease{Coord: stores.Catalog, Capabilities: capabilities, Settings: settingsWalk, Efforts: efforts}
+	a.ListReleases = usecase.ListReleases{Coord: stores.Catalog, Capabilities: capabilities, Settings: settingsWalk, Efforts: efforts, Attachments: attachmentNode}
+	a.GetRelease = usecase.GetRelease{Coord: stores.Catalog, Capabilities: capabilities, Settings: settingsWalk, Efforts: efforts, Attachments: attachmentNode}
 	a.DiffReleases = usecase.DiffReleases{Coord: stores.Catalog}
 	a.CatalogViews = usecase.NewCatalogViews(stores.Catalog, capabilities).WithClock(clock).WithEnv(deps.EnvName).WithSettings(settingsWalk)
 	a.ListRevisions = usecase.ListRevisions{Coord: stores.Coord, Catalog: stores.Catalog}

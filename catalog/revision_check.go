@@ -40,13 +40,31 @@ type RevisionCheck struct {
 // warnings.
 const CodeUnused = "unused"
 
+// RevisionOption gives CheckRevision what only the node knows.
+type RevisionOption func(*revisionOptions)
+
+type revisionOptions struct {
+	attachments *AttachmentNode
+}
+
+// WithAttachments has the check read what each agent declares it accepts
+// against the node's model APIs, converters and ceiling list
+// (AttachmentDetails).
+func WithAttachments(n AttachmentNode) RevisionOption {
+	return func(o *revisionOptions) { o.attachments = &n }
+}
+
 // CheckRevision is the publish-time validation of (m, s): RequirementsOf
 // and CrashRiskDetails for what is missing, and the settings walked against
 // m's declarations for what is unused. prompts is the app's stored prompts
 // (ListPrompts), caps the node's capabilities (RequirementsOf).
-func CheckRevision(w *domain.SettingsWalk, m domain.Manifest, s domain.AppSettings, prompts []PromptSummary, caps []string) RevisionCheck {
+func CheckRevision(w *domain.SettingsWalk, m domain.Manifest, s domain.AppSettings, prompts []PromptSummary, caps []string, opts ...RevisionOption) RevisionCheck {
 	reqs := RequirementsOf(w, m, s, prompts, caps)
 	out := RevisionCheck{Blocking: []domain.Detail{}, Warnings: []domain.Detail{}}
+	var o revisionOptions
+	for _, f := range opts {
+		f(&o)
+	}
 
 	// missing: what a session cannot run without
 	missing := map[string]bool{}
@@ -69,6 +87,11 @@ func CheckRevision(w *domain.SettingsWalk, m domain.Manifest, s domain.AppSettin
 		}
 	}
 	out.Blocking = append(out.Blocking, CapabilityDetails(reqs.Capabilities)...)
+	// what an agent declares it accepts, against the model that would
+	// serve it (docs/2026-12-26-design-attachments.md §4)
+	if o.attachments != nil {
+		out.Blocking = append(out.Blocking, AttachmentDetails(m, s, *o.attachments)...)
+	}
 	// the bundle's own defaults and endpoint URLs name only the variables the node lists
 	out.Blocking = append(out.Blocking, w.ManifestEnvRefDetails(m)...)
 
