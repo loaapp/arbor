@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/loaapp/arbor"
-	"github.com/loaapp/arbor/archive"
 	"github.com/loaapp/arbor/arbortest"
+	"github.com/loaapp/arbor/archive"
 	"github.com/loaapp/arbor/domain"
 	"github.com/loaapp/arbor/domain/ciphertest"
 	"github.com/loaapp/arbor/domain/convertertest"
