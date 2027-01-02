@@ -87,7 +87,7 @@ func newToolSources(cfg Config, deps Deps, stores Stores, clock domain.Clock) (*
 		if deps.MCPTransport != nil {
 			base = deps.MCPTransport
 		}
-		opts := mcp.Options{Clock: clock, Credentials: deps.credentials, Client: &http.Client{Transport: traceTransport{base: base}}}
+		opts := mcp.Options{Clock: clock, Credentials: deps.credentials, Blobs: stores.Artifacts, Client: &http.Client{Transport: traceTransport{base: base}}}
 		if deps.credentials != nil {
 			opts.Bind = mcpBinder{sessions: stores.Coord, recipes: stores.Catalog}.Bind
 		}

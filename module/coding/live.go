@@ -228,6 +228,22 @@ func (m *Module) newEngine(ctx context.Context, w Workspace, s *slot) (*engine.E
 	e.Register(OpBrowser, func(ctx context.Context, call engine.Call, args json.RawMessage) (engine.Reply, error) {
 		return m.browser(ctx, call, w, e, args)
 	})
+	// the two that move a file between the tree and the session's blobs (transfer.go) stand on the engine's own file
+	// operations, its tree under the policy's path rules
+	e.Register(OpImport, func(ctx context.Context, call engine.Call, args json.RawMessage) (engine.Reply, error) {
+		t, err := e.Files()
+		if err != nil {
+			return engine.Reply{}, err
+		}
+		return m.importFile(ctx, call, w, t, args)
+	})
+	e.Register(OpExport, func(ctx context.Context, call engine.Call, args json.RawMessage) (engine.Reply, error) {
+		t, err := e.Files()
+		if err != nil {
+			return engine.Reply{}, err
+		}
+		return m.exportFile(ctx, w, t, args)
+	})
 	return e, nil
 }
 

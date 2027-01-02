@@ -112,9 +112,10 @@ func TestTheBrowserRunsInTheWorkspace(t *testing.T) {
 	assert.Equal(t, 1, b.closed, "the server ends with the workspace")
 }
 
-// A screenshot is kept under coding.Home(app) and answered as parts: its
-// text and the image by its handle (the loop shows it to a model that sees
-// images).
+// A screenshot is kept as a blob of the session (docs/2026-12-26-design-
+// attachments.md §8: the agent's read recalls it on a later turn) and answered
+// as parts: its text and the image by its handle (the loop shows it to a model
+// that sees images).
 func TestAScreenshotIsAnImagePart(t *testing.T) {
 	b := &fakeBrowser{answer: func(tool string) (coding.BrowserResult, error) {
 		return coding.BrowserResult{Text: "took it", Images: []coding.BrowserImage{{MIME: "image/png", Data: []byte("\x89PNG")}}}, nil
@@ -131,7 +132,9 @@ func TestAScreenshotIsAnImagePart(t *testing.T) {
 	assert.Equal(t, domain.PartInputImage, parts[1].Type)
 	var img struct{ Artifact, Scope, Mime string }
 	require.NoError(t, json.Unmarshal(parts[1].Image, &img))
-	assert.Equal(t, coding.Home(f.ref.App, f.ref.Partition), img.Scope)
+	w, err := f.store.Get(context.Background(), "p.s")
+	require.NoError(t, err)
+	assert.Equal(t, w.Session, img.Scope, "the session's own blob, which read reaches")
 	assert.Equal(t, "image/png", img.Mime)
 	assert.Contains(t, parts[0].Text, img.Artifact)
 	assert.JSONEq(t, `{"scale":"css","fullPage":true}`, string(b.args[0]))
