@@ -126,6 +126,37 @@ func TestAParticipantsEraseDeletesTheirFilesAndKeepsWhatAgentsMadeOfThem(t *test
 	assert.NotEmpty(t, l.residue(usecase.ResidueCmd{Sessions: res.Sessions}).Findings, "asked as a purge's, the live session's row and its files are residue")
 }
 
+// A person who left the session before asking to be erased still has their
+// files removed: the erase finds the sessions by the participant rows the
+// kernel keeps after a leave, not by who is present now.
+func TestAParticipantsEraseFindsTheirFilesInASessionTheyLeft(t *testing.T) {
+	l := bootLifecycle(t)
+	art, err := l.upload("text/plain", []byte("a letter I sent before leaving"))
+	require.NoError(t, err)
+	l.post(art, "letter.txt")
+	l.answered(1)
+	ses, err := l.n.App.Stores.Coord.GetSession(l.n.Ctx, l.sid)
+	require.NoError(t, err)
+	var pid string
+	for _, p := range ses.Participants {
+		if p.Subject == "ops" {
+			pid = p.ID
+		}
+	}
+	require.NotEmpty(t, pid)
+	_, err = l.n.App.Stores.Coord.LeaveParticipant(l.n.Ctx, l.sid, pid, l.n.Clock.Now())
+	require.NoError(t, err)
+	require.Contains(t, l.held(l.sid), art.Ref)
+
+	svc := domain.WithIdentity(l.n.Ctx, arbortest.Service)
+	res, err := l.n.App.EraseParticipant.Do(svc, usecase.EraseParticipantCmd{App: lifecycleApp, Subject: "ops"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{l.sid}, res.Sessions, "the session they left is found")
+	assert.Equal(t, 1, res.Blobs)
+	assert.NotContains(t, l.held(l.sid), art.Ref)
+	assert.Empty(t, l.residue(usecase.ResidueCmd{Subject: "ops", Sessions: res.Sessions}).Findings)
+}
+
 // A purge leaves no file, counts the attachments it removed apart from the
 // platform's own records, and the residue check over it is clean; a blob
 // planted in the emptied home is named.

@@ -119,20 +119,27 @@ func (f erasedFiles) result(app, subject string, secrets domain.ScopeErased) Era
 // key goes, as docs/2026-12-26-design-attachments.md §10 says, and the
 // answer says how many there are so the app can remove what they hold by its
 // own erase. A person who left a session (no longer a participant) is not
-// found there: the kernel answers "the sessions of a participant" from its
-// index, and no index says who made a blob.
+// found by the kernel's index of present participants; so the pass reads
+// the app's session rows in pages (the cursor of the listing; a failure
+// says erase again) and keeps those whose participant rows, which stay
+// after a leave with their LeftAt, name the subject. No kernel read, index
+// or procedure was added for it: the cost is one pass over the app's
+// sessions per erase, and a blob's home is listed only for a match.
 func (u EraseParticipant) eraseFiles(ctx context.Context, app, subject string) (erasedFiles, error) {
 	var out erasedFiles
 	if u.Coord == nil || u.Artifacts == nil {
 		return out, nil
 	}
-	f := domain.SessionFilter{App: app, Participant: subject, Status: domain.SessionStatusAll, Kind: domain.SessionKindAny, Limit: erasePage}
+	f := domain.SessionFilter{App: app, Status: domain.SessionStatusAll, Kind: domain.SessionKindAny, Limit: erasePage}
 	for {
 		page, err := u.Coord.FindSessions(ctx, f)
 		if err != nil {
 			return out, err
 		}
 		for _, s := range page {
+			if !tookPart(s, subject) {
+				continue
+			}
 			out.sessions = append(out.sessions, s.ID)
 			list, err := u.Artifacts.List(ctx, s.ID)
 			if err != nil {
@@ -164,4 +171,15 @@ func (u EraseParticipant) eraseFiles(ctx context.Context, app, subject string) (
 		c := domain.CursorOf(page[len(page)-1])
 		f.After = &c
 	}
+}
+
+// tookPart says the session's participant rows, present or left, name the
+// subject.
+func tookPart(s domain.Session, subject string) bool {
+	for _, p := range s.Participants {
+		if p.Subject == subject {
+			return true
+		}
+	}
+	return false
 }
