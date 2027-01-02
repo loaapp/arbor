@@ -18,16 +18,24 @@ import (
 // registers a client's config as the module's run-time target.
 
 // outboundFormats are the formatters the outbound module is handed, by name.
-func outboundFormats() map[string]outmod.Formatter {
-	return map[string]outmod.Formatter{"a2a": a2aPushBody}
+func outboundFormats(publicURL string) map[string]outmod.Formatter {
+	return map[string]outmod.Formatter{"a2a": func(c outmod.Cursor, e domain.Entry) ([]byte, bool, bool) { return a2aPushBodyAt(publicURL, c, e) }}
 }
 
 // a2aPushBody is a task actor's stream entry as a push's body: its status
 // or artifact update as a StreamResponse (a2a.EventOf); final at a
 // terminal state; any other entry is not pushed.
-func a2aPushBody(c outmod.Cursor, e domain.Entry) ([]byte, bool, bool) {
+//
+// A file an artifact names is a part with a url to the download route on the
+// node (--public-url; a path when the node has none), never its bytes: the
+// formatter reads no blob, and a receiver's own token fetches it.
+func a2aPushBodyAt(publicURL string, c outmod.Cursor, e domain.Entry) ([]byte, bool, bool) {
 	at, _ := time.Parse(time.RFC3339Nano, e.Fields[domain.StreamFieldAt])
-	ev, final, ok := a2a.EventOf(e.Fields[domain.StreamFieldKind], json.RawMessage(e.Fields[domain.StreamFieldPayload]), c.Actor, c.Session, at)
+	files := func(f a2a.File) a2a.Part {
+		u := a2a.FileURL(publicURL, c.App, c.Session, f)
+		return a2a.Part{URL: &u, Filename: f.Name, MediaType: f.Mime}
+	}
+	ev, final, ok := a2a.EventOf(e.Fields[domain.StreamFieldKind], json.RawMessage(e.Fields[domain.StreamFieldPayload]), c.Actor, c.Session, at, files)
 	if !ok {
 		return nil, false, false
 	}
@@ -36,6 +44,11 @@ func a2aPushBody(c outmod.Cursor, e domain.Entry) ([]byte, bool, bool) {
 		return nil, false, false
 	}
 	return body, true, final
+}
+
+// a2aPushBody is a2aPushBodyAt a node with no public url.
+func a2aPushBody(c outmod.Cursor, e domain.Entry) ([]byte, bool, bool) {
+	return a2aPushBodyAt("", c, e)
 }
 
 // pushTargets is httpapi.PushTargets over the outbound module.

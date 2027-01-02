@@ -565,3 +565,38 @@ func TestUndeliveredEntriesHoldTheArchiveOff(t *testing.T) {
 	require.True(t, f.cursor(t).Done)
 	assert.NoError(t, f.m.SessionDrained(ctx, ref), "every cursor done")
 }
+
+// An entry that names files carries them beside its payload as a list the receiver can act on:
+// each file's ref, name, type, size and the SHA-256 the ref is of (docs/2026-12-26-design-
+// attachments.md §9.2). Never bytes; the payload stays as the actor wrote it, so the signature
+// covers both. An entry that names none, or whose list is not one, has no such field.
+func TestTheWebhookEntryCarriesItsAttachments(t *testing.T) {
+	f := newFixture(t)
+	f.open(t, webhook("https://hooks.example/arbor"))
+	sum := strings.Repeat("ab", 32)
+	f.emit(t, "a-front", 3, "reply", `{"text":"here","attachments":[{"ref":"art_`+sum+`","name":"report.csv","mime":"text/csv","bytes":8}]}`)
+	f.emit(t, "a-front", 4, "reply", `{"text":"no files"}`)
+	f.emit(t, "a-front", 5, "reply", `{"text":"odd","attachments":"nope"}`)
+	f.pass(t)
+
+	got := f.tr.requests()
+	require.Len(t, got, 3)
+	var b struct {
+		Entry struct {
+			Payload     json.RawMessage   `json:"payload"`
+			Attachments []json.RawMessage `json:"attachments"`
+		} `json:"entry"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(got[0].body), &b))
+	require.Len(t, b.Entry.Attachments, 1)
+	assert.JSONEq(t, `{"ref":"art_`+sum+`","name":"report.csv","mime":"text/csv","bytes":8,"sha256":"`+sum+`"}`, string(b.Entry.Attachments[0]))
+	assert.Contains(t, string(b.Entry.Payload), `"attachments"`, "the payload is the actor's own")
+	assert.Equal(t, outbound.Signature("hook-key-0123456789", []byte(got[0].body)), got[0].header.Get("X-Arbor-Signature"))
+	for _, r := range got[1:] {
+		var n struct {
+			Entry map[string]json.RawMessage `json:"entry"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(r.body), &n))
+		assert.NotContains(t, n.Entry, "attachments")
+	}
+}

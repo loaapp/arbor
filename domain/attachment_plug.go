@@ -327,3 +327,24 @@ func RunAttachmentConverter(ctx context.Context, c AttachmentConverter, src Atta
 	}
 	return ConvertedText(parts, want)
 }
+
+// AttachmentFetcher fetches the file a url names, for an attachment a client
+// sent by reference (an A2A url part, docs/2026-12-26-design-attachments.md
+// §7): https only, through the node's egress guard (every address the name
+// resolves to and every redirect's is checked), no credential and no cookie
+// sent, the body stopped at maxBytes + 1 mid-stream, a timeout. The node's
+// implementation is the root's; a node built without one refuses url parts
+// (CodeAttachmentFetchUnavailable). An error is a domain error of one of
+// CodeAttachmentURL, CodeAttachmentURLTooLarge or CodeAttachmentFetchUnavailable.
+type AttachmentFetcher interface {
+	Fetch(ctx context.Context, rawURL string, maxBytes int64) (FetchedAttachment, error)
+}
+
+// FetchedAttachment is a fetched file: its bytes, the type the server
+// declared (a hint; the sniff decides) and the last element of the final
+// url's path, a name when the client gave none.
+type FetchedAttachment struct {
+	Data []byte
+	Mime string
+	Name string
+}

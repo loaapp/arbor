@@ -161,3 +161,18 @@ func TestTheA2AAdmission(t *testing.T) {
 	_, ok := a2a.AgentAt(compositionManifest(nil, false), "ticket")
 	assert.False(t, ok, "a task root is no agent of its own")
 }
+
+// The card's input modes say what the task root accepts (docs/2026-12-26-design-attachments.md
+// §9.1): text, then the media types the task root's declaration names, as it names them (a
+// family stays a family); a task root that declares none adds nothing.
+func TestTheCardsInputModesAreWhatTheTaskRootAccepts(t *testing.T) {
+	m := compositionManifest(nil, false)
+	got := cardJSON(t, a2a.Card(a2a.CardInput{Manifest: m, Ingress: "agents", Root: "front", BaseURL: "http://x"}))
+	assert.Equal(t, []any{"text/plain"}, got["defaultInputModes"], "declares none: text only")
+
+	ticket := m.Agents["ticket"]
+	ticket.Accepts = &domain.AcceptsDecl{Types: []string{"image/*", "application/pdf", "text/plain"}}
+	m.Agents["ticket"] = ticket
+	got = cardJSON(t, a2a.Card(a2a.CardInput{Manifest: m, Ingress: "agents", Root: "front", BaseURL: "http://x"}))
+	assert.Equal(t, []any{"text/plain", "image/*", "application/pdf"}, got["defaultInputModes"], "text/plain once, then the declared types in order")
+}

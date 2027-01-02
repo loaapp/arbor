@@ -18,7 +18,8 @@
 import { CANCEL_EVENT, isCancel } from './describe';
 import { effectKey } from './emit';
 import type { ActorCtx, ActorMessage } from './actor';
-import type { Ctx, Json, JsonObject, Module, ToolDef, TurnResult } from './types';
+import type { OfferedAttachment } from './accepts';
+import type { Ctx, EmitOptions, Json, JsonObject, Module, ToolDef, TurnResult } from './types';
 
 /** The task's state (A2A 1.0 TaskState, lower-case as the protocol's JSON-RPC names them). */
 export type TaskState = 'submitted' | 'working' | 'input-required' | 'auth-required' | 'completed' | 'failed' | 'rejected' | 'canceled';
@@ -87,6 +88,11 @@ export interface TaskArtifact {
   kind?: string;
   ref?: string;
   parts: TaskPart[];
+  /**
+   * Files the artifact is (what `ctx.attach` offered; `{ attachments }` as an artifact input): the
+   * A2A client reads each as a file part, its bytes when small, else a url it downloads with its own token.
+   */
+  files?: OfferedAttachment[];
 }
 
 /** The task as the actor shows it (the projection's `arbor.a2a.task`). */
@@ -115,7 +121,12 @@ export interface TaskEvent {
 }
 
 /** What may be given as an artifact: text or data inline, or content stored under a declared kind. */
-export type TaskArtifactInput = string | { text: string; name?: string } | { data: Json; name?: string } | { kind: string; content: Json; name?: string };
+export type TaskArtifactInput =
+  | string
+  | { text: string; name?: string }
+  | { data: Json; name?: string }
+  | { kind: string; content: Json; name?: string }
+  | { attachments: readonly OfferedAttachment[]; name?: string };
 
 /** The task's verbs (`ctx.task`), on an agent's hooks and tools and an actor's receive alike. */
 export interface TaskApi {
@@ -221,7 +232,7 @@ interface TaskHost {
   read(): TaskBook | undefined;
   write(b: TaskBook): void;
   effect(kind: string, payload: Json): Json;
-  emit(type: string, body: Json): void;
+  emit(type: string, body: Json, opts?: EmitOptions): void;
   /** The artifacts module's write, or undefined when the app declares none. */
   writeArtifact(kind: string, name: string, content: Json): Promise<{ ref: string; mime: string; name: string }>;
 }
@@ -270,7 +281,7 @@ export function taskOf(host: TaskHost, spec: A2ATaskSpec): TaskApi & { boot(): v
     cur.artifactCount = n;
     host.write(cur);
     if (typeof input === 'string') return { artifactId: fallback, parts: [{ text: input }] };
-    if (input === null || typeof input !== 'object') throw new Error('task.artifact(): text, { text }, { data } or { kind, content }');
+    if (input === null || typeof input !== 'object') throw new Error('task.artifact(): text, { text }, { data }, { kind, content } or { attachments }');
     const name = (input as { name?: string }).name ?? fallback;
     if ('kind' in input) {
       const w = await host.writeArtifact(input.kind, name, input.content);
@@ -280,17 +291,22 @@ export function taskOf(host: TaskHost, spec: A2ATaskSpec): TaskApi & { boot(): v
     }
     if ('text' in input) return { artifactId: name, ...(input.name ? { name } : {}), parts: [{ text: input.text }] };
     if ('data' in input) return { artifactId: name, ...(input.name ? { name } : {}), parts: [{ data: input.data }] };
-    throw new Error('task.artifact(): text, { text }, { data } or { kind, content }');
+    if ('attachments' in input) {
+      if (!Array.isArray(input.attachments) || input.attachments.length === 0) throw new Error('task.artifact({ attachments }): the files ctx.attach returned, at least one');
+      return { artifactId: name, ...(input.name ? { name } : {}), parts: [], files: input.attachments.map((a) => ({ ref: a.ref, name: a.name, mime: a.mime, bytes: a.bytes })) };
+    }
+    throw new Error('task.artifact(): text, { text }, { data }, { kind, content } or { attachments }');
   };
   const addArtifact = (a: TaskArtifact, append: boolean, lastChunk: boolean) => {
     const cur = book()!;
     const list = [...(cur.artifacts ?? [])];
     const at = list.findIndex((x) => x.artifactId === a.artifactId);
-    if (append && at >= 0) list[at] = { ...list[at]!, parts: [...list[at]!.parts, ...a.parts] };
+    if (append && at >= 0) list[at] = { ...list[at]!, parts: [...list[at]!.parts, ...a.parts], ...(a.files ? { files: [...(list[at]!.files ?? []), ...a.files] } : {}) };
     else if (at >= 0) list[at] = a;
     else list.push(a);
     save({ ...cur, artifacts: list });
-    host.emit(A2A_ARTIFACT, { artifact: a as unknown as Json, append, lastChunk } as JsonObject);
+    // the files ride on the entry too, where the node checks each was offered
+    host.emit(A2A_ARTIFACT, { artifact: a as unknown as Json, append, lastChunk } as JsonObject, a.files ? { attachments: a.files } : undefined);
     report({ state: cur.state, artifact: a });
   };
   return {
@@ -431,7 +447,7 @@ export function taskReceive(inner: (ctx: any, batch: ActorMessage[]) => unknown,
         (ctx.state as JsonObject)[TASK_STATE_KEY] = b as unknown as Json;
       },
       effect,
-      emit: (type, body) => ctx.emit(type, body),
+      emit: (type, body, opts) => ctx.emit(type, body, opts),
       writeArtifact: artifactWriter((ctx as unknown as { use?: never }).use),
     }, spec);
     Object.defineProperty(ctx, 'task', { value: task, enumerable: true, configurable: true });
@@ -461,7 +477,7 @@ function agentTask(ctx: Ctx, spec: A2ATaskSpec): ReturnType<typeof taskOf> {
     read: () => ctx.agent.state[TASK_STATE_KEY] as unknown as TaskBook | undefined,
     write: (b) => ctx.setState({ [TASK_STATE_KEY]: b as unknown as Json }),
     effect,
-    emit: (type, body) => ctx.emit(type, body),
+    emit: (type, body, opts) => ctx.emit(type, body, opts),
     writeArtifact: artifactWriter(ctx.use as never),
   }, spec);
 }

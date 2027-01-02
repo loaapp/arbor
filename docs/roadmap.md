@@ -692,7 +692,7 @@ On deck is ranked below; ST-16 closed 2026-12-14 (its row).
   through the outbound module's run-time targets, seed 21, the reference Python SDK
   passing live. Left by the design (§6): the tool source (Arbor calling an A2A agent,
   a remote task as a held call), the other bindings (gRPC, REST), public callers,
-  `auth-required`, raw and url parts, the caller-credential seam. Left by the build
+  `auth-required`, the caller-credential seam (raw and url parts were built by wave A6 of the attachments design). Left by the build
   (§8): `statusTimestampAfter`, the `acceptedOutputModes` check, `historyLength` on
   `SendMessage`, the agent's `working` entry committing only with the turn's final
   step (a checkpoint before the model call would commit it early).

@@ -268,3 +268,36 @@ describe('the task behavior over an agent', () => {
     expect(replies()).toBe(before); // no reply for a turn the behavior answered
   });
 });
+
+describe('files in a task', () => {
+  const made = { ref: 'art_aa', name: 'report.csv', mime: 'text/csv', bytes: 8 };
+  const filer = actor('booking', { state: {} }).a2aTask().receive(async (ctx, batch) => {
+    for (const m of batch) {
+      if (m.type !== 'user_msg') continue;
+      await ctx.task.complete([{ attachments: [made], name: 'report' }]);
+    }
+  });
+  const bundleOf = () => {
+    const desk = a2a({ context: concierge, task: filer });
+    return bundle({ app: 'travel', roots: [...desk.roots], session: { roles, exposed: [...desk.exposed] } });
+  };
+
+  it('completes with files an actor offered: the record keeps them, the entry names them for the node to check', async () => {
+    const f = fakeHost();
+    await bundleOf().activate<'actor'>('booking', f.host).receive(JSON.stringify([boot(), post(2, 'make me a report')]));
+    expect(statuses(f.effects)).toEqual(['submitted', 'working', 'completed']);
+    expect(shown(f.effects)!.value).toMatchObject({ state: 'completed', artifacts: [{ artifactId: 'report', name: 'report', parts: [], files: [made] }] });
+    const entry = f.effects.find((e) => e.kind === 'emit' && (e.payload as { kind: string }).kind === 'a2a.artifact')!.payload as { payload: { artifact: { files: unknown[] } }; attachments: unknown[] };
+    expect(entry.payload.artifact.files).toEqual([made]);
+    expect(entry.attachments).toEqual([{ ref: 'art_aa', name: 'report.csv' }]);
+  });
+
+  it('refuses an artifact of no files', async () => {
+    const bad = actor('booking', { state: {} }).a2aTask().receive(async (ctx) => {
+      await ctx.task.complete([{ attachments: [] }]);
+    });
+    const desk = a2a({ context: concierge, task: bad });
+    const b = bundle({ app: 'travel', roots: [...desk.roots], session: { roles, exposed: [...desk.exposed] } });
+    await expect(b.activate<'actor'>('booking', fakeHost().host).receive(JSON.stringify([boot(), post(2, 'go')]))).rejects.toThrow(/attachments/);
+  });
+});

@@ -48,6 +48,12 @@ const (
 	// the actor rejects in its first step answers rejected).
 	DefaultA2AFirstWait = 2 * time.Second
 	a2aMaxBody          = 1 << 20
+	// a2aInlineFile is the most bytes of a file an outgoing part carries as
+	// raw; a larger one is a url to the download route (docs/2026-12-26-design-
+	// attachments.md §9.1).
+	a2aInlineFile = 256 << 10
+	// a2aBodyMargin is what a message's JSON may add to its files' base64.
+	a2aBodyMargin = 64 << 10
 )
 
 // rpcCall is one JSON-RPC call through an A2A agent.
@@ -79,8 +85,24 @@ func (s *Server) a2aRPC(w http.ResponseWriter, r *http.Request, c domain.Caller)
 		return domain.Invalid("read the body", domain.FieldDetail("body", "read", err.Error()))
 	}
 	if len(body) > a2aMaxBody {
-		writeJSON(w, http.StatusOK, a2a.Failure(nil, a2a.Errorf(a2a.CodeInvalidRequest, "the request is larger than 1 MiB")))
-		return nil
+		// past 1 MiB only a root that accepts files may be sent more: up to
+		// its declared size, and a third and a margin for the base64 (docs/2026-12-26-
+		// design-attachments.md §9.1); the rest is read as the limit allows, never all of an
+		// unbounded body
+		limit := s.a2aBodyLimit(r, c)
+		if limit <= a2aMaxBody {
+			writeJSON(w, http.StatusOK, a2a.Failure(nil, a2a.Errorf(a2a.CodeInvalidRequest, "the request is larger than 1 MiB")))
+			return nil
+		}
+		rest, err := io.ReadAll(io.LimitReader(r.Body, limit-int64(len(body))+1))
+		if err != nil {
+			return domain.Invalid("read the body", domain.FieldDetail("body", "read", err.Error()))
+		}
+		body = append(body, rest...)
+		if int64(len(body)) > limit {
+			writeJSON(w, http.StatusOK, a2a.Failure(nil, a2a.Errorf(a2a.CodeInvalidRequest, fmt.Sprintf("the request is larger than %d bytes, the most this agent takes in one message", limit))))
+			return nil
+		}
 	}
 	req, perr := a2a.ParseRequest(body)
 	if perr != nil {
@@ -295,7 +317,7 @@ func (x *rpcCall) history(ctx context.Context, t taskRef) ([]a2a.HistoryItem, er
 					Text string `json:"text"`
 				}
 				_ = json.Unmarshal(e.Payload, &p)
-				out = append(out, a2a.HistoryItem{ID: id, Text: p.Text})
+				out = append(out, a2a.HistoryItem{ID: id, Text: p.Text, Files: a2a.FilesIn(e.Payload)})
 			case e.Entry == domain.OutsideEmitted && e.Kind == a2a.KindStatus:
 				var p struct {
 					Message *a2a.RecordMessage `json:"message"`
@@ -327,7 +349,7 @@ func (x *rpcCall) wire(ctx context.Context, t taskRef, historyLength *int, artif
 			return a2a.Task{}, err
 		}
 	}
-	task, ok := a2a.TaskOf(a2a.TaskInput{Actor: t.actor, Context: t.actor.SessionID, History: hist, HistoryLength: historyLength})
+	task, ok := a2a.TaskOf(a2a.TaskInput{Actor: t.actor, Context: t.actor.SessionID, History: hist, HistoryLength: historyLength, Files: x.fileParts(ctx, t.caller, t.actor.SessionID)})
 	if !ok {
 		task = a2a.Task{ID: t.actor.ID, ContextID: t.actor.SessionID, Status: a2a.TaskStatus{State: a2a.StateSubmitted}}
 	}
@@ -361,6 +383,51 @@ func (x *rpcCall) await(ctx context.Context, t taskRef, wait time.Duration, done
 	}
 }
 
+// fileParts makes the part a file is on the wire for caller c of the
+// session: its bytes as raw when it is small and the caller reads it, else a
+// url to the download route, which the client's own token reads while the
+// blob is offered (docs/2026-12-26-design-attachments.md §9.1). The url is
+// the fallback whenever the bytes cannot be had, so a part never fails.
+func (x *rpcCall) fileParts(ctx context.Context, c domain.Caller, sessionID string) a2a.FileParts {
+	return func(f a2a.File) a2a.Part {
+		part := a2a.Part{Filename: f.Name, MediaType: f.Mime}
+		if f.Bytes <= a2aInlineFile && x.s.deps.Blobs != nil {
+			if _, data, err := x.s.deps.Blobs.Get(ctx, c, f.Ref); err == nil && len(data) <= a2aInlineFile {
+				raw := base64.StdEncoding.EncodeToString(data)
+				part.Raw = &raw
+				return part
+			}
+		}
+		u := a2a.FileURL(x.s.baseURL(x.r), x.app, sessionID, f)
+		part.URL = &u
+		return part
+	}
+}
+
+// a2aBodyLimit is how large a SendMessage to the root the request names may
+// be: 1 MiB, or for a task root that accepts files its largest file's base64
+// and a margin (up to the node's upload ceiling).
+func (s *Server) a2aBodyLimit(r *http.Request, c domain.Caller) int64 {
+	root := r.PathValue("root")
+	e, err := s.entrance(r.Context(), c, r.PathValue("app"), r.PathValue("ingress"), root)
+	if err != nil {
+		return a2aMaxBody
+	}
+	agent, ok := a2a.AgentAt(e.Manifest, root)
+	if !ok {
+		return a2aMaxBody
+	}
+	accepts := e.Manifest.Agents[agent.Task].Accepts
+	if accepts == nil {
+		return a2aMaxBody
+	}
+	most := accepts.MaxBytes
+	if most <= 0 || most > s.deps.MaxArtifactBytes {
+		most = s.deps.MaxArtifactBytes
+	}
+	return max(a2aMaxBody, 4*((most+2)/3)+a2aBodyMargin)
+}
+
 func stateOf(t taskRef) a2a.TaskState {
 	task, ok := a2a.TaskOf(a2a.TaskInput{Actor: t.actor})
 	if !ok {
@@ -371,44 +438,81 @@ func stateOf(t taskRef) a2a.TaskState {
 
 // ---- SendMessage -----------------------------------------------------------------
 
-// payloadOf is a message's parts as a post's payload: the text parts'
-// text, the data parts' data (one, or a list), the caller's messageId
-// under the behavior's key; raw and url parts are not served.
-func payloadOf(m *a2a.Message) (json.RawMessage, *a2a.Error) {
+// a2aFile is one file part of a message: its bytes (raw, decoded) or the
+// url a client named (fetched only where attachments.fetch_urls is on), the
+// filename and the media type it gave.
+type a2aFile struct {
+	Raw        []byte
+	URL        string
+	Name, Mime string
+}
+
+// a2aMessage is a message's parts as they land: the post's payload (the text
+// parts' text, the data parts' data, one or a list, the caller's messageId
+// under the behavior's key) and the files, which become the payload's
+// attachments once they are adopted as blobs of the session.
+type a2aMessage struct {
+	fields map[string]any
+	files  []a2aFile
+}
+
+// payload is the post's payload with the adopted files as its attachments.
+func (m a2aMessage) payload(atts []domain.Attachment) json.RawMessage {
+	fields := make(map[string]any, len(m.fields)+1)
+	for k, v := range m.fields {
+		fields[k] = v
+	}
+	if len(atts) > 0 {
+		fields["attachments"] = atts
+	}
+	raw, _ := json.Marshal(fields)
+	return raw
+}
+
+// payloadOf reads a message's parts: text, data (JSON, never a blob) and
+// files (raw bytes or a url; docs/2026-12-26-design-attachments.md §9.1). A
+// part is exactly one of them.
+func payloadOf(m *a2a.Message) (a2aMessage, *a2a.Error) {
 	if m == nil {
-		return nil, a2a.Errorf(a2a.CodeInvalidParams, "message is required")
+		return a2aMessage{}, a2a.Errorf(a2a.CodeInvalidParams, "message is required")
 	}
 	if m.MessageID == "" {
-		return nil, a2a.Errorf(a2a.CodeInvalidParams, "message.messageId is required")
+		return a2aMessage{}, a2a.Errorf(a2a.CodeInvalidParams, "message.messageId is required")
 	}
 	if m.Role != "" && m.Role != a2a.RoleUser {
-		return nil, a2a.Errorf(a2a.CodeInvalidParams, "a client's message is the user's (role ROLE_USER)")
+		return a2aMessage{}, a2a.Errorf(a2a.CodeInvalidParams, "a client's message is the user's (role ROLE_USER)")
 	}
 	var texts []string
 	var data []json.RawMessage
-	for _, p := range m.Parts {
+	var files []a2aFile
+	for i, p := range m.Parts {
 		switch {
 		case p.Text != nil:
 			texts = append(texts, *p.Text)
 		case len(p.Data) > 0:
 			data = append(data, p.Data)
-		case p.Raw != nil, p.URL != nil:
-			return nil, a2a.Errorf(a2a.CodeContentTypeNotSupported, "raw and url parts are not served yet: send text or data")
+		case p.Raw != nil:
+			raw, err := base64.StdEncoding.DecodeString(*p.Raw)
+			if err != nil {
+				return a2aMessage{}, a2a.Errorf(a2a.CodeInvalidParams, fmt.Sprintf("message.parts[%d].raw is not base64: %v", i, err))
+			}
+			files = append(files, a2aFile{Raw: raw, Name: p.Filename, Mime: p.MediaType})
+		case p.URL != nil:
+			files = append(files, a2aFile{URL: *p.URL, Name: p.Filename, Mime: p.MediaType})
 		}
 	}
-	if len(texts) == 0 && len(data) == 0 {
-		return nil, a2a.Errorf(a2a.CodeInvalidParams, "message.parts holds no text and no data")
+	if len(texts) == 0 && len(data) == 0 && len(files) == 0 {
+		return a2aMessage{}, a2a.Errorf(a2a.CodeInvalidParams, "message.parts holds no text, no data and no file")
 	}
-	payload := map[string]any{"text": strings.Join(texts, "\n"), a2a.MessageIDKey: m.MessageID}
+	fields := map[string]any{"text": strings.Join(texts, "\n"), a2a.MessageIDKey: m.MessageID}
 	switch len(data) {
 	case 0:
 	case 1:
-		payload["data"] = data[0]
+		fields["data"] = data[0]
 	default:
-		payload["data"] = data
+		fields["data"] = data
 	}
-	raw, _ := json.Marshal(payload)
-	return raw, nil
+	return a2aMessage{fields: fields, files: files}, nil
 }
 
 // keyOf is the task instance's key for a message that starts a task: the
@@ -451,7 +555,7 @@ func (x *rpcCall) reachTask(ctx context.Context, raw json.RawMessage) (taskRef, 
 	if err := x.need(domain.ScopeSessionsWrite); err != nil {
 		return taskRef{}, nil, conf, err
 	}
-	payload, perr := payloadOf(p.Message)
+	msg, perr := payloadOf(p.Message)
 	if perr != nil {
 		return taskRef{}, nil, conf, perr
 	}
@@ -464,7 +568,14 @@ func (x *rpcCall) reachTask(ctx context.Context, raw json.RawMessage) (taskRef, 
 		if stateOf(t).Terminal() {
 			return taskRef{}, nil, conf, a2a.Errorf(a2a.CodeUnsupportedOperation, fmt.Sprintf("task %s is %s: it takes no more messages", t.actor.ID, t.record.State))
 		}
-		return t, payload, conf, nil
+		if len(msg.files) > 0 && heldFor(t) != nil {
+			return taskRef{}, nil, conf, a2a.Errorf(a2a.CodeUnsupportedOperation, fmt.Sprintf("task %s waits on an answer to a call: an answer takes no file", t.actor.ID))
+		}
+		atts, err := x.adopt(ctx, t.caller, msg.files)
+		if err != nil {
+			return taskRef{}, nil, conf, err
+		}
+		return t, msg.payload(atts), conf, nil
 	}
 	var c domain.Caller
 	if m.ContextID != "" {
@@ -484,6 +595,12 @@ func (x *rpcCall) reachTask(ctx context.Context, raw json.RawMessage) (taskRef, 
 			return taskRef{}, nil, conf, err
 		}
 	}
+	// the files are blobs of the session before the task is opened: a file
+	// the node refuses leaves no task that never heard from its message
+	atts, err := x.adopt(ctx, c, msg.files)
+	if err != nil {
+		return taskRef{}, nil, conf, err
+	}
 	inst, err := x.s.deps.Roots.OpenInstance(ctx, c, x.agent.Task, keyOf(domain.IdentityFrom(ctx).Subject, m.MessageID))
 	if err != nil {
 		return taskRef{}, nil, conf, err
@@ -492,7 +609,53 @@ func (x *rpcCall) reachTask(ctx context.Context, raw json.RawMessage) (taskRef, 
 	if err != nil {
 		return taskRef{}, nil, conf, err
 	}
-	return t, payload, conf, nil
+	return t, msg.payload(atts), conf, nil
+}
+
+// adopt makes the message's files blobs of c's session, in order, each by
+// what an upload is held to (usecase.AdoptAttachment): the task root's
+// declaration is read first, so a file it could not take is refused before
+// anything is fetched or stored. A refusal is the binding's error with the
+// file's place in the message.
+func (x *rpcCall) adopt(ctx context.Context, c domain.Caller, files []a2aFile) ([]domain.Attachment, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	if x.s.deps.Adopt == nil {
+		return nil, a2a.Errorf(a2a.CodeContentTypeNotSupported, "this node takes no files")
+	}
+	accepts := x.entry.Manifest.Agents[x.agent.Task].Accepts
+	if accepts == nil {
+		return nil, a2a.Errorf(a2a.CodeContentTypeNotSupported, fmt.Sprintf("%s takes no files: its definition declares no accepts", x.agent.Task))
+	}
+	if n := accepts.CountOrDefault(); len(files) > n {
+		return nil, a2a.Errorf(a2a.CodeInvalidParams, fmt.Sprintf("%s takes at most %d files on a message (%d sent)", x.agent.Task, n, len(files)))
+	}
+	out := make([]domain.Attachment, 0, len(files))
+	for i, f := range files {
+		if mt := domain.NormalMime(f.Mime); mt != "" && mt != "application/octet-stream" && !domain.MimeMatches(accepts.Types, mt) {
+			return nil, a2a.Errorf(a2a.CodeInvalidParams, fmt.Sprintf("parts[%d] (%s) is %s: %s accepts %s", i, f.Name, mt, x.agent.Task, strings.Join(accepts.Types, ", ")))
+		}
+		max := accepts.MaxBytes
+		if max <= 0 || max > x.s.deps.MaxArtifactBytes {
+			max = x.s.deps.MaxArtifactBytes
+		}
+		att, err := x.s.deps.Adopt.Do(ctx, c, usecase.AdoptAttachmentCmd{Name: f.Name, Mime: f.Mime, Raw: f.Raw, URL: f.URL, MaxBytes: max})
+		if err != nil {
+			var rpc *a2a.Error
+			if errors.As(err, &rpc) {
+				return nil, err
+			}
+			fe := a2a.FromDomain(err)
+			if domain.HasCode(err, "auth") || domain.HasCode(err, "unavailable") {
+				return nil, err
+			}
+			fe.Message = fmt.Sprintf("parts[%d] (%s): %s", i, f.Name, fe.Message)
+			return nil, fe
+		}
+		out = append(out, att)
+	}
+	return out, nil
 }
 
 // open opens a context: a session through the ingress at the context root,

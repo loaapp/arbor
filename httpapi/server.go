@@ -279,6 +279,12 @@ type Blobs interface {
 	Get(ctx context.Context, c domain.Caller, ref string) (domain.Artifact, []byte, error)
 }
 
+// Adopter makes a file a message carries a blob of the caller's session
+// (usecase.AdoptAttachment).
+type Adopter interface {
+	Do(ctx context.Context, c domain.Caller, cmd usecase.AdoptAttachmentCmd) (domain.Attachment, error)
+}
+
 // ReadMetricSeries reads one metric's series (usecase.ReadMetricSeries).
 type ReadMetricSeries interface {
 	Do(ctx context.Context, q usecase.MetricSeriesQuery) (telemetry.SeriesResult, error)
@@ -462,6 +468,10 @@ type Deps struct {
 	// Blobs is a session's stored blobs (usecase.Blobs); nil = a Blobs on
 	// Artifacts and Clock.
 	Blobs Blobs
+	// Adopt adopts the files of an A2A message (a raw part's bytes, a url
+	// part's fetch) as blobs of its session; nil: an A2A message with a file
+	// is refused.
+	Adopt Adopter
 	// Tail is an agent's tail as the caller reads it (usecase.Tail); nil =
 	// a Tail on Coord, Ephemeral and Clock.
 	Tail Tail

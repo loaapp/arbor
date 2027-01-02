@@ -38,6 +38,15 @@ func RootPath(app, ingress, root string) string {
 	return "/v1/apps/" + url.PathEscape(app) + "/ingress/" + url.PathEscape(ingress) + "/roots/" + url.PathEscape(root)
 }
 
+// FileURL is the url of a file of a context on the download route
+// (GET /v1/apps/{app}/sessions/{session}/artifacts/{ref}, which the client's own
+// token reads while the blob is offered), the file's name in the query for
+// the Content-Disposition. base is the node's base URL ("" leaves a path
+// the client resolves against the node it called).
+func FileURL(base, app, session string, f File) string {
+	return strings.TrimRight(base, "/") + "/v1/apps/" + url.PathEscape(app) + "/sessions/" + url.PathEscape(session) + "/artifacts/" + url.PathEscape(f.Ref) + "?name=" + url.QueryEscape(f.Name)
+}
+
 // Card is the AgentCard of an A2A agent's context root (docs/2026-11-07-design-a2a.md
 // §3): named and described by the context root's describe (else its name),
 // one JSON-RPC interface under the root's path, streaming and pushes, text
@@ -74,7 +83,7 @@ func Card(in CardInput) AgentCard {
 		Capabilities:         AgentCapabilities{Streaming: true, PushNotifications: true},
 		SecuritySchemes:      map[string]SecurityScheme{BearerScheme: {HTTPAuthSecurityScheme: &HTTPAuthSecurityScheme{Scheme: "Bearer", BearerFormat: "JWT"}}},
 		SecurityRequirements: []SecurityRequirement{{Schemes: map[string]StringList{BearerScheme: {List: []string{}}}}},
-		DefaultInputModes:    []string{"text/plain"},
+		DefaultInputModes:    InputModes(m, task),
 		DefaultOutputModes:   OutputModes(m, task),
 		Skills:               skills,
 		IconURL:              ann[AnnotationIconURL],
@@ -157,6 +166,22 @@ func Skills(m domain.Manifest, context, task string) []AgentSkill {
 	if len(out) == 0 {
 		out = append(out, skillOf(m, context))
 		out[0].OutputModes = nil
+	}
+	return out
+}
+
+// InputModes is the card's defaultInputModes: text, then the media types the
+// task root accepts as attachments (its declaration's, as it names them, a
+// family such as image/* staying one): a message goes to the task root, and
+// it is the task root's declaration that admits a file.
+func InputModes(m domain.Manifest, task string) []string {
+	out := []string{"text/plain"}
+	if def, ok := m.Agents[task]; ok && def.Accepts != nil {
+		for _, t := range def.Accepts.Types {
+			if !slices.Contains(out, t) {
+				out = append(out, t)
+			}
+		}
 	}
 	return out
 }

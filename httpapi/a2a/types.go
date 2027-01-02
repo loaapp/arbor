@@ -67,6 +67,33 @@ type Part struct {
 	MediaType string          `json:"mediaType,omitempty"`
 }
 
+// File is one file an outbox entry or a task's record names (the entry body's
+// "attachments": domain.OfferedAttachment): a blob of the session the client
+// may download, by its ref.
+type File struct {
+	Ref   string `json:"ref"`
+	Name  string `json:"name"`
+	Mime  string `json:"mime"`
+	Bytes int64  `json:"bytes"`
+}
+
+// FileParts makes the part a file is on the wire: the edge's choice of its
+// bytes (raw) or a url to the download route. Nil: the edge gives no parts
+// of files (a pure reading of an entry).
+type FileParts func(File) Part
+
+// FilesIn reads the "attachments" of an entry's body: none for a body that
+// has no such list or whose list is not one.
+func FilesIn(payload json.RawMessage) []File {
+	var p struct {
+		Attachments []File `json:"attachments"`
+	}
+	if json.Unmarshal(payload, &p) != nil {
+		return nil
+	}
+	return p.Attachments
+}
+
 // TextPart is a text part.
 func TextPart(s string) Part { return Part{Text: &s} }
 

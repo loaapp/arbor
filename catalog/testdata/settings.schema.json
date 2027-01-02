@@ -894,6 +894,18 @@
             "env"
           ]
         },
+        "fetch_urls": {
+          "default": false,
+          "description": "whether the node fetches a file by its address when a client names one instead of sending it (an Agent2Agent url part). Off: every url part is refused and nothing is fetched. On: https only, through the node's egress guard (a name or a redirect that reaches a private, loopback or link-local address is refused, as is anything --http-allow does not allow), no credential or cookie sent, stopped as soon as the body passes what the actor accepts; the bytes are stored before the message is, like an upload, and go through the same type, size and scanner checks",
+          "examples": [
+            true
+          ],
+          "type": "boolean",
+          "x-arbor-home": "environment",
+          "x-arbor-scope": [
+            "env"
+          ]
+        },
         "inline_bytes": {
           "default": 65536,
           "description": "how much of a text attachment (plain text, Markdown, CSV, JSON) the model reads as text on the turn it arrives in; past it the head is sent with a note that read brings the rest. After that turn the model sees one index line and reads the file again with read. Pinned when a session opens",

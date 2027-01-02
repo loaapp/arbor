@@ -70,6 +70,7 @@ func TestAnAppsSettingsCannotSetTheAttachmentPlugPointKeys(t *testing.T) {
 		"attachments.scan_fail":       `{"attachments":{"scan_fail":"open"}}`,
 		"attachments.convert_bytes":   `{"attachments":{"convert_bytes":1}}`,
 		"attachments.convert_timeout": `{"attachments":{"convert_timeout":"1h"}}`,
+		"attachments.fetch_urls":      `{"attachments":{"fetch_urls":true}}`,
 	} {
 		err := catalog.CheckDefaultsDoc(nil, json.RawMessage(doc))
 		require.Error(t, err, key)

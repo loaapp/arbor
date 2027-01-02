@@ -70,7 +70,7 @@ func withOutboundModule(ctx context.Context, mods []module.Module, cfg Config, d
 		Secrets: func(ctx context.Context, v string) (string, error) {
 			return secrets.ResolveRef(ctx, resolver, domain.SecretContext{}, v)
 		},
-		Observer: newOutboundObserver(tel, cfg.NodeID), UserAgent: "Arbor/" + Version, MaxTimeout: cfg.HTTPMaxTimeout, Formats: outboundFormats(),
+		Observer: newOutboundObserver(tel, cfg.NodeID), UserAgent: "Arbor/" + Version, MaxTimeout: cfg.HTTPMaxTimeout, Formats: outboundFormats(cfg.PublicURL),
 		WaitSessions: outboundWaitSessions(cfg.RedisReaders)}
 	if deps.HTTPResolver != nil {
 		d.Resolver = deps.HTTPResolver
