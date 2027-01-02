@@ -445,3 +445,15 @@ func SniffAttachment(declared string, data []byte) (string, error) {
 	}
 	return want, nil
 }
+
+// OfferedAttachment is one file an actor offered, as an outbox entry names it
+// (an entry's body "attachments", docs/2026-12-26-design-attachments.md §8):
+// the blob's ref, the file's name, and the type and size the store recorded.
+// A participant downloads it with the ref (GET .../artifacts/{ref}) while the
+// blob stays offered.
+type OfferedAttachment struct {
+	Ref   string `json:"ref"`
+	Name  string `json:"name"`
+	Mime  string `json:"mime"`
+	Bytes int64  `json:"bytes"`
+}

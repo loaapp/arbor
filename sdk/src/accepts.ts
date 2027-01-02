@@ -23,6 +23,18 @@ export interface Attachment {
   mime?: string;
 }
 
+/**
+ * One file an actor offered, as `ctx.attach` answers it and an outbox entry names it
+ * (`entry.body.attachments[i]`): the blob's ref, the file's name, and the type and size the node
+ * recorded. A participant downloads it from `GET …/artifacts/{ref}` while the blob stays offered.
+ */
+export interface OfferedAttachment {
+  ref: string;
+  name: string;
+  mime: string;
+  bytes: number;
+}
+
 /** The wire form of a declaration (domain.AcceptsDecl). */
 export interface AcceptsWire {
   types: string[];

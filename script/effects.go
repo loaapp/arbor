@@ -340,12 +340,25 @@ func (e *effects) apply(kind string, payload json.RawMessage) (json.RawMessage, 
 			For     string `json:"for"`
 			ForRole string `json:"for_role"`
 			Nobody  bool   `json:"nobody"`
+			// Attachments are files the actor offered (ctx.attach) that
+			// the entry names, beside its own body (attach.go).
+			Attachments []emitAttachment `json:"attachments"`
 		}
 		if err := json.Unmarshal(payload, &in); err != nil {
 			return nil, fmt.Errorf("emit: %w", err)
 		}
 		if in.Kind == "" {
 			return nil, fmt.Errorf("emit: kind is required")
+		}
+		if len(in.Attachments) > 0 {
+			if e.a.scope != nil {
+				return nil, fmt.Errorf("emit: a tool handler does not speak to clients")
+			}
+			body, err := e.withAttachments(in.Payload, in.Attachments)
+			if err != nil {
+				return nil, err
+			}
+			in.Payload = body
 		}
 		audience := domain.ForAll
 		switch {
@@ -793,6 +806,8 @@ func (e *effects) emit(kind string, payload json.RawMessage) error {
 			Text    string          `json:"text"`
 			Value   json.RawMessage `json:"value"`
 			Interim bool            `json:"interim"`
+			// the files an actor offered ride beside a typed value
+			Attachments json.RawMessage `json:"attachments"`
 		}
 		_ = json.Unmarshal(payload, &p)
 		typed := e.a.reply != nil && !p.Interim
@@ -807,7 +822,11 @@ func (e *effects) emit(kind string, payload json.RawMessage) error {
 				return err
 			}
 			p.Text = text
-			payload, _ = json.Marshal(map[string]any{"text": text, "value": p.Value})
+			typedBody := map[string]any{"text": text, "value": p.Value}
+			if len(p.Attachments) > 0 {
+				typedBody["attachments"] = p.Attachments
+			}
+			payload, _ = json.Marshal(typedBody)
 		}
 		e.replied = true
 		if p.Text != "" && e.a.tc.Deltas != nil && !e.replyStreamed && !typed {

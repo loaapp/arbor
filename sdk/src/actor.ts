@@ -23,6 +23,8 @@ import type { ParticipantInfo } from './participants';
 import type { ConnectionStatus, ConnectionsApi, DeclaredConnection } from './connections';
 import type { RelaySpec } from './relay';
 import type { A2ATaskOptions, A2ATaskSpec, TaskExt } from './a2a';
+import type { AttachContent, AttachOptions } from './attach';
+import type { OfferedAttachment } from './accepts';
 import type { AgentRef, CapReached, Duration, EmitOptions, InboxInfo, InstanceInfo, Json, JsonObject, JsonResult, KnownKind, LogLevel, Module, Outcome, PayloadOf, RefuseOptions, SessionInfo, Principal } from './types';
 
 /**
@@ -270,6 +272,15 @@ export interface ActorCtx<S extends JsonObject = JsonObject> {
   instances(definition: string | AgentRef): Promise<InstanceInfo[]>;
   /** Emit to this actor's own outbox: whoever listens (its parent, the clients) receives it. */
   emit(type: string, body?: JsonResult, opts?: EmitOptions): void;
+  /**
+   * Offer a file to the session's participants (docs/2026-12-26-design-attachments.md §8): store what
+   * this actor produced (text, or bytes with their `mime`) as a blob of the session, or name a blob
+   * it holds (`{ ref }`), and offer it, the one act that lets a person download what an actor made.
+   * Answers `{ ref, name, mime, bytes }`: hand it to an entry with
+   * `ctx.emit(type, body, { attachments: [file] })`. The same bytes are the same blob, so a step that
+   * runs again stores and offers nothing twice. Needs a node that keeps blobs.
+   */
+  attach(content: AttachContent, opts: AttachOptions): Promise<OfferedAttachment>;
   /**
    * A recorded call: runs `fn`, commits its result as a step, and returns it. When an unfinished turn
    * is resumed (the node crashed after the call, or a cap's stop cut the turn there and was raised),

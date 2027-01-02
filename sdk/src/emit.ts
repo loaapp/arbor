@@ -3,6 +3,7 @@
 // `nobody` (the relay's report, relay.ts) is an entry for no participant, which only the actors that
 // bind to the outbox receive.
 
+import { attachmentsWire } from './attach';
 import type { EmitOptions, Json, JsonResult } from './types';
 
 /** The non-enumerable ctx property holding the relay's emit for no participant: `(type, body) => void`. */
@@ -18,6 +19,12 @@ export const effectKey: unique symbol = Symbol.for('arbor.effect') as never;
 export function emitWire(type: string, body: JsonResult | undefined, opts?: EmitOptions): { [k: string]: JsonResult } {
   if (typeof type !== 'string' || type === '') throw new Error('emit(type): type is required');
   const payload: { [k: string]: JsonResult } = { kind: type, payload: body === undefined ? null : body };
+  // files the actor offered (ctx.attach): named by ref and name; the host checks each was offered
+  // and writes them into the entry's body beside the body's own fields
+  if (opts?.attachments !== undefined) {
+    const list = attachmentsWire(opts.attachments);
+    if (list.length > 0) payload['attachments'] = list;
+  }
   const f = opts?.for;
   if (f === undefined) return payload;
   const bad = (): never => {

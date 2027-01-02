@@ -894,6 +894,21 @@ see an image's or a file's bytes yet: wave A2 of the design makes the turn a mes
 `arbor session attachment add <file>` (prints `ref=name`) and `arbor session send --attachment ref=name`
 send them.
 
+**A file an actor offers** (built 2027-01-02, wave A4). The other direction: a blob an agent or a tool made is
+the journal's, and a participant cannot read it (`Caller.ReadsBlob`) until an actor **offers** it:
+`ArtifactStore.Offer(ctx, home, ref)` sets `Artifact.Offered` on the blob's own record (no step and no kernel
+row; idempotent, never cleared, carried by a copy, so a fork's blob is offered as its origin's was), and
+`ReadsBlob` then admits the blob to whoever may read the session. A model exchange is never admitted. In code the
+act is `ctx.attach(content, { name, mime? })` (an actor's and an agent hook's ctx): text, bytes or `{ ref }` of a
+blob of the session, stored as created by the actor and offered, answering `{ref, name, mime, bytes}`; an entry
+names what it offered with `ctx.emit(type, body, { attachments })`, and the host writes `attachments: [{ref, name,
+mime, bytes}]` beside the body's own fields after checking that each ref is a blob of the session that was
+offered (an entry never offers one itself). The download, `GET …/artifacts/{ref}`, says `X-Content-Type-Options:
+nosniff` and `Content-Security-Policy: default-src 'none'; sandbox` whatever the type, and a `Content-Disposition`
+that is `inline` for PNG, JPEG, GIF and WebP only and `attachment` for every other type (an SVG, an HTML file, a
+PDF, text), with `filename` from an optional `?name=` query (the blob holds no name: the message's or the entry's
+names it).
+
 **A key on a post** (built 2026-11-16). A write whose first attempt applied and whose reply was lost would be
 applied twice when a client repeated it, so every route that posts a message, a client event or a post to a
 partition, and every route that opens a session, reads the request header `Idempotency-Key` (`domain.CheckIdempotencyKey`:
@@ -4766,7 +4781,7 @@ its participants check, the module mount and the open rule all go through it.
 | `ReadsLedger` | privileged, or a role granted `ledger.read` |
 | `May(session.upload)` | privileged, or a role granted `session.upload` (the attachment upload is its own grant; posting does not carry it) |
 | `MayAnswer(call)` | the addressee, or anyone who may post when none is named; privileged for an external call |
-| `ReadsBlob(blob)` | a ledger reader; else a blob a participant uploaded |
+| `ReadsBlob(blob)` | a ledger reader; else a blob a participant uploaded, or one an actor offered (`Artifact.Offered`) |
 | `Admits(audience)` | a stream entry's audience against the caller's seat |
 | `ReachesInternal(dev)` | an internal actor (one not exposed): a service whose identity is `Internal` (the quality host, a schedule's firing; `domain.ServiceIdentity`, `ScheduleIdentity`, never from a token), or an operator on a `--dev` node; never an app's backend through the API, nor `arbor:node`'s calls |
 | `SeesInternal` | an internal actor's outbox and rows in the session's reads: privileged; a participant or an outsider sees exposed actors only |

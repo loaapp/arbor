@@ -784,6 +784,8 @@ func (a *activation) hostOp(ctx context.Context, op string, args json.RawMessage
 			return nil, fmt.Errorf("scratch.del: %w", err)
 		}
 		return json.RawMessage(`{}`), nil
+	case "blob.attach":
+		return a.attach(ctx, args)
 	case "record":
 		return a.record(ctx, args)
 	case "ledger.head", "ledger.read":

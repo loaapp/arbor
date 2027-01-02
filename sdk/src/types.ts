@@ -1,6 +1,7 @@
 // Core types of the Arbor SDK (docs/model.md §6, docs/scripting.md).
 
-import type { Attachment } from './accepts';
+import type { Attachment, OfferedAttachment } from './accepts';
+import type { AttachContent, AttachOptions } from './attach';
 import type { ParticipantInfo, Speaker } from './participants';
 import type { ModuleHandle } from './modules/resources';
 import type { Memory } from './modules/memory';
@@ -268,6 +269,14 @@ export interface SpawnOptions {
  */
 export interface EmitOptions {
   for?: 'everyone' | string | { readonly participant: string } | { readonly role: string };
+  /**
+   * Files the entry offers to the session's participants (docs/2026-12-26-design-attachments.md §8):
+   * what `ctx.attach` returned. The entry's body then carries `attachments: [{ ref, name, mime,
+   * bytes }]` beside its own fields (the body must be an object and have none of its own); a
+   * participant downloads each from `GET …/artifacts/{ref}`. A file that was not offered with
+   * `ctx.attach` is refused.
+   */
+  attachments?: readonly OfferedAttachment[];
 }
 
 export interface WakeOptions {
@@ -435,6 +444,15 @@ export interface Ctx {
    * (`progress`); only the agent speaks to clients.
    */
   emit(kind: string, payload: JsonResult, opts?: EmitOptions): void;
+  /**
+   * Offer a file to the session's participants (docs/2026-12-26-design-attachments.md §8): store what
+   * this actor produced (text, or bytes with their `mime`) as a blob of the session, or name a blob
+   * it holds (`{ ref }`), and offer it, the one act that lets a person download what an actor made.
+   * Answers `{ ref, name, mime, bytes }`: hand it to an entry with
+   * `ctx.emit(type, body, { attachments: [file] })`. The same bytes are the same blob, so a step that
+   * runs again stores and offers nothing twice. Needs a node that keeps blobs.
+   */
+  attach(content: AttachContent, opts: AttachOptions): Promise<OfferedAttachment>;
   /**
    * Stage a message to a parent, a child, or a root a peer edge reaches (docs/model.md §2.1). `to` is
    * an agent id, the alias `'parent'`, a singleton root's name (`'bot'`), one instance of an instanced
