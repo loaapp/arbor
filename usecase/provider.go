@@ -63,11 +63,31 @@ func viewModels(ctx context.Context, p catalog.Provider, models []catalog.Provid
 // does not exist blocks the publish, a model its list lacks warns; and the
 // connections the manifest declares against the environment's recipes
 // (catalog.CheckConnections): a recipe absent or incomplete blocks, a
-// scope it does not list warns. Each store is read only when there is
+// scope it does not list warns; and, when attach is given, what each agent
+// accepts against the node's model APIs (catalog.AttachmentDetails). Each store is read only when there is
 // something to check. caps is the node's capabilities
 // (catalog.RequirementsOf).
-func checkRevision(ctx context.Context, store revisionReads, w *domain.SettingsWalk, m domain.Manifest, s domain.AppSettings, prompts []catalog.PromptSummary, caps []string, efforts catalog.EffortsFunc) (catalog.RevisionCheck, error) {
+func checkRevision(ctx context.Context, store revisionReads, w *domain.SettingsWalk, m domain.Manifest, s domain.AppSettings, prompts []catalog.PromptSummary, caps []string, efforts catalog.EffortsFunc, attach *catalog.AttachmentNode) (catalog.RevisionCheck, error) {
 	check := catalog.CheckRevision(w, m, s, prompts, caps)
+	if attach != nil {
+		// each agent's declaration against the model that would serve it, the
+		// settings' provider records resolved first (a record carries the API)
+		resolved := s
+		if len(catalog.ProviderRefs(s)) > 0 {
+			all, err := store.ListProviders(ctx)
+			if err != nil {
+				return catalog.RevisionCheck{}, err
+			}
+			byName := make(map[string]catalog.Provider, len(all))
+			for _, p := range all {
+				byName[p.Name] = p
+			}
+			if r, err := catalog.ResolveProviders(s, byName); err == nil {
+				resolved = r // a missing provider blocks below, and nothing is known of its API
+			}
+		}
+		check.Blocking = append(check.Blocking, catalog.AttachmentDetails(m, resolved, *attach)...)
+	}
 	check.Warnings = append(check.Warnings, catalog.ReasoningWarnings(m, s, efforts)...)
 	blocking, warnings, err := checkProviders(ctx, store, s)
 	if err != nil {

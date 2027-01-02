@@ -150,3 +150,19 @@ func TestForUsesTheRegistrysSecretResolver(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "from-the-other-store", p.(fake).ep.APIKey)
 }
+
+// A registry answers an API's capabilities without an endpoint: what the
+// revision check reads of the model an agent would run on.
+func TestTheRegistryAnswersAnAPIsCapabilities(t *testing.T) {
+	r := providers.Default()
+	c, ok := r.Capabilities("chat")
+	require.True(t, ok)
+	assert.True(t, c.Images)
+	assert.False(t, c.Files)
+	c, ok = r.Capabilities("anthropic")
+	require.True(t, ok)
+	assert.True(t, c.Files)
+	assert.Equal(t, int64(7_500_000), c.MaxImageBytes)
+	_, ok = r.Capabilities("nowhere")
+	assert.False(t, ok)
+}

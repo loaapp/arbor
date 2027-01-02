@@ -217,7 +217,7 @@ func TestNewRequiresABaseURL(t *testing.T) {
 	p, err := anthropic.New(model.Endpoint{BaseURL: "https://api.anthropic.com/"})
 	require.NoError(t, err)
 	assert.Equal(t, "anthropic", p.Name())
-	assert.Equal(t, model.Capabilities{Tools: true, Streaming: true, Reasoning: true, Images: true, Files: true, CacheControl: true, Schema: true}, p.Capabilities())
+	assert.Equal(t, model.Capabilities{Tools: true, Streaming: true, Reasoning: true, Images: true, Files: true, CacheControl: true, Schema: true, MaxImageBytes: 7_500_000}, p.Capabilities())
 }
 
 // A thinking block comes back as a reasoning item carrying its signature,

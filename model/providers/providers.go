@@ -117,6 +117,25 @@ func (r *Registry) APIs() []string {
 	return out
 }
 
+// Capabilities is what the API's provider can carry, asked of a provider
+// built for no endpoint in particular (its constructor is the only source of
+// its capabilities, and they do not depend on the endpoint); ok is false for
+// an API the registry does not know or whose constructor refuses the
+// placeholder endpoint.
+func (r *Registry) Capabilities(api string) (model.Capabilities, bool) {
+	r.mu.Lock()
+	ctor, ok := r.ctors[api]
+	r.mu.Unlock()
+	if !ok {
+		return model.Capabilities{}, false
+	}
+	p, err := ctor(model.Endpoint{BaseURL: "http://capabilities.invalid/v1"})
+	if err != nil || p == nil {
+		return model.Capabilities{}, false
+	}
+	return p.Capabilities(), true
+}
+
 // For returns the provider for a candidate's endpoint as the environment
 // resolves its references: ForIn with no context.
 func (r *Registry) For(ctx context.Context, c domain.ModelConfig) (model.Provider, error) {

@@ -123,7 +123,14 @@ func (p *Provider) Name() string { return name }
 // (output_config.format) unless the candidate asks for prompted, or the
 // schema is one that output does not take (nativeSchema).
 func (p *Provider) Capabilities() model.Capabilities {
-	return model.Capabilities{Tools: true, Streaming: true, Reasoning: true, Images: true, Files: true, CacheControl: true, Schema: true}
+	// MaxImageBytes: the vision guide (platform.claude.com/docs/en/build-with-claude/vision,
+	// read 2027-01-01) states 10 MB per image, base64-encoded, on the Claude API
+	// (5 MB on Amazon Bedrock, which this provider reaches only through an
+	// endpoint of its own); 10,000,000 base64 characters are 7,500,000 bytes of
+	// file. The PDF guide states a request size (128 MB) and a page count, no
+	// size per file: MaxFileBytes is unknown.
+	return model.Capabilities{Tools: true, Streaming: true, Reasoning: true, Images: true, Files: true, CacheControl: true, Schema: true,
+		MaxImageBytes: 7_500_000}
 }
 
 // ---- request mapping ------------------------------------------------------

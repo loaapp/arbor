@@ -195,6 +195,9 @@ type PatchDraft struct {
 	// model lacks is warned of (catalog.ReasoningWarnings). Nil: unknown,
 	// no warning.
 	Efforts catalog.EffortsFunc
+	// Attachments is what the node knows of its models' attachments, for the
+	// check of what each agent accepts (catalog.AttachmentDetails); nil: not checked.
+	Attachments *catalog.AttachmentNode
 }
 
 // Do runs the command and returns the stored draft, redacted.
@@ -339,7 +342,7 @@ func (u PatchDraft) blocks(ctx context.Context, d catalog.Draft, before, merged 
 	if err != nil {
 		return nil, err
 	}
-	check, err := checkRevision(ctx, u.Coord, u.Settings, manifest, merged, prompts, capabilitiesOf(u.Capabilities), u.Efforts)
+	check, err := checkRevision(ctx, u.Coord, u.Settings, manifest, merged, prompts, capabilitiesOf(u.Capabilities), u.Efforts, u.Attachments)
 	if err != nil {
 		return nil, err
 	}
@@ -516,6 +519,9 @@ type ReviewDraft struct {
 	// model lacks is warned of (catalog.ReasoningWarnings). Nil: unknown,
 	// no warning.
 	Efforts catalog.EffortsFunc
+	// Attachments is what the node knows of its models' attachments, for the
+	// check of what each agent accepts (catalog.AttachmentDetails); nil: not checked.
+	Attachments *catalog.AttachmentNode
 	// Admits is each ingress kind's admission (catalog.IngressKindAdmits),
 	// the root's; nil admits every app.
 	Admits catalog.IngressKindAdmits
@@ -703,7 +709,7 @@ func (u ReviewDraft) checkRelease(ctx context.Context, out *DraftReview, newestR
 	if err != nil {
 		return err
 	}
-	check, err := checkRevision(ctx, u.Coord, u.Settings, manifest, d.Settings, prompts, capabilitiesOf(u.Capabilities), u.Efforts)
+	check, err := checkRevision(ctx, u.Coord, u.Settings, manifest, d.Settings, prompts, capabilitiesOf(u.Capabilities), u.Efforts, u.Attachments)
 	if err != nil {
 		return err
 	}

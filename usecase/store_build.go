@@ -111,7 +111,7 @@ func (u storeBuild) do(ctx context.Context, b built, version, label, note string
 		CreatedAt: u.Clock.Now(), CreatedBy: domain.IdentityFrom(ctx).Subject,
 	}
 	for attempt := 1; ; attempt++ {
-		settings, reqs, err := revisionTerms(ctx, u.Coord, u.Modules, u.Walk, u.Caps, nil, app, manifest, false)
+		settings, reqs, err := revisionTerms(ctx, u.Coord, u.Modules, u.Walk, u.Caps, nil, nil, app, manifest, false)
 		if err != nil {
 			return stored{}, err
 		}

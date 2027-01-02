@@ -2,7 +2,7 @@
 
 Every open defect, gap, hygiene row, test gap and question: what is built and wrong, or built with a hole a user can fall into. Clear these without losing the features, which are in `docs/roadmap.md`.
 
-Open, counted from the rows below across the whole file: **0 open P1, 0 open P2 and 75 open P3**, and 1 with no priority in its label. A row's priority is the first one its label names (its leading parenthesized notes and bold spans); `TestTheBacklogsCountLinesAreTheirRows` (tests/shipped) holds this line to the rows.
+Open, counted from the rows below across the whole file: **0 open P1, 1 open P2 and 75 open P3**, and 1 with no priority in its label. A row's priority is the first one its label names (its leading parenthesized notes and bold spans); `TestTheBacklogsCountLinesAreTheirRows` (tests/shipped) holds this line to the rows.
 
 Split from `docs/tasks.md` on 2026-11-20 (the owner, through the coordinator): defects, gaps and hygiene in `docs/bugs.md`, features, programs and decisions in `docs/roadmap.md`, closed rows word for word in `docs/tasks-history.md`. Each row keeps its id (`K-n`, `ST-n`), its words and the heading it sat under, so a link to a row resolves by its id in one of the three.
 
@@ -320,6 +320,7 @@ priority is not meaningful yet. The P1 program is `docs/2026-11-08-plan-defects.
 
 ### The model gateway
 
+- **P2 gap (2027-01-01, from attachments A3, `docs/2026-12-26-design-attachments.md` §13; no owner yet).** **Converting an image or PDF for a model that cannot carry it (the gateway, per candidate), so a converter makes such a declaration deployable.** The revision check refuses an `accepts` of an image or PDF type on a model whose API carries neither (`model_cannot_take`), even with a converter plugged for the type, because the loop asks a converter only for a type it does not carry as an image or file part, and at consume it does not know the candidate. The cure is in the gateway's attempt, where the candidate is known: ask the converter for the text (and the resize of §15.3) when the candidate cannot carry the part, journal the derived blob once, give `Want` the candidate's `Capabilities`, and let the check count a converter for those types.
 
 ### Resource modules
 

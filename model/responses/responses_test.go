@@ -133,7 +133,7 @@ func TestNewRequiresABaseURL(t *testing.T) {
 	p, err := responses.New(model.Endpoint{BaseURL: "https://api.openai.com/v1/"})
 	require.NoError(t, err)
 	assert.Equal(t, "responses", p.Name())
-	assert.Equal(t, model.Capabilities{Tools: true, Streaming: true, Reasoning: true, Images: true, Files: true, Schema: true}, p.Capabilities(),
+	assert.Equal(t, model.Capabilities{Tools: true, Streaming: true, Reasoning: true, Images: true, Files: true, Schema: true, MaxFileBytes: 50_000_000}, p.Capabilities(),
 		"the API caches on its own: breakpoints are ignored, not honored")
 }
 

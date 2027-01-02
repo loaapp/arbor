@@ -42,6 +42,10 @@ const (
 	DetailCeiling     = "ceiling"
 	DetailMaxBytes    = "max_bytes"
 	DetailMaxCount    = "max_count"
+	// DetailModelCannotTake is a declared type the app's model cannot take:
+	// a candidate whose API carries neither it nor a converter covers it
+	// (the revision check).
+	DetailModelCannotTake = "model_cannot_take"
 )
 
 // MaxMessageAttachments is the most attachments one message may name: the
