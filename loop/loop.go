@@ -400,6 +400,7 @@ func (r *run) buildTools(ctx context.Context) error {
 	}
 	r.tools.add(labels...)
 	r.tools.add(r.statusTools()...)
+	r.tools.add(r.attachTools()...)
 	r.tools.add(r.endSessionTools()...)
 	r.tools.add(r.supervisorTools()...)
 	r.tools.add(r.programTools(ctx)...)

@@ -64,14 +64,8 @@ func (a *activation) attach(ctx context.Context, raw json.RawMessage) (json.RawM
 		return nil, errors.New("attach: name the file: ctx.attach(content, { name: 'report.csv' })")
 	}
 	home := a.tc.Session.ID
-	var rec domain.Artifact
-	switch {
-	case in.Ref != "":
-		var err error
-		if rec, err = arts.Stat(ctx, home, in.Ref); err != nil {
-			return nil, fmt.Errorf("attach: %w", err)
-		}
-	default:
+	ref := in.Ref
+	if ref == "" {
 		var data []byte
 		switch {
 		case in.Text != nil:
@@ -101,18 +95,17 @@ func (a *activation) attach(ctx context.Context, raw json.RawMessage) (json.RawM
 		if int64(len(data)) > max {
 			return nil, domain.New("req.too_large.attachment", fmt.Sprintf("attach: %d bytes is over the %d an actor may attach at once", len(data), max))
 		}
-		var err error
-		if rec, err = arts.Put(ctx, home, mime, data, a.tc.Agent.ID, a.app.loader.opts.Clock.Now()); err != nil {
+		rec, err := arts.Put(ctx, home, mime, data, a.tc.Agent.ID, a.app.loader.opts.Clock.Now())
+		if err != nil {
 			return nil, fmt.Errorf("attach: %w", err)
 		}
+		ref = rec.Ref
 	}
-	if rec.Mime == domain.ExchangeMIME || rec.Mime == domain.StateMIME {
-		return nil, fmt.Errorf("attach: %s is the platform's own record, not a file to offer", in.Ref)
-	}
-	if err := arts.Offer(ctx, home, rec.Ref); err != nil {
+	off, err := domain.OfferBlob(ctx, arts, a.tc.Session, ref, name)
+	if err != nil {
 		return nil, fmt.Errorf("attach: %w", err)
 	}
-	return json.Marshal(domain.OfferedAttachment{Ref: rec.Ref, Name: name, Mime: rec.Mime, Bytes: rec.Bytes})
+	return json.Marshal(off)
 }
 
 // errNoBlobs is ctx.attach and an entry's attachments on a node built
@@ -176,4 +169,65 @@ func (e *effects) withAttachments(body json.RawMessage, atts []emitAttachment) (
 	}
 	fields["attachments"] = list
 	return json.Marshal(fields)
+}
+
+// withStagedAttachments is a final reply's body with the files the agent
+// offered through its attach tool since its last reply
+// (domain.StateKeyAttach) beside the ones the reply names itself, a ref
+// once, and the staged list cleared from the step's state: the reply that
+// carries them is the one that names them. An interim reply (text beside
+// calls) takes none, and neither does a body that is not an object; the
+// list waits for the final one.
+func (e *effects) withStagedAttachments(body json.RawMessage) (json.RawMessage, error) {
+	var state map[string]json.RawMessage
+	if json.Unmarshal(e.a.currentState(), &state) != nil || len(state[domain.StateKeyAttach]) == 0 {
+		return body, nil
+	}
+	var staged []domain.OfferedAttachment
+	if json.Unmarshal(state[domain.StateKeyAttach], &staged) != nil || len(staged) == 0 {
+		return body, nil
+	}
+	fields := map[string]json.RawMessage{}
+	if json.Unmarshal(body, &fields) != nil {
+		return body, nil
+	}
+	var interim bool
+	_ = json.Unmarshal(fields["interim"], &interim)
+	if interim {
+		return body, nil
+	}
+	var list []emitAttachment
+	seen := map[string]bool{}
+	if raw := fields["attachments"]; len(raw) > 0 {
+		var own []emitAttachment
+		if err := json.Unmarshal(raw, &own); err != nil {
+			return nil, errors.New("emit: attachments of a reply are a list of {ref, name}")
+		}
+		for _, a := range own {
+			seen[a.Ref] = true
+			list = append(list, a)
+		}
+	}
+	for _, a := range staged {
+		if !seen[a.Ref] {
+			seen[a.Ref] = true
+			list = append(list, emitAttachment{Ref: a.Ref, Name: a.Name})
+		}
+	}
+	delete(fields, "attachments")
+	plain, err := json.Marshal(fields)
+	if err != nil {
+		return nil, err
+	}
+	out, err := e.withAttachments(plain, list)
+	if err != nil {
+		return nil, err
+	}
+	delete(state, domain.StateKeyAttach)
+	next, err := json.Marshal(state)
+	if err != nil {
+		return nil, err
+	}
+	e.state = next
+	return out, nil
 }

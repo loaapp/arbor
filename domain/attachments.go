@@ -2,6 +2,7 @@ package domain
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"mime"
@@ -456,4 +457,34 @@ type OfferedAttachment struct {
 	Name  string `json:"name"`
 	Mime  string `json:"mime"`
 	Bytes int64  `json:"bytes"`
+}
+
+// OfferBlob offers a blob the session already holds, by its ref, under a
+// name: the one path every offer takes (the script host's ctx.attach of a
+// ref, the agent's attach tool). It refuses what is not a file of the
+// agent's own making to give: a blob of no such session (not found), the
+// platform's own record (a model exchange, a step's state), and a file a
+// participant of the session uploaded, which is theirs already. The answer
+// is the entry's description of it, from what the store recorded.
+func OfferBlob(ctx context.Context, arts ArtifactStore, s Session, ref, name string) (OfferedAttachment, error) {
+	name = CleanAttachmentName(name)
+	if name == "" {
+		return OfferedAttachment{}, New(CodeAttachments, "name the file the person will download")
+	}
+	rec, err := arts.Stat(ctx, s.ID, ref)
+	if err != nil {
+		return OfferedAttachment{}, err
+	}
+	if rec.Mime == ExchangeMIME || rec.Mime == StateMIME {
+		return OfferedAttachment{}, New(CodeAttachments, ref+" is the platform's own record, not a file to offer")
+	}
+	for _, p := range s.Participants {
+		if rec.CreatedBy != "" && p.Subject == rec.CreatedBy {
+			return OfferedAttachment{}, New(CodeAttachments, ref+" was uploaded by a participant of this conversation: they have it already, and it is not yours to offer")
+		}
+	}
+	if err := arts.Offer(ctx, s.ID, rec.Ref); err != nil {
+		return OfferedAttachment{}, err
+	}
+	return OfferedAttachment{Ref: rec.Ref, Name: name, Mime: rec.Mime, Bytes: rec.Bytes}, nil
 }

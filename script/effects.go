@@ -802,6 +802,10 @@ func (e *effects) emit(kind string, payload json.RawMessage) error {
 		return fmt.Errorf("emit: %q is a reserved platform outbox kind (%s)", kind, strings.Join(domain.ReservedOutboxKinds(), ", "))
 	}
 	if kind == "reply" {
+		var err error
+		if payload, err = e.withStagedAttachments(payload); err != nil {
+			return err
+		}
 		var p struct {
 			Text    string          `json:"text"`
 			Value   json.RawMessage `json:"value"`

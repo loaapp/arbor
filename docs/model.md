@@ -907,7 +907,7 @@ offered (an entry never offers one itself). The download, `GET …/artifacts/{re
 nosniff` and `Content-Security-Policy: default-src 'none'; sandbox` whatever the type, and a `Content-Disposition`
 that is `inline` for PNG, JPEG, GIF and WebP only and `attachment` for every other type (an SVG, an HTML file, a
 PDF, text), with `filename` from an optional `?name=` query (the blob holds no name: the message's or the entry's
-names it).
+names it). An agent's model offers through its `attach {ref, name, mime?}` tool (a blob of its own session: `ws_export`'s file, a screenshot; never a participant's upload or another session's blob), which stages the file under the agent's state key `arbor.attach` and lets the next `reply` entry carry it.
 
 **A key on a post** (built 2026-11-16). A write whose first attempt applied and whose reply was lost would be
 applied twice when a client repeated it, so every route that posts a message, a client event or a post to a

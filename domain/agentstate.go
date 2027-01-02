@@ -24,6 +24,17 @@ import (
 // StateKeyAgent is the key of an agent's state that holds AgentState.
 const StateKeyAgent = "arbor"
 
+// StateKeyAttach is the key of an agent's state that holds the files the
+// agent offered with its attach tool that its next reply entry will name
+// (docs/2026-12-26-design-attachments.md §8): a JSON list of
+// OfferedAttachment, each already offered (ArtifactStore.Offer), in the order
+// offered, a ref once, at most MaxMessageAttachments. A key of its own, like a
+// module's, so the agent's own state (StateKeyAgent) is never rewritten by
+// the call that stages one. The script host puts the list in the body of the
+// agent's next `reply` entry and removes the key; a turn that ends without a
+// reply leaves it for the next one.
+const StateKeyAttach = "arbor.attach"
+
 // AgentState is what the agent implementation keeps in the agent's state.
 type AgentState struct {
 	// Phase is the bundle's own phase marker (ctx.transition): a label the
