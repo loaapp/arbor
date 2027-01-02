@@ -21,7 +21,7 @@ func acceptingManifest(t *testing.T, types string) domain.Manifest {
 	return m
 }
 
-func attachmentNode(converts ...string) catalog.AttachmentNode {
+func attachmentNode() catalog.AttachmentNode {
 	return catalog.AttachmentNode{
 		API: func(api string) (catalog.AttachmentAPI, bool) {
 			switch api {
@@ -34,7 +34,6 @@ func attachmentNode(converts ...string) catalog.AttachmentNode {
 			}
 			return catalog.AttachmentAPI{}, false
 		},
-		Converts: domain.MatchMimes(converts...),
 	}
 }
 
@@ -44,6 +43,11 @@ func onAPI(api string, fallbacks ...string) domain.AppSettings {
 		cfg.Fallbacks = append(cfg.Fallbacks, domain.ModelConfig{Model: "f", API: f})
 	}
 	return domain.AppSettings{App: "care", Model: &cfg}
+}
+
+func withCeiling(s domain.AppSettings, types ...string) domain.AppSettings {
+	s.Attachments = &domain.AttachmentSettings{Types: types}
+	return s
 }
 
 // The revision check refuses a declaration the app's model cannot take: one
@@ -63,11 +67,10 @@ func TestTheRevisionCheckRefusesADeclarationTheModelCannotTake(t *testing.T) {
 		{"a family that covers a refused type", `["image/*"]`, onAPI("text"), attachmentNode(), domain.DetailModelCannotTake, []string{"front", "image/*", "image/png"}},
 		{"a family with nothing of it on the ceiling", `["audio/*"]`, onAPI("anthropic"), attachmentNode(), domain.DetailCeiling, []string{"front", "audio/*"}},
 		{"a fallback that cannot take it", `["application/pdf"]`, onAPI("anthropic", "chat"), attachmentNode(), domain.DetailModelCannotTake, []string{"front", "chat"}},
-		{"an image the converter covers", `["image/png"]`, onAPI("text"), attachmentNode("image/*"), "", nil},
-		{"a PDF the converter covers", `["application/pdf"]`, onAPI("chat"), attachmentNode("application/pdf"), "", nil},
-		{"a family only partly covered", `["image/*"]`, onAPI("text"), attachmentNode("image/png", "image/jpeg"), domain.DetailModelCannotTake, []string{"image/gif"}},
+		{"a PDF on chat says a converter is not used for it yet", `["application/pdf"]`, onAPI("chat"), attachmentNode(), domain.DetailModelCannotTake, []string{"converter for application/pdf is not used yet"}},
 		{"images on chat", `["image/*"]`, onAPI("chat"), attachmentNode(), "", nil},
 		{"everything on anthropic", `["image/*","application/pdf","text/plain"]`, onAPI("anthropic", "responses"), attachmentNode(), "", nil},
+		{"a type the loop converts itself passes on a text-only model", `["application/x-ndjson"]`, withCeiling(onAPI("text"), "application/x-ndjson"), attachmentNode(), "", nil},
 		{"text on a text-only model", `["text/plain","text/csv"]`, onAPI("text"), attachmentNode(), "", nil},
 		{"a model the node does not know is not checked", `["application/pdf"]`, onAPI("elsewhere"), attachmentNode(), "", nil},
 		{"no model named is not checked", `["application/pdf"]`, domain.AppSettings{App: "care"}, attachmentNode(), "", nil},

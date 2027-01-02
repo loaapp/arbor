@@ -17,8 +17,8 @@ import (
 // The revision check on a booted node (docs/2026-12-26-design-attachments.md
 // §4, D12): an operator's publish is refused for an agent that accepts a PDF
 // where the app's model (Chat Completions) carries no files, with the agent
-// and the type in the details, and passes on a model that carries them, or
-// where a plugged converter covers the type.
+// and the type in the details, and passes on a model that carries them. A plugged
+// converter does not change it (the loop does not convert images or PDFs yet).
 
 const pdfDeskApp = `import { agent, bundle } from '@arbor/sdk';
 
@@ -59,5 +59,10 @@ func TestTheOperatorsPublishRefusesADeclarationTheModelCannotTake(t *testing.T) 
 	assert.True(t, found, "%v", de.Details)
 
 	assert.NoError(t, publishOn(t, "anthropic"), "a model that carries files")
-	assert.NoError(t, publishOn(t, "chat", arbor.WithAttachmentConverter(domain.MatchMimes("application/pdf"), convertertest.NewMemory("pdf2text", func(s string) string { return s }))), "a converter covers it")
+	// the loop asks a converter only for types it does not carry as image or
+	// file parts, so one plugged for a PDF does not make the declaration
+	// deployable on a model that cannot take it
+	err = publishOn(t, "chat", arbor.WithAttachmentConverter(domain.MatchMimes("application/pdf"), convertertest.NewMemory("pdf2text", func(s string) string { return s })))
+	require.Error(t, err)
+	assert.Contains(t, detailsOf(err), "converter for application/pdf is not used yet")
 }

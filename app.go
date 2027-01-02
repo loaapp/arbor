@@ -1087,7 +1087,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		return builtInProfiles.EffortsOf(context.Background(), model)
 	})
 	// what the revision check knows of the models' attachments: the provider
-	// registry's capabilities by API, and the converter chain's coverage
+	// registry's capabilities by API (a converter is not read: the loop does not convert images or PDFs)
 	attachmentNode := &catalog.AttachmentNode{
 		API: func(api string) (catalog.AttachmentAPI, bool) {
 			reg := deps.Providers
@@ -1097,7 +1097,6 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 			c, ok := reg.Capabilities(api)
 			return catalog.AttachmentAPI{Images: c.Images, Files: c.Files}, ok
 		},
-		Converts: func(mime string) bool { _, ok := attachmentConverters(deps).For(mime); return ok },
 	}
 	a.PublishRevision = usecase.PublishRevision{Coord: stores.Catalog, Clock: clock, Modules: registry, Capabilities: capabilities, Admits: admits, Settings: settingsWalk, Efforts: efforts, Attachments: attachmentNode}
 	a.GetDraft = usecase.GetDraft{Coord: stores.Catalog}

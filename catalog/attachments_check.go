@@ -15,15 +15,15 @@ type AttachmentAPI struct {
 
 // AttachmentNode is what the node knows that the attachment check reads
 // (docs/2026-12-26-design-attachments.md §4): which APIs carry images and
-// files, and which media types its converter chain turns into text. The
-// root supplies it; the zero value knows nothing and checks nothing beyond
-// the ceiling list.
+// files. A converter is not read: the loop asks one only for a type it does
+// not carry as an image or file part (not an image, not a PDF, not a text
+// type), so none makes an image or PDF declaration deployable on a model that
+// cannot take it. The root supplies it; the zero value knows nothing and
+// checks nothing beyond the ceiling list.
 type AttachmentNode struct {
 	// API is the capabilities of a model API by name; ok is false for one
 	// the node does not know (an agent on it is not checked).
 	API func(api string) (AttachmentAPI, bool)
-	// Converts says the node's converter chain takes a media type.
-	Converts func(mime string) bool
 }
 
 // imageTypes and pdfType are the types whether a model takes them depends
@@ -44,8 +44,8 @@ const pdfType = "application/pdf"
 //     model and its fallbacks, resolved as ReasoningWarnings resolves them)
 //     cannot take is refused, code DetailModelCannotTake, naming the agent,
 //     the type and the candidate: an image needs an API that carries images, a
-//     PDF one that carries files, and a type the node's converter turns into
-//     text is taken by any model. A family is expanded to the image and PDF
+//     PDF one that carries files, whatever converter the node plugs (the
+//     loop converts neither yet). A family is expanded to the image and PDF
 //     types it covers within the ceiling; the refusal names the ones left.
 //
 // A candidate whose API the node does not know, or that names none (it
@@ -106,7 +106,7 @@ func AttachmentDetails(m domain.Manifest, s domain.AppSettings, n AttachmentNode
 					if strings.HasPrefix(t2, "image/") {
 						takes = caps.Images
 					}
-					if !takes && (n.Converts == nil || !n.Converts(t2)) {
+					if !takes {
 						refused = append(refused, t2)
 					}
 				}
@@ -114,8 +114,8 @@ func AttachmentDetails(m domain.Manifest, s domain.AppSettings, n AttachmentNode
 					continue
 				}
 				out = append(out, domain.FieldDetail(field, domain.DetailModelCannotTake,
-					fmt.Sprintf("agent %q accepts %s, but its model %s (API %s) cannot take %s and no converter covers it; accept only what the model takes, map a model that does, or plug a converter (arbor.WithAttachmentConverter)",
-						name, t, cand.Model, cand.API, strings.Join(refused, ", "))))
+					fmt.Sprintf("agent %q accepts %s, but its model %s (API %s) cannot take %s (a converter for %s is not used yet: the loop converts only types it does not carry as image or file parts); accept only what the model takes, or map a model that takes it",
+						name, t, cand.Model, cand.API, strings.Join(refused, ", "), strings.Join(refused, ", "))))
 				break // one detail per declared type: the first candidate that cannot
 			}
 		}
