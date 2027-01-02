@@ -121,7 +121,7 @@ func TestRunAProgramReachesItsAgentsToolsOnly(t *testing.T) {
 	reply := f.say(t, `let spawned;
 try { await tools['spawn']({ template: 'helper', task: 'x' }); spawned = 'spawned'; } catch (e) { spawned = e.name; }
 return { ctx: typeof ctx, spawn: typeof tools.spawn, send: typeof tools.send, spawned, tools: Object.keys(tools).sort() };`)
-	assert.Equal(t, `ran: {"result":{"ctx":"undefined","spawn":"undefined","send":"undefined","spawned":"TypeError","tools":["get_time","recall","step_a","step_b","step_c"]}}`, reply)
+	assert.Equal(t, `ran: {"result":{"ctx":"undefined","spawn":"undefined","send":"undefined","spawned":"TypeError","tools":["attach","get_time","recall","step_a","step_b","step_c"]}}`, reply)
 }
 
 // Test 11: the run tool's description lists the tools a program may call
@@ -154,4 +154,25 @@ func TestRunTheDescriptionDeclaresTheCallableTools(t *testing.T) {
 			assert.NotEqual(t, domain.RunToolName, tool.Name, "no .run(), no run tool")
 		}
 	}
+}
+
+// The attach tool (docs/2026-12-26-design-attachments.md §8) is one of the
+// agent's tools, so a program may call it: what it offers is staged as the
+// agent's own call would stage it, and the agent's next reply names the file.
+func TestRunAProgramsAttachIsOnTheNextReply(t *testing.T) {
+	f := newRunFixture(t, runAppOpts{})
+	blob, err := f.n.App.Blobs.Artifacts.Put(f.n.Ctx, f.sid, "text/csv", []byte("a,b\n1,2\n"), f.desk, f.n.Clock.Now())
+	require.NoError(t, err)
+	f.say(t, `const r = await tools.attach({ ref: '`+blob.Ref+`', name: 'report.csv' }); return r;`)
+	var atts []domain.OfferedAttachment
+	for _, e := range f.n.WaitLedger(f.sid, func(r usecase.ReadLedgerResult) bool { return len(arbortest.Replies(r, f.desk)) == 1 }).Entries {
+		if e.Entry == "outbox" && e.Kind == "reply" {
+			var p struct {
+				Attachments []domain.OfferedAttachment `json:"attachments"`
+			}
+			require.NoError(t, json.Unmarshal(e.Payload, &p))
+			atts = p.Attachments
+		}
+	}
+	assert.Equal(t, []domain.OfferedAttachment{{Ref: blob.Ref, Name: "report.csv", Mime: "text/csv", Bytes: 8}}, atts)
 }

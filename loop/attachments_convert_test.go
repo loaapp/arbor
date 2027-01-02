@@ -226,16 +226,28 @@ func TestAConversionOverTheBoundIsRefused(t *testing.T) {
 	assert.Contains(t, string(mustJSONOf(h2.gw.requests()[0].Items)), strings.Repeat("z", 40))
 }
 
-// firing is a timer source that fires the wait of one length at once and
-// holds every other (a model call's own watch among them).
-type firing struct{ d time.Duration }
+// firing is a timer source that fires the wait of one length and holds every
+// other (a model call's own watch among them): at once, or, when after is
+// set, once that channel is closed (the converter has started), so the
+// deadline never beats the call it is meant to cut short.
+type firing struct {
+	d     time.Duration
+	after <-chan struct{}
+}
 
 func (f firing) After(d time.Duration) <-chan time.Time {
 	if d != f.d {
 		return nil
 	}
 	ch := make(chan time.Time, 1)
-	ch <- t0
+	if f.after == nil {
+		ch <- t0
+		return ch
+	}
+	go func() {
+		<-f.after
+		ch <- t0
+	}()
 	return ch
 }
 
@@ -243,10 +255,10 @@ func (f firing) After(d time.Duration) <-chan time.Time {
 // is cancelled, the attachment is the note, and the turn goes on.
 func TestAConverterPastItsDeadlineIsGivenUp(t *testing.T) {
 	arts := memory.NewArtifactStore()
-	hung := &hungConverter{}
+	hung := &hungConverter{started: make(chan struct{})}
 	h := newHarness(t, func(c *loop.Config) {
 		c.Artifacts = arts
-		c.CallTimers = firing{d: 7 * time.Second}
+		c.CallTimers = firing{d: 7 * time.Second, after: hung.started}
 	}, vndChain(hung))
 	h.ses.Params = json.RawMessage(`{"attachments":{"convert_timeout":"7s"}}`)
 	src, err := arts.Put(context.Background(), h.ses.ID, vnd, []byte("alpha"), "u1", t0)
@@ -262,11 +274,15 @@ func TestAConverterPastItsDeadlineIsGivenUp(t *testing.T) {
 type hungConverter struct {
 	calls     int
 	cancelled bool
+	started   chan struct{} // closed when Convert is entered
 }
 
 func (*hungConverter) Name() string { return "hung" }
 func (c *hungConverter) Convert(ctx context.Context, _ domain.AttachmentConvertSource, _ domain.AttachmentConvertWant) ([]domain.Part, error) {
 	c.calls++
+	if c.started != nil {
+		close(c.started)
+	}
 	<-ctx.Done()
 	c.cancelled = true
 	return nil, domain.Unavailable("cut short", ctx.Err())
