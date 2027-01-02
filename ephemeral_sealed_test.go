@@ -42,6 +42,11 @@ func TestATurnsStreamsAreSealedInTheEphemeralStore(t *testing.T) {
 	sid := n.OpenAs(ops, app, nil).Session.ID
 	root := n.Say(sid, "narrator", "tell me a secret", ops)
 	n.WaitLedger(sid, func(r usecase.ReadLedgerResult) bool { return len(arbortest.Replies(r, root)) == 1 })
+	// The reply is in the ledger once the step commits; the pump appends its
+	// outbox entry to the stream after that commit (runtime/pump.go deliver).
+	// Rest is the condition that every entry bound for a stream was appended
+	// and marked delivered, so the reads below never race the pump.
+	n.WaitAtRest(sid)
 
 	read := func(s domain.EphemeralStore, key domain.Key) []domain.Entry {
 		b, err := s.ReadStreams(n.Ctx, []domain.StreamRead{{Key: key}}, 1000, false, n.Clock.Now())
