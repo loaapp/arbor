@@ -700,6 +700,29 @@ func TestReadOfALargeTextBlobIsCappedAndReadsOnByOffset(t *testing.T) {
 	assert.NotContains(t, next, "note", "the last piece says nothing more")
 }
 
+// read shows the text formats the text inliner converts (NDJSON, TOML,
+// YAML, a script) as text, the way a derived blob of a conversion that
+// changed nothing (recorded under its source's type) is read on.
+func TestReadShowsATextLikeTypeAsText(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.kernel.sessions["s1"] = domain.Session{ID: "s1", Definition: domain.Definition{App: "rpg", Partition: "vale", Release: "1.0.0", Params: json.RawMessage(`{}`)}, Status: domain.SessionRunning}
+	raw, err := f.m.Declare(json.RawMessage(rpgDecl))
+	require.NoError(t, err)
+	scope := module.ActorScope{Session: module.SessionRef{ID: "s1", App: "rpg", Partition: "vale"}, Actor: "a1", Definition: "table", Kind: domain.DefinitionAgent,
+		Modules: map[string]json.RawMessage{"artifacts": json.RawMessage(`{"kinds":["lore"]}`)}}
+	c := f.m.For(scope, raw)
+	h := &handle{}
+	for _, mime := range []string{"application/x-ndjson", "application/toml", "application/x-yaml", "application/javascript"} {
+		blob, err := f.blobs.Put(ctx, "s1", mime, []byte("{\"a\":1}\n"), "u1", time.Time{})
+		require.NoError(t, err)
+		out, err := toolOf(t, c, "read").Call(ctx, h.info("call-"+mime), json.RawMessage(`{"ref":"`+blob.Ref+`"}`))
+		require.NoError(t, err)
+		assert.Contains(t, string(out), `"content"`, mime)
+		assert.NotContains(t, string(out), "binary content is not shown", mime)
+	}
+}
+
 // A fork as of its position (asOf) gets each name as it was then: the
 // newest version written at or before it (content too), a name created
 // after is absent, one deleted after is live; an agent's own instance as

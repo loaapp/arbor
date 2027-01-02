@@ -243,6 +243,44 @@ func WithContentCipher(c domain.ContentCipher) Option {
 // nothing.
 func WithPIIDetector(d domain.PIIDetector) Option { return func(deps *Deps) { deps.PIIDetector = d } }
 
+// WithAttachmentScanner adds scanners an upload goes through, in the order
+// given and after any added before (each sees the previous one's output),
+// before it is stored (domain.AttachmentScanner, docs/2026-12-26-design-
+// attachments.md §15.2): a virus check, a data-loss check, an SVG scrub or
+// an EXIF strip, in process or an outside service reached through the
+// egress guard. A scanner may refuse the file, replace its bytes, or fail
+// (attachments.scan_fail says whether the upload then fails closed, the
+// default, or stores the file unscanned). Default: none; the upload's type
+// sniff is validation, not a scanner. The node's reflection names each.
+func WithAttachmentScanner(s ...domain.AttachmentScanner) Option {
+	return func(d *Deps) {
+		for _, one := range s {
+			if one != nil {
+				d.AttachmentScanners = append(d.AttachmentScanners, one)
+			}
+		}
+	}
+}
+
+// WithAttachmentConverter adds a converter for the media types match takes
+// (domain.MatchMimes, or a function of your own): when a message that names
+// a file of such a type is consumed, the converter is asked once for its
+// text (domain.AttachmentConverter, docs/2026-12-26-design-attachments.md
+// §15.3), bounded by attachments.convert_bytes and attachments.convert_timeout,
+// and the result is kept as a derived blob of the session, so a replay and a
+// fork never ask again. The first converter whose match fits wins; the ones
+// added here are asked before the text inliner that ships, which converts
+// text formats and nothing else (no PDF, office, OCR or image library
+// ships). A converter is asked only for a type the model cannot read by
+// itself. The node's reflection names each.
+func WithAttachmentConverter(match domain.AttachmentMatch, c domain.AttachmentConverter) Option {
+	return func(d *Deps) {
+		if match != nil && c != nil {
+			d.AttachmentConverters = append(d.AttachmentConverters, domain.AttachmentConverterEntry{Match: match, Converter: c})
+		}
+	}
+}
+
 // WithHTTPTransport sends the node's outbound HTTP through rt instead of
 // the default guarded transport (a test's fake, an egress proxy):
 // arbor:http's calls and the outbound target's webhooks alike, one egress

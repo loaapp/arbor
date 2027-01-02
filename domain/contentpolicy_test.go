@@ -81,7 +81,7 @@ func TestAPolicyNeverIsBothClearAndHeaded(t *testing.T) {
 // decided one way or the other: here, or in PayloadPolicy's tables.
 var sealedEventKinds = []string{
 	"budget_denied", "budget_lever", "context_compacted", "cost_call", "fork_replayed", "replay_branched",
-	"max_steps", "redirect", "interrupt", "module_failed",
+	"max_steps", "redirect", "interrupt", "module_failed", "attachments.converted",
 }
 
 func TestEveryPlatformEventKindIsDecided(t *testing.T) {

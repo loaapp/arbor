@@ -234,8 +234,14 @@ const (
 	// LedgerEventCostCall names one priced thing no item records (a cut
 	// model call, an extension's ctx.cost outside a tool call): its body
 	// is the CostCall (CostCallNote), read back by StepCallsOf.
-	LedgerEventCostCall     = "cost_call"
-	LedgerEventModelFailure = "model_failure" // the gateway exhausted every candidate (§8)
+	LedgerEventCostCall = "cost_call"
+	// LedgerEventAttachmentConverted is a conversion the loop made when it
+	// consumed a message (AttachmentConvertedPayload): recorded as the note
+	// loop.attachments.converted for audit, and never read back to skip work
+	// (the journaled user item, which holds the derived ref, is what a replay
+	// and a fork read).
+	LedgerEventAttachmentConverted = "attachments.converted"
+	LedgerEventModelFailure        = "model_failure" // the gateway exhausted every candidate (§8)
 	// LedgerEventStatus is the entry an agent emits when its task status
 	// changes (TaskStatusPayload, StatusSend, model.md §7.3a); the latest
 	// is kept in its own state (AgentState.Status).

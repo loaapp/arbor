@@ -78,6 +78,11 @@ type NodeReflection struct {
 	// operator allows, the browser runtime. Nil on a node without the
 	// module.
 	Coding *NodeCoding `json:"coding,omitempty"`
+	// Attachments is what runs behind the attachment plug points
+	// (docs/2026-12-26-design-attachments.md §15): the scanners an upload
+	// goes through and the converters a message's files are asked of, each
+	// by the name its implementation gives.
+	Attachments *NodeAttachments `json:"attachments,omitempty"`
 	// Typecheck is whether the node can type-check what it builds, as it
 	// found at boot. Nil on a node that does not say.
 	Typecheck *NodeTypecheck `json:"typecheck,omitempty"`
@@ -325,6 +330,15 @@ type NodeIssuer struct {
 	LastFailure   string    `json:"last_failure,omitempty"`
 	LastFailureAt time.Time `json:"last_failure_at,omitzero"`
 	ClientKid     string    `json:"client_kid,omitempty"`
+}
+
+// NodeAttachments is the attachment plug points of a node
+// (NodeReflection.Attachments): names only, in the order they run. No
+// scanner is the default (an upload is sniffed and checked, not scanned);
+// the converters end with the text inliner that ships.
+type NodeAttachments struct {
+	Scanners   []string `json:"scanners,omitempty"`
+	Converters []string `json:"converters,omitempty"`
 }
 
 // NodeCoding is a node's coding facts: each sandbox strategy as the boot's

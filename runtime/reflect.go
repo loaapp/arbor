@@ -22,13 +22,14 @@ func (n *Node) Reflection() domain.NodeReflection {
 	r := domain.NodeReflection{
 		ID: n.cfg.NodeID, Seen: n.d.Clock.Now(), StartedAt: n.startedAt,
 		Version: n.cfg.Version, Hostname: n.cfg.Hostname,
-		Residents: make([]domain.NodeResident, 0, len(n.residents)),
-		Config:    n.Effective(),
-		Stores:    n.storesShown(),
-		Schema:    n.schemaShown(),
-		Coding:    n.cfg.Coding,
-		SDKTypes:  n.cfg.SDKTypes,
-		Placer:    n.cfg.Placer,
+		Residents:   make([]domain.NodeResident, 0, len(n.residents)),
+		Config:      n.Effective(),
+		Stores:      n.storesShown(),
+		Schema:      n.schemaShown(),
+		Coding:      n.cfg.Coding,
+		Attachments: n.cfg.Attachments,
+		SDKTypes:    n.cfg.SDKTypes,
+		Placer:      n.cfg.Placer,
 	}
 	sessions := map[string]bool{}
 	for _, res := range n.residents {

@@ -34,25 +34,26 @@ func LoopNoteKind(typ string) (string, bool) { return strings.CutPrefix(typ, Loo
 // (something outside the agent must hear it).
 var loopKinds = map[string]bool{
 	// recorded only: the loop's own account of its turn
-	LedgerEventCompacted:         false,
-	LedgerEventFoldFailed:        false,
-	LedgerEventSkillLoaded:       false,
-	LedgerEventSkillUnloaded:     false,
-	LedgerEventToolsChanged:      false,
-	LedgerEventRedirect:          false,
-	LedgerEventInterrupt:         false,
-	LedgerEventForkReplayed:      false,
-	LedgerEventIntercepted:       false,
-	LedgerEventMaxSteps:          false,
-	LedgerEventApprovalRequested: false,
-	LedgerEventApprovalGranted:   false,
-	LedgerEventApprovalDenied:    false,
-	LedgerEventApprovalTimedOut:  false,
-	LedgerEventCallRequested:     false,
-	LedgerEventCallAnswered:      false,
-	LedgerEventCallTimedOut:      false,
-	LedgerEventReplyInvalid:      false,
-	LedgerEventCostCall:          false,
+	LedgerEventCompacted:           false,
+	LedgerEventFoldFailed:          false,
+	LedgerEventSkillLoaded:         false,
+	LedgerEventSkillUnloaded:       false,
+	LedgerEventToolsChanged:        false,
+	LedgerEventRedirect:            false,
+	LedgerEventInterrupt:           false,
+	LedgerEventForkReplayed:        false,
+	LedgerEventIntercepted:         false,
+	LedgerEventMaxSteps:            false,
+	LedgerEventApprovalRequested:   false,
+	LedgerEventApprovalGranted:     false,
+	LedgerEventApprovalDenied:      false,
+	LedgerEventApprovalTimedOut:    false,
+	LedgerEventCallRequested:       false,
+	LedgerEventCallAnswered:        false,
+	LedgerEventCallTimedOut:        false,
+	LedgerEventReplyInvalid:        false,
+	LedgerEventCostCall:            false,
+	LedgerEventAttachmentConverted: false,
 	// recorded and emitted: a parent or listener binds to a model failure;
 	// an operator's alarm or the supervisor to the guardrail and budget
 	// notices; whoever watches the supervisor to its diagnoses and actions; a
@@ -67,6 +68,17 @@ var loopKinds = map[string]bool{
 	LedgerEventSupervisorDiagnosis: true,
 	LedgerEventSupervisorAction:    true,
 	LedgerEventMemoryExtracted:     true,
+}
+
+// AttachmentConvertedPayload is an attachments.converted note
+// (LedgerEventAttachmentConverted): the source blob's ref, what was asked of
+// the converter (ConvertToText), the derived blob's ref and the converter's
+// name. No name of a file, no text: refs and a word only.
+type AttachmentConvertedPayload struct {
+	Source    string `json:"source"`
+	Want      string `json:"want"`
+	Derived   string `json:"derived"`
+	Converter string `json:"converter"`
 }
 
 // FoldFailedPayload is a context_fold_failed note (LedgerEventFoldFailed): the

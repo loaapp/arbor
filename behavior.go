@@ -180,7 +180,7 @@ func newEngine(ctx context.Context, cfg Config, deps Deps, baseModel domain.Mode
 		Definitions: &loop.PinnedDefinitions{},
 		Clock:       clock, IDs: ids, Random: deps.Random, Timers: SystemTimers{}, CallTimers: callTimers, Tracer: tel.Tracer("arbor.loop"), Logger: logger, Metrics: tel.Instruments(),
 		Base: baseModel, DemoTools: cfg.DemoTools, Exchanges: exchanges, ExchangeRecords: exchange.NewReader(arts), ExchangesOTel: otelMode, Ledger: coord, Knob: knob,
-		Searcher: searcher,
+		Searcher: searcher, AttachmentConverters: attachmentConverters(deps),
 	})
 	if err != nil {
 		_ = closeTools()
@@ -274,4 +274,22 @@ func engineText(eng *loop.Engine) script.LLM {
 		}
 		return script.LLMTextResult{Text: res.Text, Provider: res.Served.Provider, Model: res.Served.Model, Usage: res.Usage, Cost: res.Cost, Exchange: res.Exchange}, nil
 	}
+}
+
+// attachmentConverters is the chain the loop asks: the embedder's
+// (WithAttachmentConverter), in the order given, then the text inliner that
+// ships.
+func attachmentConverters(deps Deps) domain.AttachmentConverters {
+	out := append(domain.AttachmentConverters(nil), deps.AttachmentConverters...)
+	return append(out, domain.DefaultAttachmentConverters()...)
+}
+
+// attachmentPlugPoints is what the node's reflection says runs behind the
+// attachment plug points.
+func attachmentPlugPoints(deps Deps) *domain.NodeAttachments {
+	out := &domain.NodeAttachments{Converters: attachmentConverters(deps).Names()}
+	for _, s := range deps.AttachmentScanners {
+		out.Scanners = append(out.Scanners, s.Name())
+	}
+	return out
 }

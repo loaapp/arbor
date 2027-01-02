@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"strings"
@@ -22,6 +23,10 @@ type Blobs struct {
 	// (nil: the partition's key seals every upload) and the attachments
 	// section (nil: the default ceiling list and session total).
 	Settings func(ctx context.Context, app string) (domain.AppSettings, error)
+	// Scanners see an upload, in order, before it is stored
+	// (domain.AttachmentScanner, arbor.WithAttachmentScanner); none: nothing
+	// scans.
+	Scanners []domain.AttachmentScanner
 }
 
 // Put stores data as a blob of the caller's session, by the caller's
@@ -54,6 +59,25 @@ func (u Blobs) Put(ctx context.Context, c domain.Caller, mime string, data []byt
 	}
 	if err := u.checkSessionBytes(ctx, c, session, settings.Attachments, data); err != nil {
 		return domain.Artifact{}, err
+	}
+	// the scanners see what passed the cheap checks, once, before anything
+	// is stored (an upload carries no filename: the route takes the bytes and
+	// the type); what they return is what is stored, held to what an upload
+	// is again
+	if len(u.Scanners) > 0 {
+		scanned, err := domain.ScanAttachment(ctx, u.Scanners, settings.Attachments.ScanFailOrDefault() == domain.ScanFailOpen, "", mime, domain.AttachmentFromUpload, data)
+		if err != nil {
+			return domain.Artifact{}, err
+		}
+		if !bytes.Equal(scanned, data) {
+			data = scanned
+			if mime, err = domain.SniffAttachment(mime, data); err != nil {
+				return domain.Artifact{}, err
+			}
+			if err := u.checkSessionBytes(ctx, c, session, settings.Attachments, data); err != nil {
+				return domain.Artifact{}, err
+			}
+		}
 	}
 	// a store that seals content takes the key an upload is sealed under:
 	// the partition's, as all of the session's content, unless the app's

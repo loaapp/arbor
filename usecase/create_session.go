@@ -2055,11 +2055,12 @@ func pinPool(params json.RawMessage, pool int64) (json.RawMessage, error) {
 }
 
 // loopAttachments is the part of the attachments section the loop reads
-// (its text cap and its tool-result threshold), pinned on the session; nil
-// when neither is set, so the defaults hold.
+// (its text cap, its tool-result threshold, the bound and the deadline of a
+// conversion), pinned on the session; nil when none is set, so the defaults
+// hold.
 func loopAttachments(a *domain.AttachmentSettings) *domain.AttachmentSettings {
-	if a == nil || (a.InlineBytes == 0 && a.ResultThresholdBytes == 0) {
+	if a == nil || (a.InlineBytes == 0 && a.ResultThresholdBytes == 0 && a.ConvertBytes == 0 && a.ConvertTimeout == 0) {
 		return nil
 	}
-	return &domain.AttachmentSettings{InlineBytes: a.InlineBytes, ResultThresholdBytes: a.ResultThresholdBytes}
+	return &domain.AttachmentSettings{InlineBytes: a.InlineBytes, ResultThresholdBytes: a.ResultThresholdBytes, ConvertBytes: a.ConvertBytes, ConvertTimeout: a.ConvertTimeout}
 }

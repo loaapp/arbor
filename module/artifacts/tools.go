@@ -429,7 +429,8 @@ func textual(mime string) bool {
 	mime = strings.ToLower(mime)
 	return strings.HasPrefix(mime, "text/") || strings.HasPrefix(mime, "application/json") ||
 		strings.HasSuffix(strings.SplitN(mime, ";", 2)[0], "+json") || strings.HasSuffix(strings.SplitN(mime, ";", 2)[0], "+xml") ||
-		strings.HasPrefix(mime, "application/xml") || strings.HasPrefix(mime, "application/yaml")
+		strings.HasPrefix(mime, "application/xml") || strings.HasPrefix(mime, "application/yaml") ||
+		domain.IsTextLikeMime(mime)
 }
 
 // badRef is what a model hears for a read ref that is not kind/name: what
