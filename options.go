@@ -398,6 +398,14 @@ func WithToolSource(src loop.ToolSource) Option {
 // descriptions, a company registry's own search.
 func WithToolSearcher(s domain.ToolSearcher) Option { return func(d *Deps) { d.ToolSearcher = s } }
 
+// WithEmbedder replaces how search embeds text (docs/2026-12-26-design-embeddings.md
+// §12.1): a domain.Embedder of the embedder's own (a local ONNX model, a
+// vendor's SDK, Bedrock's InvokeModel) in place of the model gateway's, for
+// embeddings only; chat is untouched. embedtest.Run is its contract. The node
+// holds it as App.Embedder; given none, the node has none, and search is
+// lexical.
+func WithEmbedder(e domain.Embedder) Option { return func(d *Deps) { d.Embedder = e } }
+
 // WithExchangeSink gives another sink a copy of every model call as made
 // (domain.Exchange): a company's own trace store. It runs after
 // the artifact record, so it sees the record's Ref.
