@@ -104,8 +104,12 @@ type SpendRecorder interface {
 // when the node has none to erase from, or the erase failed: TracesError
 // says why, and a second purge erases them).
 type PurgeSessionResult struct {
-	Purged       bool
-	Blobs        int
+	Purged bool
+	Blobs  int
+	// Attachments is how many of those were files people sent or agents
+	// made, not the platform's own records (the archive file, the state
+	// documents, the model exchanges).
+	Attachments  int
 	Keys         int
 	TracesErased bool
 	TracesError  string
@@ -151,7 +155,7 @@ func (u PurgeSession) do(ctx context.Context, c domain.Caller, sessionID string,
 	if domain.HasCode(err, "not_found") {
 		u.forget(sessionID)
 		u.traces(ctx, &res, sessionID, nil)
-		res.Blobs, err = u.blobs(ctx, sessionID)
+		res.Blobs, res.Attachments, err = u.blobs(ctx, sessionID)
 		return res, err
 	}
 	if err != nil {
@@ -211,7 +215,7 @@ func (u PurgeSession) do(ctx context.Context, c domain.Caller, sessionID string,
 		}
 	}
 	u.traces(ctx, &res, s.ID, agents)
-	res.Blobs, err = u.blobs(ctx, s.ID)
+	res.Blobs, res.Attachments, err = u.blobs(ctx, s.ID)
 	return res, err
 }
 
@@ -297,15 +301,48 @@ func keysStay(sessionID, why string) string {
 	return fmt.Sprintf("session %s's per-actor keys are not removed: %s; the outbox and delta streams expire an hour after their last write (Config.StreamTTL), but the context cache (context:<actor>) and the scratch hash (kv:<actor>) can have no expiry and stay until removed", sessionID, why)
 }
 
-func (u PurgeSession) blobs(ctx context.Context, sessionID string) (int, error) {
+// blobs removes the session's home and says how many blobs went and how many
+// of them were attachments (Attachments). The count is read first and is
+// only a report: a home that cannot be listed (a record sealed under a key
+// that is gone) is removed all the same and counts none.
+func (u PurgeSession) blobs(ctx context.Context, sessionID string) (n, attachments int, err error) {
 	if u.Artifacts == nil {
-		return 0, nil
+		return 0, 0, nil
 	}
-	n, err := u.Artifacts.DeleteSession(ctx, sessionID)
+	attachments = attachmentsIn(ctx, u.Artifacts, sessionID)
+	n, err = u.Artifacts.DeleteSession(ctx, sessionID)
 	if err != nil {
-		return n, fmt.Errorf("session %s is purged but its blobs are not (purge it again to remove them): %w", sessionID, err)
+		return n, 0, fmt.Errorf("session %s is purged but its blobs are not (purge it again to remove them): %w", sessionID, err)
 	}
-	return n, nil
+	return n, min(attachments, n), nil
+}
+
+// attachmentsIn is how many files a home holds that people sent or agents
+// made (docs/2026-12-26-design-attachments.md §13, A7): every blob but the
+// platform's own records, the archive file, a state document and a model or
+// HTTP exchange. A home that cannot be listed counts none.
+func attachmentsIn(ctx context.Context, arts domain.ArtifactStore, home string) int {
+	list, err := arts.List(ctx, home)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, a := range list {
+		if isAttachmentRecord(a) {
+			n++
+		}
+	}
+	return n
+}
+
+// isAttachmentRecord says a blob is a file (an attachment, what a converter
+// or a tool made, a stored result) and not one of the platform's own records.
+func isAttachmentRecord(a domain.Artifact) bool {
+	switch a.Mime {
+	case domain.ArchiveMime, domain.StateMIME, domain.ExchangeMIME, domain.HTTPExchangeMIME:
+		return false
+	}
+	return true
 }
 
 // removeKeys removes a session's well-known ephemeral keys (e nil: none).

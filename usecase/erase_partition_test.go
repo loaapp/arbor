@@ -620,3 +620,20 @@ func TestErasePartitionFailsWhenAModuleCannotQuiesce(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, e.exists(t, "s1"))
 }
+
+// The erase counts the files its purges removed apart from the blobs the
+// platform keeps for a session (the exchange of a model call, a state
+// document, the archive file).
+func TestErasePartitionCountsTheFilesItRemoved(t *testing.T) {
+	e := newEraseEnv(t)
+	e.seed(t, "s1", "care", "acme", domain.SessionClosed)
+	_, err := e.blobs.Put(context.Background(), "s1", domain.StateMIME, []byte(`{}`), "arbor", e.clock.Now())
+	require.NoError(t, err)
+	_, err = e.blobs.Put(context.Background(), "s1", domain.ExchangeMIME, []byte(`{"x":1}`), "arbor", e.clock.Now())
+	require.NoError(t, err)
+
+	res, err := e.erase.Do(as(service), usecase.ErasePartitionCmd{App: "care", Partition: "acme"})
+	require.NoError(t, err)
+	assert.Equal(t, 3, res.Blobs)
+	assert.Equal(t, 1, res.Attachments, "the seeded file; the state document and the exchange are the platform's")
+}

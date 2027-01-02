@@ -57,7 +57,7 @@ func (s *Server) erasePartition(w http.ResponseWriter, r *http.Request, _ domain
 	// the erase's record: who erased which partition, and what went
 	s.deps.Logger.InfoContext(r.Context(), "partition erased", slog.String(string(telemetry.KeyBundleApp), res.App), slog.String(string(telemetry.KeyPartition), res.Partition),
 		slog.Int("erase.sessions", len(res.Sessions)), slog.Int("erase.imported", len(res.ImportedSessions)), slog.Int("erase.blobs", res.Blobs), slog.String(string(telemetry.KeyIdentity), domain.IdentityFrom(r.Context()).Subject))
-	writeJSON(w, http.StatusOK, ErasePartitionView{App: res.App, Partition: res.Partition, Sessions: res.Sessions, ImportedSessions: res.ImportedSessions, Blobs: res.Blobs, Secrets: res.Secrets, TracesKept: res.TracesKept, KeysKept: res.KeysKept, SchedulesPaused: res.SchedulesPaused, SchedulesAlreadyPaused: res.SchedulesAlreadyPaused, ModuleFailures: moduleFailureViews(res.ModuleFailures), Complete: res.Complete})
+	writeJSON(w, http.StatusOK, ErasePartitionView{App: res.App, Partition: res.Partition, Sessions: res.Sessions, ImportedSessions: res.ImportedSessions, Blobs: res.Blobs, Attachments: res.Attachments, Secrets: res.Secrets, TracesKept: res.TracesKept, KeysKept: res.KeysKept, SchedulesPaused: res.SchedulesPaused, SchedulesAlreadyPaused: res.SchedulesAlreadyPaused, ModuleFailures: moduleFailureViews(res.ModuleFailures), Complete: res.Complete})
 	return nil
 }
 
@@ -77,6 +77,7 @@ type ErasePartitionView struct {
 	// ImportedSessions are the imports of the partition's archives it purged
 	ImportedSessions []string            `json:"imported_sessions,omitempty"`
 	Blobs            int                 `json:"blobs"`
+	Attachments      int                 `json:"attachments,omitempty"` // how many of the blobs were files
 	Secrets          *domain.ScopeErased `json:"secrets,omitempty"`
 	TracesKept       []string            `json:"traces_kept,omitempty"`
 	KeysKept         []string            `json:"keys_kept,omitempty"`
@@ -126,9 +127,9 @@ func (s *Server) eraseParticipant(w http.ResponseWriter, r *http.Request, _ doma
 		return err
 	}
 	s.deps.Logger.InfoContext(r.Context(), "participant erased", slog.String(string(telemetry.KeyBundleApp), res.App),
-		slog.Int("erase.secrets", res.Secrets.Secrets), slog.Bool("erase.key_destroyed", res.Secrets.KeyDestroyed),
+		slog.Int("erase.secrets", res.Secrets.Secrets), slog.Bool("erase.key_destroyed", res.Secrets.KeyDestroyed), slog.Int("erase.files", res.Blobs),
 		slog.String(string(telemetry.KeyIdentity), domain.IdentityFrom(r.Context()).Subject))
-	writeJSON(w, http.StatusOK, EraseParticipantView{App: res.App, Subject: res.Subject, Secrets: res.Secrets})
+	writeJSON(w, http.StatusOK, EraseParticipantView{App: res.App, Subject: res.Subject, Secrets: res.Secrets, Sessions: res.Sessions, Blobs: res.Blobs, DerivedKept: res.DerivedKept})
 	return nil
 }
 
@@ -137,6 +138,14 @@ type EraseParticipantView struct {
 	App     string             `json:"app"`
 	Subject string             `json:"subject"`
 	Secrets domain.ScopeErased `json:"secrets"`
+	// Sessions are the sessions whose homes the erase looked in for files the
+	// person made (the ones they are a participant of): `arbor admin check
+	// residue --from` asks about them. Blobs is how many files it deleted;
+	// DerivedKept how many files agents made of those stay (the text a
+	// converter made of an upload is sealed under the partition's key).
+	Sessions    []string `json:"sessions,omitempty"`
+	Blobs       int      `json:"blobs,omitempty"`
+	DerivedKept int      `json:"derived_kept,omitempty"`
 }
 
 // partitionPostResponse is a post to a partition's answer: the session it

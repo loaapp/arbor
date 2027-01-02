@@ -99,6 +99,13 @@ func gen(r *rand.Rand) domain.Archive {
 		doc := domain.StateDocument(js()) // the documents the steps name (version 17)
 		a.States = append(a.States, domain.StateDoc{Digest: statetest.Hash(doc), Document: doc})
 	}
+	// the files its rows name (version 25): bytes with their record, a
+	// binary one among them (base64 in the file)
+	for i := r.Intn(3); i > 0; i-- {
+		data := []byte(fmt.Sprintf("file %d\x00\xff%d", i, r.Intn(1000)))
+		a.Blobs = append(a.Blobs, domain.BlobDoc{Ref: domain.ArtifactRef(data), Mime: "application/octet-stream", Description: id("d"), CreatedBy: "u1",
+			CreatedAt: at(), Offered: r.Intn(2) == 0, Data: data})
+	}
 	return a
 }
 

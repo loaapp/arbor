@@ -50,6 +50,9 @@ type checkResidueBody struct {
 	Sessions         []string `json:"sessions"`
 	ImportedSessions []string `json:"imported_sessions"`
 	Actors           []string `json:"actors"`
+	// Subject is a participant's erase's person (its answer's subject):
+	// the sessions are then alive and only the files that person made are looked for
+	Subject string `json:"subject"`
 	// Limit and After page the check over Sessions, which the caller sends
 	// whole every call: After is the cursor the last answer's next gave.
 	Limit int    `json:"limit"`
@@ -69,7 +72,7 @@ func (s *Server) checkResidue(w http.ResponseWriter, r *http.Request, _ domain.C
 		return err
 	}
 	sessions := append(append([]string{}, body.Sessions...), body.ImportedSessions...)
-	res, err := s.deps.ConsistencyCheck.DoResidue(r.Context(), usecase.ResidueCmd{App: body.App, Partition: body.Partition, Sessions: sessions, Actors: body.Actors, Limit: body.Limit, After: body.After})
+	res, err := s.deps.ConsistencyCheck.DoResidue(r.Context(), usecase.ResidueCmd{App: body.App, Partition: body.Partition, Sessions: sessions, Actors: body.Actors, Subject: body.Subject, Limit: body.Limit, After: body.After})
 	if err != nil {
 		return err
 	}

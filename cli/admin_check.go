@@ -116,7 +116,8 @@ stored node side: the answer of the erase or the purge is the only record, so
 --from takes it, a file or - for stdin: an erase's answer ({app, partition,
 sessions, imported_sessions}) or a purge's ({session_id, actors}, the answer of
 arbor admin session purge --json), with --app for a purge, whose answer does
-not name it. Or name the sessions with --session (repeatable), and a purge's
+not name it. A participant's erase's answer ({app, subject, sessions}) looks
+instead for the files that person made in those sessions, which stand. Or name the sessions with --session (repeatable), and a purge's
 actors with --actor.
 
 The per-actor ephemeral keys of an erased partition's sessions are not checked:
@@ -150,6 +151,7 @@ when any finding is an error. Prints the route's body as JSON with --json.
 					Sessions  []string `json:"sessions"`
 					Imported  []string `json:"imported_sessions"`
 					Actors    []string `json:"actors"`
+					Subject   string   `json:"subject"`
 				}
 				if err := json.Unmarshal(raw, &ans); err != nil {
 					return flagInvalid("from", "not the JSON answer of an erase or a purge: "+err.Error())
@@ -171,6 +173,11 @@ when any finding is an error. Prints the route's body as JSON with --json.
 				}
 				if len(actors) == 0 && len(ans.Actors) > 0 {
 					body["actors"] = ans.Actors
+				}
+				if ans.Subject != "" {
+					// a participant's erase: their files are what is looked for, in
+					// sessions that stand
+					body["subject"] = ans.Subject
 				}
 			}
 			if s, _ := body["sessions"].([]string); len(s) == 0 {

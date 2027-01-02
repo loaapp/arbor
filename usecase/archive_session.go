@@ -67,6 +67,10 @@ type ArchiveSession struct {
 type ArchiveSessionResult struct {
 	Archived bool
 	Archive  domain.SessionArchive
+	// Attachments is how many files stay in the session's home beside the
+	// archive file until the purge (the files its rows name; the platform's
+	// own records are not counted).
+	Attachments int
 }
 
 // archiveAttempts bounds how many times one call reads the session again
@@ -116,6 +120,7 @@ func (u ArchiveSession) do(ctx context.Context, c domain.Caller, sessionID strin
 		if err != nil {
 			return ArchiveSessionResult{}, err
 		}
+		res.Attachments = attachmentsIn(ctx, u.Artifacts, sessionID)
 		return res, u.finish(ctx, snap, res.Archive)
 	}
 	return ArchiveSessionResult{}, err
@@ -441,7 +446,15 @@ func (u ArchiveFile) Do(ctx context.Context, c domain.Caller, sessionID string, 
 			return domain.SessionArchive{}, nil, err
 		}
 		if head == 0 || head == s.Archive.Head {
-			return *s.Archive, data, nil
+			// the file as it is stored, unless the home holds files its rows
+			// name: the export carries them (the stored file holds none)
+			files, err := homeHoldsFiles(ctx, u.Artifacts, s.ID)
+			if err != nil {
+				return domain.SessionArchive{}, nil, err
+			}
+			if !files {
+				return *s.Archive, data, nil
+			}
 		}
 		a, err := u.Codec.Decode(bytes.NewReader(data))
 		if err != nil {
@@ -463,10 +476,14 @@ func (u ArchiveFile) Do(ctx context.Context, c domain.Caller, sessionID string, 
 	return u.cut(ctx, a, head)
 }
 
-// cut is a's file up to head, with its record.
+// cut is a's file up to head, with its record and the files its rows name
+// (blobsOf; the archive a session is archived to carries none).
 func (u ArchiveFile) cut(ctx context.Context, a domain.Archive, head int64) (domain.SessionArchive, []byte, error) {
 	a, err := a.Prefix(ctx, digesterOf(u.Digester), head)
 	if err != nil {
+		return domain.SessionArchive{}, nil, err
+	}
+	if a.Blobs, err = blobsOf(ctx, u.Artifacts, digesterOf(u.Digester), a); err != nil {
 		return domain.SessionArchive{}, nil, err
 	}
 	var buf bytes.Buffer

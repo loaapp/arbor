@@ -742,7 +742,35 @@ func (a Archive) Prefix(ctx context.Context, d Digester, head int64) (Archive, e
 			out.States = append(out.States, d)
 		}
 	}
+	out.Blobs = blobsNamedBy(a.Blobs, out)
 	return out, nil
+}
+
+// blobsNamedBy is the blobs a cut archive's rows and actors still name by
+// ref: a file only a later row named is not a prefix's. A ref is a name the
+// rows hold as text, so the question is whether it is in them.
+func blobsNamedBy(blobs []BlobDoc, cut Archive) []BlobDoc {
+	if len(blobs) == 0 {
+		return nil
+	}
+	var text strings.Builder
+	for _, e := range cut.Entries {
+		text.Write(e.Payload)
+		if e.Step != nil {
+			text.Write(e.Step.Entries)
+		}
+	}
+	for _, ag := range cut.Actors {
+		text.Write(ag.State)
+	}
+	all := text.String()
+	var out []BlobDoc
+	for _, b := range blobs {
+		if strings.Contains(all, b.Ref) {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 // ImportContentOwner is the owner of the content an import writes: the

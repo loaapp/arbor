@@ -109,6 +109,12 @@ type ImportSessionCmd struct {
 type ImportSessionResult struct {
 	Session domain.Session
 	Agents  map[string]string
+	// Blobs is how many files the archive carried and the import stored.
+	Blobs int
+	// Missing are the attachments the archive's messages name that the
+	// import holds no bytes for (the archive carried none, or its scope
+	// differs): the session stands, and a read of one is unavailable.
+	Missing []string
 }
 
 // importDevOnly is why a live import is refused outside development mode.
@@ -299,6 +305,14 @@ func (u ImportSession) Do(ctx context.Context, cmd ImportSessionCmd) (ImportSess
 	if ic.StateHashes, err = u.restoreStates(ctx, arc, ic.Content.Scope(), ic.NewID, renames); err != nil {
 		return ImportSessionResult{}, err
 	}
+	// the files its messages name, put in the same home for the same reason
+	blobs, missing, err := u.restoreBlobs(ctx, arc, ic.Content.Scope(), ic.NewID)
+	if err != nil {
+		if u.Artifacts != nil {
+			_, _ = u.Artifacts.DeleteSession(ctx, ic.NewID)
+		}
+		return ImportSessionResult{}, err
+	}
 	disarm := armKernel(u.Faults, ic.NewID, cmd.Intercepts)
 	ses, err := u.Coord.ImportSession(ctx, ic, u.Clock.Now())
 	if err != nil {
@@ -311,7 +325,7 @@ func (u ImportSession) Do(ctx context.Context, cmd ImportSessionCmd) (ImportSess
 		}
 		return ImportSessionResult{}, err
 	}
-	res := ImportSessionResult{Session: ses, Agents: map[string]string{}}
+	res := ImportSessionResult{Session: ses, Agents: map[string]string{}, Blobs: blobs, Missing: missing}
 	for old, n := range ic.AgentIDs {
 		if copied[old] {
 			res.Agents[old] = n
