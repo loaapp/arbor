@@ -28,7 +28,8 @@ func RunFaultsKeyed(t *testing.T, f FaultFactory, refOf RefFunc) {
 		"FailedPutLeavesNothing": func(t *testing.T, s domain.ArtifactStore, failing func(bool)) {
 			testFailedPut(t, s, failing, refOf)
 		},
-		"FailedCopyLeavesNothing": testFailedCopy,
+		"FailedCopyLeavesNothing":  testFailedCopy,
+		"FailedOfferOffersNothing": testFailedOffer,
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, failing := f(t)
@@ -105,4 +106,34 @@ func testFailedCopy(t *testing.T, s domain.ArtifactStore, failing func(bool)) {
 	got, err := s.Stat(ctx, "f", kept.Ref)
 	require.NoError(t, err)
 	assert.Equal(t, kept.Ref, got.Ref)
+}
+
+// An Offer that fails is unavailable and retryable in every store and
+// offers nothing: the blob is as unoffered as it was, its record and bytes
+// intact, and the same Offer succeeds once the store is back. A send that
+// names an attachment is refused whole when its offer fails, so the store's
+// failure is all it may report.
+func testFailedOffer(t *testing.T, s domain.ArtifactStore, failing func(bool)) {
+	kept, err := s.Put(ctx, "s1", "text/csv", []byte("a report"), "agent-1", t0)
+	require.NoError(t, err)
+
+	failing(true)
+	err = s.Offer(ctx, "s1", kept.Ref)
+	require.Error(t, err)
+	assert.True(t, domain.HasCode(err, domain.CodeUnavailable), "a store failure is unavailable: %v", err)
+	assert.True(t, domain.As(err).Retryable, "and retryable")
+	failing(false)
+
+	got, err := s.Stat(ctx, "s1", kept.Ref)
+	require.NoError(t, err)
+	assert.False(t, got.Offered, "the failed Offer offered nothing")
+	assert.Equal(t, kept, got, "and changed nothing")
+	_, data, err := s.Get(ctx, "s1", kept.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, "a report", string(data), "the bytes are intact")
+
+	require.NoError(t, s.Offer(ctx, "s1", kept.Ref), "the same Offer succeeds once the store is back")
+	got, err = s.Stat(ctx, "s1", kept.Ref)
+	require.NoError(t, err)
+	assert.True(t, got.Offered)
 }

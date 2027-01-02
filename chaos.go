@@ -33,7 +33,7 @@ import (
 //     retryable (the memory store's Unavailable), counted per actor by the
 //     key's agent (the session's event stream is no actor's): deltas are
 //     lost, the pump re-pumps, the context is rebuilt from the steps.
-//   - artifact: the session's artifact writes (Put, SetDescription) fail,
+//   - artifact: the session's artifact writes (Put, SetDescription, Offer) fail,
 //     unavailable and retryable, counted per actor by a Put's creator: an
 //     exchange record is lost, a large result keeps its preview.
 //
@@ -448,6 +448,13 @@ func (s chaosArtifacts) PutNamed(ctx context.Context, a domain.Artifact, data []
 		return domain.Artifact{}, err
 	}
 	return s.ArtifactStore.PutNamed(ctx, a, data)
+}
+
+func (s chaosArtifacts) Offer(ctx context.Context, sessionID, ref string) error {
+	if err := s.fault(sessionID, ""); err != nil {
+		return err
+	}
+	return s.ArtifactStore.Offer(ctx, sessionID, ref)
 }
 
 func (s chaosArtifacts) SetDescription(ctx context.Context, sessionID, ref, description string) error {

@@ -32,7 +32,7 @@ func (s *ArtifactStore) Unavailable(down bool) {
 }
 
 // FailNext makes the next call of the named method ("Put", "PutNamed", "Get", "GetRange", "Stat", "Copy",
-// "SetDescription", "List", "Delete", "DeleteSession") fail with err (nil: the
+// "SetDescription", "Offer", "List", "Delete", "DeleteSession") fail with err (nil: the
 // store's unavailable error), changing nothing. One shot; several may be
 // armed per method and are spent in order.
 func (s *ArtifactStore) FailNext(op string, err error) {
@@ -202,6 +202,27 @@ func (s *ArtifactStore) SetDescription(_ context.Context, sessionID, ref, descri
 		return err
 	}
 	a.meta.Description = description
+	return nil
+}
+
+// Offer is domain.ArtifactStore.Offer.
+func (s *ArtifactStore) Offer(ctx context.Context, sessionID, ref string) error {
+	if err := domain.ValidateArtifactOffer(sessionID, ref); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return domain.Unavailable("artifact offer canceled", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fault("Offer"); err != nil {
+		return err
+	}
+	a, err := s.find(sessionID, ref)
+	if err != nil {
+		return err
+	}
+	a.meta.Offered = true
 	return nil
 }
 

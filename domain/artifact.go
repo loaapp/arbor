@@ -19,6 +19,12 @@ type Artifact struct {
 	Description string // cached model-generated description (vision resolver)
 	CreatedBy   string // agent id or client subject
 	CreatedAt   time.Time
+	// Offered is an actor's offer of the blob to the session's participants
+	// (ArtifactStore.Offer, docs/2026-12-26-design-attachments.md §8): the
+	// one way a participant reads what an agent made (Caller.ReadsBlob). A
+	// flag on the blob's own record, never on a step; a copy (a fork's)
+	// carries it, and it is never cleared.
+	Offered bool
 }
 
 // ArtifactRef computes the content-addressed ref for data.
@@ -68,6 +74,18 @@ type ArtifactStore interface {
 	// existing artifact unchanged, and the data is not compared. The
 	// record is written last. Put is PutNamed with ArtifactRef(data).
 	PutNamed(ctx context.Context, a Artifact, data []byte) (Artifact, error)
+	// Offer marks one artifact of a home as offered to the session's
+	// participants (Artifact.Offered): the actor that made a file says the
+	// people of the session may download it (Caller.ReadsBlob admits an
+	// offered blob to whoever may read the session). Nothing else of the
+	// record changes and no byte is read or written. Idempotent: a blob
+	// already offered is left as it is, and nothing un-offers one. A home
+	// that holds no such artifact is not_found.artifact (and no record is
+	// made for it), a home or a ref that is empty req.invalid.params, a
+	// failure unavailable with the blob as unoffered as it was, and a done
+	// context is refused as unavailable. A Copy carries the flag with the
+	// record.
+	Offer(ctx context.Context, sessionID, ref string) error
 	// GetRange reads n bytes of an artifact's bytes from off (a ranged
 	// read, so a converter or the chunked cipher need not buffer a
 	// 15 MiB file): fewer where the artifact ends first, none at or past
@@ -125,6 +143,22 @@ func ValidateArtifactNamed(a Artifact, data []byte) error {
 	}
 	if len(details) > 0 {
 		return Invalid("invalid artifact", details...)
+	}
+	return nil
+}
+
+// ValidateArtifactOffer is the semantic validation of an Offer's home and
+// ref, shared by every implementation.
+func ValidateArtifactOffer(home, ref string) error {
+	var details []Detail
+	if home == "" {
+		details = append(details, FieldDetail("session_id", "required", "the home is required"))
+	}
+	if ref == "" {
+		details = append(details, FieldDetail("ref", "required", "the ref is required"))
+	}
+	if len(details) > 0 {
+		return Invalid("invalid artifact offer", details...)
 	}
 	return nil
 }

@@ -477,6 +477,11 @@ func (s *Store) copy(ctx context.Context, from, to, ref string, ts domain.ScopeK
 	return domain.Conflict("conflict.content_scope", "a blob is not copied from "+from+" (sealed under "+string(fs)+") to "+to+" ("+string(ts)+"): its ref is the keyed digest under its own scope; read it and Put it in the destination")
 }
 
+// Offer is a flag on the record: it touches no content and passes through.
+func (s *Store) Offer(ctx context.Context, home, ref string) error {
+	return s.inner.Offer(ctx, home, ref)
+}
+
 // Delete and DeleteSession touch no content: they pass through.
 func (s *Store) Delete(ctx context.Context, home, ref string) (bool, error) {
 	return s.inner.Delete(ctx, home, ref)

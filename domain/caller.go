@@ -358,13 +358,19 @@ func (c Caller) addressed(to CallAddressee) bool {
 // participant of the session (present or left) or the caller uploaded.
 // The blobs an agent or the platform stores (a model exchange, a
 // remembered result, a compaction) are the journal, whoever could name
-// their ref.
+// their ref: but for the file an actor offered (Artifact.Offered,
+// ArtifactStore.Offer), which whoever may read the session reads, as the
+// one explicit act that makes an agent's blob a participant's to download.
+// A model exchange is never offered.
 func (c Caller) ReadsBlob(a Artifact) bool {
 	if c.ReadsLedger() {
 		return true
 	}
 	if !c.May(ActionRead) || a.CreatedBy == "" || a.Mime == ExchangeMIME {
 		return false
+	}
+	if a.Offered {
+		return true
 	}
 	if a.CreatedBy == c.Identity.Subject {
 		return true

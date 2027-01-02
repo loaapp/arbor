@@ -297,6 +297,35 @@ func runChaosContract(t *testing.T, open func(t *testing.T) arbor.Stores) {
 		assert.True(t, deleted)
 	})
 
+	// An offer is an artifact write: kernel:artifact refuses it as it does
+	// a Put or a SetDescription (counted under no actor, as SetDescription
+	// is), unavailable and retryable, and the blob stays unoffered; another
+	// session's offer goes through, and so does the same offer once the
+	// row is gone.
+	t.Run("ArtifactOffer", func(t *testing.T) {
+		raw := open(t)
+		c := arbor.NewChaos(raw)
+		a := c.Stores().Artifacts
+		mine, err := a.Put(ctx, "chaos-o", "text/csv", []byte("report"), "chaos-o-a", chaosT0)
+		require.NoError(t, err)
+		theirs, err := a.Put(ctx, "chaos-calm", "text/csv", []byte("report"), "chaos-o-a", chaosT0)
+		require.NoError(t, err)
+		c.Arm("chaos-o", domain.Intercepts{{Cutpoint: "kernel:artifact", Mode: "fault"}})
+		err = a.Offer(ctx, "chaos-o", mine.Ref)
+		require.Error(t, err)
+		assert.True(t, domain.HasCode(err, domain.CodeUnavailable), "%v", err)
+		assert.True(t, domain.As(err).Retryable)
+		got, err := a.Stat(ctx, "chaos-o", mine.Ref)
+		require.NoError(t, err, "a read is never faulted")
+		assert.False(t, got.Offered, "the refused offer offered nothing")
+		require.NoError(t, a.Offer(ctx, "chaos-calm", theirs.Ref), "another session's")
+		c.Disarm("chaos-o")
+		require.NoError(t, a.Offer(ctx, "chaos-o", mine.Ref), "once the row is gone")
+		got, err = a.Stat(ctx, "chaos-o", mine.Ref)
+		require.NoError(t, err)
+		assert.True(t, got.Offered)
+	})
+
 	// The rows go when the session closes (its last actor's close, a kill)
 	// or is purged, and Disarm drops them; after that the session's calls
 	// reach the stores.

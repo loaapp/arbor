@@ -80,4 +80,10 @@ func TestParticipantReadsTheOutbox(t *testing.T) {
 	assert.False(t, as(s, ana).ReadsBlob(domain.Artifact{CreatedBy: "a1", Mime: "text/plain"}), "an agent's")
 	assert.False(t, as(s, ana).ReadsBlob(domain.Artifact{CreatedBy: "arbor.llm", Mime: domain.ExchangeMIME}), "an exchange")
 	assert.True(t, as(s, op).ReadsBlob(domain.Artifact{CreatedBy: "arbor.llm", Mime: domain.ExchangeMIME}))
+
+	// an actor's offer (ArtifactStore.Offer) is the one way a participant reads what an agent made
+	assert.True(t, as(s, ana).ReadsBlob(domain.Artifact{CreatedBy: "a1", Mime: "text/csv", Offered: true}), "an offered agent blob")
+	assert.False(t, as(s, ana).ReadsBlob(domain.Artifact{CreatedBy: "a1", Mime: "text/csv"}), "the same blob unoffered")
+	assert.False(t, as(s, ana).ReadsBlob(domain.Artifact{CreatedBy: "arbor.llm", Mime: domain.ExchangeMIME, Offered: true}), "an exchange is never offered")
+	assert.False(t, as(s, domain.Identity{Subject: "zed", Audience: "player"}).ReadsBlob(domain.Artifact{CreatedBy: "a1", Mime: "text/csv", Offered: true}), "an offer is for the session's readers")
 }

@@ -1300,12 +1300,50 @@ func (s *Server) getArtifact(w http.ResponseWriter, r *http.Request, c domain.Ca
 	if err != nil {
 		return err
 	}
-	w.Header().Set("Content-Type", art.Mime)
+	setDownloadHeaders(w.Header(), art.Mime, r.URL.Query().Get("name"))
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable") // content-addressed
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
 	return nil
+}
+
+// downloadCSP is the policy every blob download carries
+// (docs/2026-12-26-design-attachments.md §7): nothing loads and nothing
+// runs, whatever the bytes are, so an HTML or SVG file opened from the node's
+// origin is inert (sandbox gives it an opaque origin with no scripts, forms
+// or navigation).
+const downloadCSP = "default-src 'none'; sandbox"
+
+// inlineTypes are the media types a download may be shown in place with
+// (Content-Disposition: inline): the raster images a browser draws without
+// running anything in them. Every other type, a PDF and plain text among
+// them, is an attachment, a file the person saves; the console's own render
+// of a type is its business, read from this route's bytes.
+var inlineTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
+
+// setDownloadHeaders sets what a blob's download says about itself: the
+// stored type as it is, nosniff so a browser never takes the bytes for
+// another type, the restrictive policy, and a disposition that is inline for
+// a safe raster type and an attachment for anything else, carrying the
+// filename the caller named (the message's or the offer's name, cleaned; the
+// blob is content-addressed and holds none).
+func setDownloadHeaders(h http.Header, mimeType, name string) {
+	h.Set("Content-Type", mimeType)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", downloadCSP)
+	disposition := "attachment"
+	if inlineTypes[domain.NormalMime(mimeType)] {
+		disposition = "inline"
+	}
+	params := map[string]string{}
+	if n := domain.CleanAttachmentName(name); n != "" {
+		params["filename"] = n
+	}
+	if d := mime.FormatMediaType(disposition, params); d != "" {
+		disposition = d
+	}
+	h.Set("Content-Disposition", disposition)
 }
 
 // getExchange answers one recorded model call (domain.Exchange) as stored:
