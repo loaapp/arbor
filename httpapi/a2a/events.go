@@ -10,7 +10,10 @@ import (
 // a2a.artifact entry an artifact update; final says the status is terminal
 // (the stream closes after it). ok is false for any other entry, which
 // the protocol's stream does not carry. at is the entry's time ("" none).
-func EventOf(kind string, payload json.RawMessage, taskID, contextID string, at time.Time) (ev StreamResponse, final, ok bool) {
+// An artifact entry's files (its body's attachments, which the node checked
+// were offered when the entry was written) are parts of the artifact, made
+// by files (nil: none).
+func EventOf(kind string, payload json.RawMessage, taskID, contextID string, at time.Time, files FileParts) (ev StreamResponse, final, ok bool) {
 	switch kind {
 	case KindStatus:
 		var p struct {
@@ -40,7 +43,7 @@ func EventOf(kind string, payload json.RawMessage, taskID, contextID string, at 
 		if json.Unmarshal(payload, &p) != nil || p.Artifact.ArtifactID == "" {
 			return StreamResponse{}, false, false
 		}
-		art := Artifact{ArtifactID: p.Artifact.ArtifactID, Name: p.Artifact.Name, Parts: partsOf(p.Artifact.Parts)}
+		art := Artifact{ArtifactID: p.Artifact.ArtifactID, Name: p.Artifact.Name, Parts: append(partsOf(p.Artifact.Parts), fileParts(FilesIn(payload), files)...)}
 		if p.Artifact.Kind != "" || p.Artifact.Ref != "" {
 			art.Metadata, _ = json.Marshal(map[string]string{"arbor.kind": p.Artifact.Kind, "arbor.ref": p.Artifact.Ref})
 		}

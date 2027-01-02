@@ -43,6 +43,44 @@ type BodyEntry struct {
 	Payload json.RawMessage `json:"payload"`
 	For     string          `json:"for,omitempty"`
 	At      *time.Time      `json:"at,omitempty"`
+	// Attachments are the files the entry names (its payload's
+	// "attachments": what the actor offered), each by its ref with the
+	// SHA-256 the ref is of, never its bytes. The receiver downloads one with
+	// the download route (GET /v1/apps/{app}/sessions/{session}/artifacts/{ref})
+	// and a token it holds. Absent when the entry names none.
+	Attachments []BodyAttachment `json:"attachments,omitempty"`
+}
+
+// BodyAttachment is one file an entry names: the blob's ref, the file's name,
+// its type and size as the node recorded them, and the SHA-256 of its bytes
+// (the ref without its art_ prefix) to check a download against.
+type BodyAttachment struct {
+	Ref    string `json:"ref"`
+	Name   string `json:"name"`
+	Mime   string `json:"mime"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"`
+}
+
+// attachmentsOf reads an entry payload's attachments list: what the emit
+// effect wrote (a ref, a name, a type and a size for each); a payload with
+// none, or whose list is not one, names none.
+func attachmentsOf(payload string) []BodyAttachment {
+	var p struct {
+		Attachments []BodyAttachment `json:"attachments"`
+	}
+	if json.Unmarshal([]byte(payload), &p) != nil {
+		return nil
+	}
+	out := p.Attachments[:0:0]
+	for _, a := range p.Attachments {
+		if a.Ref == "" {
+			continue
+		}
+		a.SHA256 = strings.TrimPrefix(a.Ref, "art_")
+		out = append(out, a)
+	}
+	return out
 }
 
 // Signature is X-Arbor-Signature's value for body under key: "sha256=" and
@@ -494,7 +532,7 @@ func bodyOf(c Cursor, e domain.Entry) Body {
 		kind = "message"
 	}
 	b := Body{Session: c.Session, Ingress: c.Ingress, App: c.App, Pos: e.ID.Major,
-		Entry: BodyEntry{Kind: kind, Agent: c.Agent, Payload: json.RawMessage(payload), For: e.Fields[domain.StreamFieldFor]}}
+		Entry: BodyEntry{Kind: kind, Agent: c.Agent, Payload: json.RawMessage(payload), For: e.Fields[domain.StreamFieldFor], Attachments: attachmentsOf(payload)}}
 	if at, err := time.Parse(time.RFC3339Nano, e.Fields[domain.StreamFieldAt]); err == nil {
 		b.Entry.At = &at
 	}

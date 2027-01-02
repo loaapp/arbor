@@ -36,6 +36,23 @@ type Blobs struct {
 // session's uploads total at most attachments.session_bytes, the upload
 // past it limit.attachments. A refused upload stores nothing.
 func (u Blobs) Put(ctx context.Context, c domain.Caller, mime string, data []byte) (domain.Artifact, error) {
+	return u.PutAttachment(ctx, c, PutAttachmentCmd{Mime: mime, Data: data, Source: domain.AttachmentFromUpload})
+}
+
+// PutAttachmentCmd is a file put as an attachment: where it came from
+// (domain.AttachmentFromUpload, AttachmentFromA2ARaw, AttachmentFromURL),
+// the name the client gave it (only a scanner reads it; the blob keeps none)
+// and the type it declares.
+type PutAttachmentCmd struct {
+	Name, Mime, Source string
+	Data               []byte
+}
+
+// PutAttachment is Put for a file that came by another way than the upload
+// route (an A2A file part, a fetched url): the same checks in the same order,
+// the scanners told the source and the name.
+func (u Blobs) PutAttachment(ctx context.Context, c domain.Caller, cmd PutAttachmentCmd) (domain.Artifact, error) {
+	mime, data := cmd.Mime, cmd.Data
 	session, err := callerSession(c)
 	if err != nil {
 		return domain.Artifact{}, err
@@ -65,7 +82,7 @@ func (u Blobs) Put(ctx context.Context, c domain.Caller, mime string, data []byt
 	// the type); what they return is what is stored, held to what an upload
 	// is again
 	if len(u.Scanners) > 0 {
-		scanned, err := domain.ScanAttachment(ctx, u.Scanners, settings.Attachments.ScanFailOrDefault() == domain.ScanFailOpen, "", mime, domain.AttachmentFromUpload, data)
+		scanned, err := domain.ScanAttachment(ctx, u.Scanners, settings.Attachments.ScanFailOrDefault() == domain.ScanFailOpen, cmd.Name, mime, cmd.Source, data)
 		if err != nil {
 			return domain.Artifact{}, err
 		}

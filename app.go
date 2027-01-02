@@ -165,6 +165,10 @@ type App struct {
 	Roots         usecase.Roots
 	Tail          usecase.Tail
 	Blobs         usecase.Blobs
+	// AdoptAttachment makes a file a message carries (an A2A file part) a blob
+	// of its session, by an upload's checks; a url part only where
+	// attachments.fetch_urls is on, through the egress guard.
+	AdoptAttachment usecase.AdoptAttachment
 	// Participants (model.md §4 "Participants").
 	JoinParticipant     usecase.JoinParticipant
 	LeaveParticipant    usecase.LeaveParticipant
@@ -944,6 +948,11 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	a.Roots = usecase.Roots{Coord: stores.Coord, Clock: clock, IDs: ids}
 	a.Tail = usecase.Tail{Coord: stores.Coord, Ephemeral: stores.Ephemeral, Clock: clock}
 	a.Blobs = usecase.Blobs{Artifacts: stores.Artifacts, Clock: clock, Settings: usecase.ReadLiveSettings{Catalog: stores.Catalog}.Do, Scanners: deps.AttachmentScanners}
+	fetcher, err := newAttachmentFetcher(cfg, deps)
+	if err != nil {
+		return nil, err
+	}
+	a.AdoptAttachment = usecase.AdoptAttachment{Blobs: a.Blobs, Fetcher: fetcher, Ceiling: httpapi.DefaultMaxArtifactBytes}
 	a.JoinParticipant = usecase.JoinParticipant{Coord: stores.Coord, Clock: clock, IDs: ids}
 	a.LeaveParticipant = usecase.LeaveParticipant{Coord: stores.Coord, Clock: clock, IDs: ids}
 	a.IdentifyParticipant = usecase.IdentifyParticipant{Coord: stores.Coord, Clock: clock, IDs: ids}
@@ -1473,7 +1482,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 		Coord: stores.Coord, Ephemeral: stores.Ephemeral, Artifacts: stores.Artifacts, Clock: clock,
 		Tracer: tel.Tracer("arbor.http"), Logger: logger, Telemetry: traces, Metrics: tel, MetricSeries: a.ReadMetricSeries, ListMetrics: a.ListMetrics,
 		Capabilities: a.Capabilities,
-		Modules:      modules, Callers: a.Callers, Tail: a.Tail, Blobs: a.Blobs,
+		Modules:      modules, Callers: a.Callers, Tail: a.Tail, Blobs: a.Blobs, Adopt: a.AdoptAttachment,
 	}
 	if usersOn {
 		apiDeps.ListIdentities, apiDeps.InviteIdentity, apiDeps.RevokeIdentity = a.ListIdentities, a.InviteIdentity, a.RevokeIdentity

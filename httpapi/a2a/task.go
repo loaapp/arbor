@@ -61,6 +61,8 @@ type RecordArtifact struct {
 	Kind       string       `json:"kind,omitempty"`
 	Ref        string       `json:"ref,omitempty"`
 	Parts      []RecordPart `json:"parts"`
+	// Files are the files the artifact is (the actor offered them: ctx.attach)
+	Files []File `json:"files,omitempty"`
 }
 
 // RecordOf is the task an actor's projection shows, false for none (an
@@ -107,6 +109,8 @@ type HistoryItem struct {
 	User bool
 	Text string
 	Data json.RawMessage
+	// Files are the files the message named (a reply's attachments)
+	Files []File
 }
 
 // TaskInput is what a task is derived from: the task actor's row as the
@@ -117,6 +121,9 @@ type TaskInput struct {
 	History []HistoryItem
 	// HistoryLength cuts the history to its newest n (nil: all; 0: none).
 	HistoryLength *int
+	// Files makes the part of a file an artifact or a history message names
+	// (nil: no parts of files).
+	Files FileParts
 }
 
 // TaskOf is the protocol's task of a task actor (docs/2026-11-07-design-a2a.md §4),
@@ -151,7 +158,7 @@ func TaskOf(in TaskInput) (Task, bool) {
 	}
 	t := Task{ID: in.Actor.ID, ContextID: in.Context, Status: TaskStatus{State: st, Message: msg, Timestamp: stamp(in.Actor)}}
 	for _, a := range r.Artifacts {
-		art := Artifact{ArtifactID: a.ArtifactID, Name: a.Name, Parts: partsOf(a.Parts)}
+		art := Artifact{ArtifactID: a.ArtifactID, Name: a.Name, Parts: append(partsOf(a.Parts), fileParts(a.Files, in.Files)...)}
 		if a.Kind != "" || a.Ref != "" {
 			art.Metadata, _ = json.Marshal(map[string]string{"arbor.kind": a.Kind, "arbor.ref": a.Ref})
 		}
@@ -172,6 +179,7 @@ func TaskOf(in TaskInput) (Task, bool) {
 		if len(h.Data) > 0 {
 			m.Parts = append(m.Parts, DataPart(h.Data))
 		}
+		m.Parts = append(m.Parts, fileParts(h.Files, in.Files)...)
 		if m.Parts == nil {
 			m.Parts = []Part{}
 		}
@@ -194,6 +202,18 @@ func stamp(a domain.Agent) string {
 		return ""
 	}
 	return at.UTC().Format(time.RFC3339Nano)
+}
+
+// fileParts is files as parts, each made by part (nil: none).
+func fileParts(files []File, part FileParts) []Part {
+	if part == nil {
+		return nil
+	}
+	out := make([]Part, 0, len(files))
+	for _, f := range files {
+		out = append(out, part(f))
+	}
+	return out
 }
 
 // partsOf is the behavior's parts on the wire.

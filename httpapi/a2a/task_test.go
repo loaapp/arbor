@@ -93,8 +93,43 @@ func TestAConnectionHoldIsAuthRequired(t *testing.T) {
 	  "parts":[{"text":"connect jira"},{"url":"https://auth.example/a?state=S1"}],
 	  "metadata":{"arbor.call":{"callId":"c1","tool":"jira.search","reason":"client","connection":"jira","url":"https://auth.example/a?state=S1"}}}`, string(raw))
 
-	ev, final, ok := a2a.EventOf("a2a.status", json.RawMessage(rec), "shop.t1", "shop.s1", time.Time{})
+	ev, final, ok := a2a.EventOf("a2a.status", json.RawMessage(rec), "shop.t1", "shop.s1", time.Time{}, nil)
 	require.True(t, ok)
 	assert.False(t, final)
 	assert.Equal(t, a2a.StateAuthRequired, ev.StatusUpdate.Status.State)
+}
+
+// A task's artifact that names files, and a history message whose reply named files, are those
+// files as parts, made by the function the edge hands in (TaskInput.Files): the file's name and
+// type on the part, its bytes or its url as the function chose. Without one the files are left
+// out of the parts.
+func TestATasksFilesAreParts(t *testing.T) {
+	rec := `{"state":"completed","artifacts":[{"artifactId":"report","name":"report","parts":[],"files":[{"ref":"art_aa","name":"report.csv","mime":"text/csv","bytes":8}]}]}`
+	files := func(f a2a.File) a2a.Part {
+		raw := "YSxiCjEsMgo="
+		return a2a.Part{Raw: &raw, Filename: f.Name, MediaType: f.Mime}
+	}
+	in := a2a.TaskInput{Actor: taskActor(domain.AgentRunning, rec), Context: "shop.s1", Files: files,
+		History: []a2a.HistoryItem{{ID: "1", Text: "here", Files: []a2a.File{{Ref: "art_aa", Name: "report.csv", Mime: "text/csv", Bytes: 8}}}}}
+	task, ok := a2a.TaskOf(in)
+	require.True(t, ok)
+	raw, _ := json.Marshal(task)
+	var got struct {
+		Artifacts []struct {
+			Parts []map[string]any `json:"parts"`
+		} `json:"artifacts"`
+		History []struct {
+			Parts []map[string]any `json:"parts"`
+		} `json:"history"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &got))
+	want := map[string]any{"raw": "YSxiCjEsMgo=", "filename": "report.csv", "mediaType": "text/csv"}
+	require.Len(t, got.Artifacts, 1)
+	assert.Equal(t, []map[string]any{want}, got.Artifacts[0].Parts)
+	require.Len(t, got.History, 1)
+	assert.Equal(t, []map[string]any{{"text": "here"}, want}, got.History[0].Parts)
+
+	in.Files = nil
+	task, _ = a2a.TaskOf(in)
+	assert.Empty(t, task.Artifacts[0].Parts, "no function: the files are not guessed")
 }

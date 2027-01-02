@@ -166,6 +166,10 @@ func FromDomain(err error) *Error {
 		code = CodeTaskNotFound
 	case domain.HasCode(err, domain.CodeSessionClosing), domain.HasCode(err, domain.CodeSessionArchived), domain.HasCode(err, domain.CodeAgentClosed):
 		code = CodeUnsupportedOperation
+	case domain.HasCode(err, domain.CodeAttachmentFetchOff):
+		code = CodeContentTypeNotSupported
+	case domain.HasCode(err, domain.CodeAttachmentURLTooLarge), domain.HasCode(err, domain.CodeLimitAttachments):
+		code = CodeInvalidParams
 	case domain.HasCode(err, "req"), domain.HasCode(err, "not_found"), domain.HasCode(err, "conflict"), domain.HasCode(err, "auth"):
 		code = CodeInvalidParams
 	}

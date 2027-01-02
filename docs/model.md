@@ -909,6 +909,23 @@ that is `inline` for PNG, JPEG, GIF and WebP only and `attachment` for every oth
 PDF, text), with `filename` from an optional `?name=` query (the blob holds no name: the message's or the entry's
 names it). An agent's model offers through its `attach {ref, name, mime?}` tool (a blob of its own session: `ws_export`'s file, a screenshot; never a participant's upload or another session's blob), which stages the file under the agent's state key `arbor.attach` and lets the next `reply` entry carry it.
 
+**Files over A2A and the webhook** (built 2027-01-02, wave A6). *In:* a `raw` part of a `SendMessage` (base64 bytes,
+`filename`, `mediaType`) is adopted as a blob of the context's session by what an upload is held to (`usecase.AdoptAttachment` over
+`Blobs.PutAttachment`: the sniff, the ceiling list, the session's total, the scanners, told the source `a2a_raw` and the file's name),
+after the edge has checked the task root's `accepts` against the declared type and size, before the task is opened; the payload's
+`attachments` then name it (`{ref, name, mime}`) as a posted message's do. A `url` part is refused
+(`ContentTypeNotSupported`, nothing fetched) unless the environment's `attachments.fetch_urls` is on; then it is fetched
+(`domain.AttachmentFetcher`, the root's `guardedFetcher`) over https through the same egress guard as `arbor:http` and the
+webhooks (`--http-allow`, the node's own address), a name or a redirect that reaches a refused address is refused, a body is
+read no further than the task root's `maxBytes` plus one byte, no credential or cookie is sent, and the bytes are stored before
+the message is (a replay never reads a url). The caller needs `session.upload`, as for the upload route. A SendMessage body
+may pass 1 MiB up to the task root's `maxBytes` in base64 plus 64 KiB. *Out:* a file an actor offered (`ctx.attach`) and named
+in a task's artifact (`ctx.task.complete([{ attachments: [f] }])`) or in a reply is a FilePart: `raw` up to 256 KiB, else a `url`
+to the download route on the node's public url (the client's own token reads it), with `filename` and `mediaType`; a stream's and
+a task's artifacts, and a task's history for a reply, carry it; a push carries the url form only. The card's `defaultInputModes`
+are `text/plain` then the task root's declared types. *The webhook:* an outbound entry's body carries `entry.attachments`:
+`[{ref, name, mime, bytes, sha256}]` (never bytes) beside the payload, which is untouched.
+
 **A key on a post** (built 2026-11-16). A write whose first attempt applied and whose reply was lost would be
 applied twice when a client repeated it, so every route that posts a message, a client event or a post to a
 partition, and every route that opens a session, reads the request header `Idempotency-Key` (`domain.CheckIdempotencyKey`:
@@ -5447,8 +5464,9 @@ terminal state. The edge (`httpapi/a2a.go`, `a2a_rpc.go`, `a2a_stream.go`,
   metadata, idempotent on the caller's subject and `messageId`) and a task (an instance
   keyed by them, so a retried send reaches the task it opened), then posts the message
   (its text parts as `text`, its data parts as `data`, the `messageId` under
-  `a2a.messageId`, which the behavior drops when repeated; `raw` and `url` parts are
-  `ContentTypeNotSupportedError`); with a `contextId`, a task in that session; with a
+  `a2a.messageId`, which the behavior drops when repeated; a `raw` part is adopted as an
+  attachment of the session by an upload's checks, a `url` part only where
+  `attachments.fetch_urls` is on, else `ContentTypeNotSupportedError`: wave A6, below); with a `contextId`, a task in that session; with a
   `taskId` (a live task of a context the caller is a party to), a post to it, or the
   answer of the held call its question names (an approval's `approved` from the data or a
   yes in the text, a client call's `result` the data or `{text}`). The answer is the task

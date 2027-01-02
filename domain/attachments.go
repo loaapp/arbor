@@ -34,6 +34,20 @@ const (
 	// CodeLimitAttachments is a session's uploads past
 	// attachments.session_bytes (category limit).
 	CodeLimitAttachments = "limit.attachments"
+	// CodeAttachmentURL is a url a node would not fetch for an attachment: not
+	// https, a name or redirect that reaches an address the egress guard
+	// refuses, a host that does not answer 200, a file that is not one
+	// (docs/2026-12-26-design-attachments.md §7).
+	CodeAttachmentURL = "req.invalid.attachment_url"
+	// CodeAttachmentFetchOff is a url part where attachments.fetch_urls is
+	// not on: the node fetches no url for anyone until an operator says so.
+	CodeAttachmentFetchOff = "req.invalid.attachment_fetch_off"
+	// CodeAttachmentURLTooLarge is a fetched body past the size allowed, stopped
+	// mid-stream (category limit).
+	CodeAttachmentURLTooLarge = "limit.attachment_url"
+	// CodeAttachmentFetchUnavailable is a url that could not be fetched now
+	// (unreachable, timed out, no fetcher on this node): retryable.
+	CodeAttachmentFetchUnavailable = "unavailable.attachment_fetch"
 )
 
 // Detail codes of CodeAttachments.
@@ -183,7 +197,14 @@ type AttachmentSettings struct {
 	// ConvertTimeout is how long a converter may take for one file; 0:
 	// DefaultAttachmentConvertTimeout. Pinned on the session.
 	ConvertTimeout Duration `json:"convert_timeout,omitempty" arbor:"scope=env"`
+	// FetchURLs lets the node fetch a url a client names for an attachment
+	// (an A2A url part), through the egress guard; off (the default) refuses
+	// every url part, and nothing is fetched.
+	FetchURLs bool `json:"fetch_urls,omitempty" arbor:"scope=env"`
 }
+
+// FetchURLsOrDefault says whether url parts are fetched.
+func (a *AttachmentSettings) FetchURLsOrDefault() bool { return a != nil && a.FetchURLs }
 
 // ScanFailOrDefault is the scan-failure policy in force.
 func (a *AttachmentSettings) ScanFailOrDefault() string {
@@ -487,4 +508,19 @@ func OfferBlob(ctx context.Context, arts ArtifactStore, s Session, ref, name str
 		return OfferedAttachment{}, err
 	}
 	return OfferedAttachment{Ref: rec.Ref, Name: name, Mime: rec.Mime, Bytes: rec.Bytes}, nil
+}
+
+// GuessAttachmentType is the type of bytes whose sender named none: the
+// magic-number table's, else what http.DetectContentType says, lower-case
+// without parameters ("application/octet-stream" for bytes it cannot tell).
+func GuessAttachmentType(data []byte) string {
+	for _, s := range signatures {
+		if s.match(data) {
+			return s.mime
+		}
+	}
+	if mt := NormalMime(http.DetectContentType(data)); mt != "" {
+		return mt
+	}
+	return "application/octet-stream"
 }

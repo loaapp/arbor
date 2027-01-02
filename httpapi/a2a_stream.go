@@ -152,7 +152,7 @@ func (x *rpcCall) follow(ctx context.Context, t taskRef, cur usecase.TailCursor,
 				if f.Live {
 					continue
 				}
-				ev, final, ok := a2a.EventOf(f.Event, json.RawMessage(f.Data), t.actor.ID, t.actor.SessionID, time.Time{})
+				ev, final, ok := a2a.EventOf(f.Event, json.RawMessage(f.Data), t.actor.ID, t.actor.SessionID, time.Time{}, x.fileParts(ctx, t.caller, t.actor.SessionID))
 				if !ok {
 					continue
 				}
