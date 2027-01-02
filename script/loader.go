@@ -92,6 +92,13 @@ type Options struct {
 	// ctx.connections.status ask it (connections.go). Default: none; both
 	// reject.
 	Credentials domain.Credentials
+	// Artifacts is the blob store ctx.attach writes to and an entry's
+	// attachments are checked against (attach.go). Default: none; both
+	// reject.
+	Artifacts domain.ArtifactStore
+	// AttachBytes is the most one ctx.attach stores. Default
+	// DefaultAttachBytes.
+	AttachBytes int64
 }
 
 // Agents is what ctx.spawn reads to name a child: the session's rows.
@@ -131,6 +138,9 @@ func NewLoader(opts Options) (*Loader, error) {
 	}
 	if opts.WithTimeout == nil {
 		opts.WithTimeout = context.WithTimeout
+	}
+	if opts.AttachBytes <= 0 {
+		opts.AttachBytes = DefaultAttachBytes
 	}
 	if opts.KVTTL <= 0 {
 		opts.KVTTL = time.Hour

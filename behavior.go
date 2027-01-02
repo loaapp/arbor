@@ -69,7 +69,7 @@ func newBehavior(ctx context.Context, cfg Config, deps Deps, baseModel domain.Mo
 		loader, err := script.NewLoader(script.Options{
 			Clock: clock, IDs: ids, KV: eph, Loop: eng.Loop, Log: logger, Agents: coord,
 			LLM: engineText(eng.Loop), Random: deps.Random, Resources: resources, Modules: mods, Credentials: deps.credentials,
-			WithTimeout: timeoutOn(deps.Timers),
+			WithTimeout: timeoutOn(deps.Timers), Artifacts: stores.Artifacts,
 		})
 		if err != nil {
 			return nil, nil, domain.Internal("script loader", err)

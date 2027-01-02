@@ -12,6 +12,7 @@ import { activateActor, handleOf, senderOf, withdrawWith, type ActorActivation }
 import { principalOf, spawnFor } from './principal';
 import { connectionsOf } from './connections';
 import { presentToAgent, type DeliveredWire } from './present';
+import { attachOf } from './attach';
 import { effectKey, emitWire } from './emit';
 import { ownRelayEcho } from './relay';
 import type { Bundle } from './bundle';
@@ -41,7 +42,7 @@ export interface Host {
 }
 
 export type EffectKind = 'emit' | 'send' | 'spawn' | 'wake' | 'terminate' | 'setState' | 'transition' | 'setLabel' | 'toolCost' | 'event' | 'progress' | 'extract' | 'hold' | 'callInfo' | 'callToken' | 'replay' | 'subscribe' | 'journalFirst' | 'heard' | 'close' | 'endSession' | 'inbox' | 'show' | 'summary' | 'withdraw';
-export type HostOp = 'scratch.get' | 'scratch.set' | 'scratch.del' | 'llm.text' | 'loop' | 'loop.passes' | 'record' | 'ledger.head' | 'ledger.read' | 'module.call' | 'instances' | 'connection.need' | 'connection.status';
+export type HostOp = 'scratch.get' | 'scratch.set' | 'scratch.del' | 'llm.text' | 'loop' | 'loop.passes' | 'record' | 'ledger.head' | 'ledger.read' | 'module.call' | 'blob.attach' | 'instances' | 'connection.need' | 'connection.status';
 
 /** A tool as the host sees it: schema for the model, handler by name. */
 export interface ToolInfo {
@@ -513,6 +514,7 @@ function baseCtx(bundle: Bundle, host: Host, session: SessionInfo, agent: AgentI
     emit(kind: string, payload: JsonResult, opts?: EmitOptions) {
       effect('emit', opts === undefined ? { kind, payload } : emitWire(kind, payload, opts));
     },
+    attach: attachOf(call as never),
     send(to: string, kind: MessageKind, payload: JsonResult) {
       return handleOf(effect('send', { to, kind, payload }));
     },

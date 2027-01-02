@@ -306,6 +306,30 @@ func (s *ArtifactStore) SetDescription(ctx context.Context, sessionID, ref, desc
 	return s.writeMeta(ctx, a)
 }
 
+// Offer is domain.ArtifactStore.Offer: the record object is read and put
+// again with the flag (one PutObject, which S3 makes visible whole); the
+// bytes' object is not touched. Two offers at once write the same record.
+func (s *ArtifactStore) Offer(ctx context.Context, sessionID, ref string) error {
+	if err := domain.ValidateArtifactOffer(sessionID, ref); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return domain.Unavailable("artifact offer canceled", err)
+	}
+	if err := errors.Join(safe(sessionID), safe(ref)); err != nil {
+		return domain.NotFound("artifact", sessionID+"/"+ref)
+	}
+	a, err := s.readMeta(ctx, sessionID, ref)
+	if err != nil {
+		return err
+	}
+	if a.Offered {
+		return nil
+	}
+	a.Offered = true
+	return s.writeMeta(ctx, a)
+}
+
 func (s *ArtifactStore) List(ctx context.Context, sessionID string) ([]domain.Artifact, error) {
 	if err := safe(sessionID); err != nil {
 		return nil, nil

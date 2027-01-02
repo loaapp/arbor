@@ -208,6 +208,7 @@ var moduleContentClasses = map[string]map[string]string{
 		"Put":            "in",
 		"PutNamed":       "in",
 		"SetDescription": "in",
+		"Offer":          "ctl", // a flag on the record: no content
 		"Get":            "out",
 		"GetRange":       "out",
 		"List":           "out",  // the listing carries the description, which is content (A.6)

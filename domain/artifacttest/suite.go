@@ -65,6 +65,9 @@ func run(t *testing.T, f Factory, refOf RefFunc, named bool) {
 		"CopyMissingSource":   testCopyMissing,
 		"CopyDoneContext":     testCopyDoneContext,
 		"GetRange":            testGetRange,
+		"Offer":               testOffer,
+		"OfferRefusals":       testOfferRefusals,
+		"CopyCarriesTheOffer": testCopyCarriesTheOffer,
 	}
 	if named {
 		groups["PutNamed"] = testPutNamed
@@ -463,6 +466,117 @@ func testGetRange(t *testing.T, s domain.ArtifactStore) {
 	assert.True(t, domain.HasCode(err, "not_found.artifact"), "%v", err)
 	_, err = s.GetRange(ctx, "s2", a.Ref, 0, 4)
 	assert.True(t, domain.HasCode(err, "not_found.artifact"), "another home: %v", err)
+}
+
+// Offer marks one blob of a home as offered to the session's participants
+// (Artifact.Offered): the flag is on the record Stat, Get, GetRange and List
+// return, nothing else of the record changes (the bytes, the description,
+// the creator, the time), another blob of the home and the same bytes in
+// another home are untouched, and offering again is a no-op.
+func testOffer(t *testing.T, s domain.ArtifactStore) {
+	data := []byte("a report the agent made")
+	a, err := s.Put(ctx, "s1", "text/csv", data, "agent-1", t0)
+	require.NoError(t, err)
+	assert.False(t, a.Offered, "a blob is not offered when it is put")
+	other, err := s.Put(ctx, "s1", "text/plain", []byte("another"), "agent-1", t0)
+	require.NoError(t, err)
+	elsewhere, err := s.Put(ctx, "s2", "text/csv", data, "agent-1", t0)
+	require.NoError(t, err)
+	require.NoError(t, s.SetDescription(ctx, "s1", a.Ref, "described"))
+
+	require.NoError(t, s.Offer(ctx, "s1", a.Ref))
+	want := a
+	want.Offered, want.Description = true, "described"
+	got, err := s.Stat(ctx, "s1", a.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, want, got, "the record is the same but for the flag")
+	art, b, err := s.Get(ctx, "s1", a.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, want, art)
+	assert.Equal(t, data, b, "the bytes are untouched")
+	r, err := s.GetRange(ctx, "s1", a.Ref, 0, 100)
+	require.NoError(t, err)
+	assert.True(t, r.Artifact.Offered, "a ranged read says it too")
+	list, err := s.List(ctx, "s1")
+	require.NoError(t, err)
+	require.Len(t, list, 2)
+	for _, l := range list {
+		assert.Equal(t, l.Ref == a.Ref, l.Offered, "%s: only the offered one is", l.Ref)
+	}
+	got, err = s.Stat(ctx, "s1", other.Ref)
+	require.NoError(t, err)
+	assert.False(t, got.Offered, "another blob of the home is not offered")
+	got, err = s.Stat(ctx, "s2", elsewhere.Ref)
+	require.NoError(t, err)
+	assert.False(t, got.Offered, "the same bytes in another home are not offered")
+
+	require.NoError(t, s.Offer(ctx, "s1", a.Ref), "an offer repeated is a no-op")
+	got, err = s.Stat(ctx, "s1", a.Ref)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	// a description set after the offer keeps it, and a put of the same
+	// bytes again returns the record as it is (offered), not a new one
+	require.NoError(t, s.SetDescription(ctx, "s1", a.Ref, "later"))
+	got, err = s.Stat(ctx, "s1", a.Ref)
+	require.NoError(t, err)
+	assert.True(t, got.Offered, "a description does not take the offer back")
+	again, err := s.Put(ctx, "s1", "text/csv", data, "agent-2", t0.Add(time.Second))
+	require.NoError(t, err)
+	assert.True(t, again.Offered, "the same bytes put again are the blob that was offered")
+	assert.Equal(t, "agent-1", again.CreatedBy)
+}
+
+// An offer of a blob the home does not hold is not_found.artifact and writes
+// nothing (no record appears for it), a home and a ref are required, and a
+// done context is refused as unavailable.
+func testOfferRefusals(t *testing.T, s domain.ArtifactStore) {
+	a, err := s.Put(ctx, "s1", "text/plain", []byte("mine"), "x", t0)
+	require.NoError(t, err)
+	err = s.Offer(ctx, "s1", "art_nope")
+	assert.True(t, domain.HasCode(err, "not_found.artifact"), "%v", err)
+	err = s.Offer(ctx, "s2", a.Ref)
+	assert.True(t, domain.HasCode(err, "not_found.artifact"), "another home's blob is not this home's: %v", err)
+	list, err := s.List(ctx, "s2")
+	require.NoError(t, err)
+	assert.Empty(t, list, "a refused offer made no record")
+	err = s.Offer(ctx, "", a.Ref)
+	assert.True(t, domain.HasCode(err, domain.CodeInvalidParams), "no home: %v", err)
+	err = s.Offer(ctx, "s1", "")
+	assert.True(t, domain.HasCode(err, domain.CodeInvalidParams), "no ref: %v", err)
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	err = s.Offer(done, "s1", a.Ref)
+	assert.True(t, domain.HasCode(err, domain.CodeUnavailable), "a done context is unavailable: %v", err)
+	got, err := s.Stat(ctx, "s1", a.Ref)
+	require.NoError(t, err)
+	assert.False(t, got.Offered, "a refused offer offered nothing")
+}
+
+// A copy (a fork's) carries the flag: what the session's participants could
+// read in the origin they read in the fork, the destination's record the
+// source's, offered or not.
+func testCopyCarriesTheOffer(t *testing.T, s domain.ArtifactStore) {
+	offered, err := s.Put(ctx, "o", "text/csv", []byte("offered"), "agent-1", t0)
+	require.NoError(t, err)
+	plain, err := s.Put(ctx, "o", "text/csv", []byte("not offered"), "agent-1", t0)
+	require.NoError(t, err)
+	require.NoError(t, s.Offer(ctx, "o", offered.Ref))
+	require.NoError(t, s.Copy(ctx, "o", "f", offered.Ref))
+	require.NoError(t, s.Copy(ctx, "o", "f", plain.Ref))
+	got, err := s.Stat(ctx, "f", offered.Ref)
+	require.NoError(t, err)
+	assert.True(t, got.Offered, "the copy of an offered blob is offered")
+	got, err = s.Stat(ctx, "f", plain.Ref)
+	require.NoError(t, err)
+	assert.False(t, got.Offered, "the copy of one that was not is not")
+	// the copy's offer is its own: taking nothing from the origin
+	ok, err := s.Delete(ctx, "o", offered.Ref)
+	require.NoError(t, err)
+	require.True(t, ok)
+	got, err = s.Stat(ctx, "f", offered.Ref)
+	require.NoError(t, err)
+	assert.True(t, got.Offered, "the copy outlives its source, offered")
 }
 
 // ExtraPutNamed is what a store that holds its bytes as they are adds to

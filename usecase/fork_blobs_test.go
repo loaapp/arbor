@@ -215,6 +215,44 @@ func TestAForkCopiesTheBytesItsStepsNameAndReadsNoneOfItsOrigins(t *testing.T) {
 	assert.False(t, b.blobs.read["s1"], "nor did the fork's fork read the purged origin")
 }
 
+// A fork copies the offer with the blob (docs/2026-12-26-design-attachments.md
+// §8): what the session's participants could download in the origin, an
+// attachment an actor offered, they download in the fork, and a blob no one
+// offered is not offered in it.
+func TestAForkCopiesTheOfferedFlagOfTheBlobsItCopies(t *testing.T) {
+	b := newBlobFork(t)
+	require.NoError(t, b.blobs.Offer(b.ctx, "s1", b.big))
+	u := b.forkUse(b.coord)
+	res, err := call(b.operator, u.Coord, "s1", "", u.Do, usecase.ForkSessionCmd{At: b.at})
+	require.NoError(t, err)
+	fid := res.Session.ID
+
+	got, err := b.blobs.Stat(b.ctx, fid, b.big)
+	require.NoError(t, err)
+	assert.True(t, got.Offered, "the fork's copy of an offered blob is offered")
+	listed, err := b.blobs.List(b.ctx, fid)
+	require.NoError(t, err)
+	for _, a := range listed {
+		assert.Equal(t, a.Ref == b.big, a.Offered, "%s: only the offered blob is offered in the fork", a.Ref)
+	}
+
+	// a fork of the fork keeps it
+	l, err := b.coord.LedgerSince(b.ctx, fid, 0, 0)
+	require.NoError(t, err)
+	var at int64
+	for _, e := range l {
+		if e.ForkPoint {
+			at = e.Pos
+		}
+	}
+	require.NotZero(t, at)
+	res2, err := call(b.operator, u.Coord, fid, "", u.Do, usecase.ForkSessionCmd{At: at})
+	require.NoError(t, err)
+	got, err = b.blobs.Stat(b.ctx, res2.Session.ID, b.big)
+	require.NoError(t, err)
+	assert.True(t, got.Offered, "and so does the fork's fork")
+}
+
 // A fork whose copy fails is refused whole: the store's error, retryable as
 // the store says, no fork row and no blob left in its home; the same fork
 // succeeds once the store is back.

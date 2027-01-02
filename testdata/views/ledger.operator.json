@@ -440,17 +440,17 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_fbbfb6d6c00c33ec1be814b237bb7496cf029d46a5ec7c3dd1efb206e41f86aa",
+              "exchange": "art_5c930b5040791f3a324b9f62b6f3f2bbc2cb1d34cf8665e5cd22b8e0097e1fd2",
               "digest": {
                 "context_hash": "36cb279145f4f39e20edd1629ede478c",
-                "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+                "tools_hash": "cb771ea63b179960c8846f093557cbe3",
                 "items": {
                   "history": 0,
                   "journal": 0,
                   "pending": 1,
                   "total": 2
                 },
-                "chars": 7967,
+                "chars": 8736,
                 "tools": [
                   "get_time",
                   "spawn",
@@ -467,6 +467,7 @@
                   "remember",
                   "forget",
                   "recall",
+                  "attach",
                   "note"
                 ],
                 "tool_schemas": [
@@ -485,6 +486,7 @@
                   "586116d509af3c65",
                   "cafcfe6a23f2d30a",
                   "cafcfe6a23f2d30a",
+                  "88ce697038f07fbd",
                   "f3a1e2d34406faeb"
                 ],
                 "candidates": [
@@ -529,20 +531,20 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_fbbfb6d6c00c33ec1be814b237bb7496cf029d46a5ec7c3dd1efb206e41f86aa"
+              "exchange": "art_5c930b5040791f3a324b9f62b6f3f2bbc2cb1d34cf8665e5cd22b8e0097e1fd2"
             }
           ]
         },
         "digest": {
           "context_hash": "36cb279145f4f39e20edd1629ede478c",
-          "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+          "tools_hash": "cb771ea63b179960c8846f093557cbe3",
           "items": {
             "history": 0,
             "journal": 0,
             "pending": 1,
             "total": 2
           },
-          "chars": 7967,
+          "chars": 8736,
           "tools": [
             "get_time",
             "spawn",
@@ -559,6 +561,7 @@
             "remember",
             "forget",
             "recall",
+            "attach",
             "note"
           ],
           "tool_schemas": [
@@ -577,6 +580,7 @@
             "586116d509af3c65",
             "cafcfe6a23f2d30a",
             "cafcfe6a23f2d30a",
+            "88ce697038f07fbd",
             "f3a1e2d34406faeb"
           ],
           "candidates": [
@@ -651,12 +655,16 @@
                   "schema_hash": "cafcfe6a23f2d30a"
                 },
                 {
+                  "name": "attach",
+                  "schema_hash": "88ce697038f07fbd"
+                },
+                {
                   "name": "note",
                   "schema_hash": "f3a1e2d34406faeb"
                 }
               ],
               "removed": [],
-              "hash": "428c651f6a5fcfa6d00062e971b1f899"
+              "hash": "cb771ea63b179960c8846f093557cbe3"
             }
           },
           {
@@ -823,10 +831,10 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_019334ecf4288f4d8eb1703d7cae1405325b5acaafe7c30efec4dac7a671fc7a",
+              "exchange": "art_163a406b64378a83b7593c8f6b409aa2afa33c580f2f5a6ecf35b3623fa5c47d",
               "digest": {
                 "context_hash": "1b65f58d9aadcc5257b90f00f60a434a",
-                "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+                "tools_hash": "cb771ea63b179960c8846f093557cbe3",
                 "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
                 "items": {
                   "history": 2,
@@ -834,7 +842,7 @@
                   "pending": 1,
                   "total": 4
                 },
-                "chars": 7985,
+                "chars": 8754,
                 "tools": [
                   "get_time",
                   "spawn",
@@ -851,6 +859,7 @@
                   "remember",
                   "forget",
                   "recall",
+                  "attach",
                   "note"
                 ],
                 "tool_schemas": [
@@ -869,6 +878,7 @@
                   "586116d509af3c65",
                   "cafcfe6a23f2d30a",
                   "cafcfe6a23f2d30a",
+                  "88ce697038f07fbd",
                   "f3a1e2d34406faeb"
                 ],
                 "candidates": [
@@ -913,13 +923,13 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_019334ecf4288f4d8eb1703d7cae1405325b5acaafe7c30efec4dac7a671fc7a"
+              "exchange": "art_163a406b64378a83b7593c8f6b409aa2afa33c580f2f5a6ecf35b3623fa5c47d"
             }
           ]
         },
         "digest": {
           "context_hash": "1b65f58d9aadcc5257b90f00f60a434a",
-          "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+          "tools_hash": "cb771ea63b179960c8846f093557cbe3",
           "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
           "items": {
             "history": 2,
@@ -927,7 +937,7 @@
             "pending": 1,
             "total": 4
           },
-          "chars": 7985,
+          "chars": 8754,
           "tools": [
             "get_time",
             "spawn",
@@ -944,6 +954,7 @@
             "remember",
             "forget",
             "recall",
+            "attach",
             "note"
           ],
           "tool_schemas": [
@@ -962,6 +973,7 @@
             "586116d509af3c65",
             "cafcfe6a23f2d30a",
             "cafcfe6a23f2d30a",
+            "88ce697038f07fbd",
             "f3a1e2d34406faeb"
           ],
           "candidates": [
@@ -1117,10 +1129,10 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_fd2a659f8845796fd424376af9d0bd3527d73b85dd1b8d95057a640191a4d763",
+              "exchange": "art_6936b050330d5f52f06bc77d7288677652b2658edb826fa9c18a4e45bc8477d1",
               "digest": {
                 "context_hash": "eaaa0c57014109c53986d3deb3739394",
-                "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+                "tools_hash": "cb771ea63b179960c8846f093557cbe3",
                 "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
                 "items": {
                   "history": 4,
@@ -1128,7 +1140,7 @@
                   "pending": 1,
                   "total": 6
                 },
-                "chars": 8017,
+                "chars": 8786,
                 "tools": [
                   "get_time",
                   "spawn",
@@ -1145,6 +1157,7 @@
                   "remember",
                   "forget",
                   "recall",
+                  "attach",
                   "note"
                 ],
                 "tool_schemas": [
@@ -1163,6 +1176,7 @@
                   "586116d509af3c65",
                   "cafcfe6a23f2d30a",
                   "cafcfe6a23f2d30a",
+                  "88ce697038f07fbd",
                   "f3a1e2d34406faeb"
                 ],
                 "candidates": [
@@ -1228,13 +1242,13 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_fd2a659f8845796fd424376af9d0bd3527d73b85dd1b8d95057a640191a4d763"
+              "exchange": "art_6936b050330d5f52f06bc77d7288677652b2658edb826fa9c18a4e45bc8477d1"
             }
           ]
         },
         "digest": {
           "context_hash": "eaaa0c57014109c53986d3deb3739394",
-          "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+          "tools_hash": "cb771ea63b179960c8846f093557cbe3",
           "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
           "items": {
             "history": 4,
@@ -1242,7 +1256,7 @@
             "pending": 1,
             "total": 6
           },
-          "chars": 8017,
+          "chars": 8786,
           "tools": [
             "get_time",
             "spawn",
@@ -1259,6 +1273,7 @@
             "remember",
             "forget",
             "recall",
+            "attach",
             "note"
           ],
           "tool_schemas": [
@@ -1277,6 +1292,7 @@
             "586116d509af3c65",
             "cafcfe6a23f2d30a",
             "cafcfe6a23f2d30a",
+            "88ce697038f07fbd",
             "f3a1e2d34406faeb"
           ],
           "candidates": [
@@ -1690,10 +1706,10 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_4d7a8a6e2d55b9176110fd889613f3f1f483433a981347c1a3310175bcf97c61",
+              "exchange": "art_30bf2433810b19478f6527501b7fb161af99ca28bbed840761a6ec19d9d7a0dc",
               "digest": {
                 "context_hash": "6c967bf991c1416c94decbaf990f5d6f",
-                "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+                "tools_hash": "cb771ea63b179960c8846f093557cbe3",
                 "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
                 "items": {
                   "history": 4,
@@ -1701,7 +1717,7 @@
                   "pending": 0,
                   "total": 15
                 },
-                "chars": 8830,
+                "chars": 9599,
                 "tools": [
                   "get_time",
                   "spawn",
@@ -1718,6 +1734,7 @@
                   "remember",
                   "forget",
                   "recall",
+                  "attach",
                   "note"
                 ],
                 "tool_schemas": [
@@ -1736,6 +1753,7 @@
                   "586116d509af3c65",
                   "cafcfe6a23f2d30a",
                   "cafcfe6a23f2d30a",
+                  "88ce697038f07fbd",
                   "f3a1e2d34406faeb"
                 ],
                 "candidates": [
@@ -1779,13 +1797,13 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_4d7a8a6e2d55b9176110fd889613f3f1f483433a981347c1a3310175bcf97c61"
+              "exchange": "art_30bf2433810b19478f6527501b7fb161af99ca28bbed840761a6ec19d9d7a0dc"
             }
           ]
         },
         "digest": {
           "context_hash": "6c967bf991c1416c94decbaf990f5d6f",
-          "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+          "tools_hash": "cb771ea63b179960c8846f093557cbe3",
           "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
           "items": {
             "history": 4,
@@ -1793,7 +1811,7 @@
             "pending": 0,
             "total": 15
           },
-          "chars": 8830,
+          "chars": 9599,
           "tools": [
             "get_time",
             "spawn",
@@ -1810,6 +1828,7 @@
             "remember",
             "forget",
             "recall",
+            "attach",
             "note"
           ],
           "tool_schemas": [
@@ -1828,6 +1847,7 @@
             "586116d509af3c65",
             "cafcfe6a23f2d30a",
             "cafcfe6a23f2d30a",
+            "88ce697038f07fbd",
             "f3a1e2d34406faeb"
           ],
           "candidates": [
@@ -2241,10 +2261,10 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_6f46310aac264472aec8eae51fc807da7e5eda359ff9b4cca2b93aa9905f25a8",
+              "exchange": "art_51a18caa3a52b116c593c58a1d4418cf7459244d143c26640c91b8be17d98ab5",
               "digest": {
                 "context_hash": "fcd7eb6e9f475d6afe0ef02957e04f40",
-                "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+                "tools_hash": "cb771ea63b179960c8846f093557cbe3",
                 "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
                 "items": {
                   "history": 14,
@@ -2252,7 +2272,7 @@
                   "pending": 1,
                   "total": 17
                 },
-                "chars": 8916,
+                "chars": 9685,
                 "tools": [
                   "get_time",
                   "spawn",
@@ -2269,6 +2289,7 @@
                   "remember",
                   "forget",
                   "recall",
+                  "attach",
                   "note"
                 ],
                 "tool_schemas": [
@@ -2287,6 +2308,7 @@
                   "586116d509af3c65",
                   "cafcfe6a23f2d30a",
                   "cafcfe6a23f2d30a",
+                  "88ce697038f07fbd",
                   "f3a1e2d34406faeb"
                 ],
                 "candidates": [
@@ -2332,13 +2354,13 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_6f46310aac264472aec8eae51fc807da7e5eda359ff9b4cca2b93aa9905f25a8"
+              "exchange": "art_51a18caa3a52b116c593c58a1d4418cf7459244d143c26640c91b8be17d98ab5"
             }
           ]
         },
         "digest": {
           "context_hash": "fcd7eb6e9f475d6afe0ef02957e04f40",
-          "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+          "tools_hash": "cb771ea63b179960c8846f093557cbe3",
           "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
           "items": {
             "history": 14,
@@ -2346,7 +2368,7 @@
             "pending": 1,
             "total": 17
           },
-          "chars": 8916,
+          "chars": 9685,
           "tools": [
             "get_time",
             "spawn",
@@ -2363,6 +2385,7 @@
             "remember",
             "forget",
             "recall",
+            "attach",
             "note"
           ],
           "tool_schemas": [
@@ -2381,6 +2404,7 @@
             "586116d509af3c65",
             "cafcfe6a23f2d30a",
             "cafcfe6a23f2d30a",
+            "88ce697038f07fbd",
             "f3a1e2d34406faeb"
           ],
           "candidates": [
@@ -2575,10 +2599,10 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_9f93048e4ffddfbfe03f4a9c46d455c456af312216d302e8d8e7b8dc5512c21a",
+              "exchange": "art_771a2f7d71ade271ecf952e6c74df5e4d74ce92eb1652771d1a750a1dc1e6607",
               "digest": {
                 "context_hash": "f2162e051fae712c03af0bfe58645d45",
-                "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+                "tools_hash": "cb771ea63b179960c8846f093557cbe3",
                 "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
                 "items": {
                   "history": 14,
@@ -2586,7 +2610,7 @@
                   "pending": 0,
                   "total": 20
                 },
-                "chars": 9205,
+                "chars": 9974,
                 "tools": [
                   "get_time",
                   "spawn",
@@ -2603,6 +2627,7 @@
                   "remember",
                   "forget",
                   "recall",
+                  "attach",
                   "note"
                 ],
                 "tool_schemas": [
@@ -2621,6 +2646,7 @@
                   "586116d509af3c65",
                   "cafcfe6a23f2d30a",
                   "cafcfe6a23f2d30a",
+                  "88ce697038f07fbd",
                   "f3a1e2d34406faeb"
                 ],
                 "candidates": [
@@ -2664,13 +2690,13 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_9f93048e4ffddfbfe03f4a9c46d455c456af312216d302e8d8e7b8dc5512c21a"
+              "exchange": "art_771a2f7d71ade271ecf952e6c74df5e4d74ce92eb1652771d1a750a1dc1e6607"
             }
           ]
         },
         "digest": {
           "context_hash": "f2162e051fae712c03af0bfe58645d45",
-          "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+          "tools_hash": "cb771ea63b179960c8846f093557cbe3",
           "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
           "items": {
             "history": 14,
@@ -2678,7 +2704,7 @@
             "pending": 0,
             "total": 20
           },
-          "chars": 9205,
+          "chars": 9974,
           "tools": [
             "get_time",
             "spawn",
@@ -2695,6 +2721,7 @@
             "remember",
             "forget",
             "recall",
+            "attach",
             "note"
           ],
           "tool_schemas": [
@@ -2713,6 +2740,7 @@
             "586116d509af3c65",
             "cafcfe6a23f2d30a",
             "cafcfe6a23f2d30a",
+            "88ce697038f07fbd",
             "f3a1e2d34406faeb"
           ],
           "candidates": [
@@ -3240,10 +3268,10 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_76b3bb9daa00c843cbe76058641a5db83c30e92ecf9aae65abee6cf4d282f1dd",
+              "exchange": "art_bb8daec55353f17520b344f4d2474d26bad720c611caef8a534d1fde40d0348c",
               "digest": {
                 "context_hash": "3aed64587e568fc0b1fcda44b4266178",
-                "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+                "tools_hash": "cb771ea63b179960c8846f093557cbe3",
                 "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
                 "items": {
                   "history": 19,
@@ -3251,7 +3279,7 @@
                   "pending": 1,
                   "total": 23
                 },
-                "chars": 9400,
+                "chars": 10169,
                 "tools": [
                   "get_time",
                   "spawn",
@@ -3268,6 +3296,7 @@
                   "remember",
                   "forget",
                   "recall",
+                  "attach",
                   "note"
                 ],
                 "tool_schemas": [
@@ -3286,6 +3315,7 @@
                   "586116d509af3c65",
                   "cafcfe6a23f2d30a",
                   "cafcfe6a23f2d30a",
+                  "88ce697038f07fbd",
                   "f3a1e2d34406faeb"
                 ],
                 "candidates": [
@@ -3331,13 +3361,13 @@
                 "reasoning_micros": 0,
                 "source": "fixtures"
               },
-              "exchange": "art_76b3bb9daa00c843cbe76058641a5db83c30e92ecf9aae65abee6cf4d282f1dd"
+              "exchange": "art_bb8daec55353f17520b344f4d2474d26bad720c611caef8a534d1fde40d0348c"
             }
           ]
         },
         "digest": {
           "context_hash": "3aed64587e568fc0b1fcda44b4266178",
-          "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+          "tools_hash": "cb771ea63b179960c8846f093557cbe3",
           "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
           "items": {
             "history": 19,
@@ -3345,7 +3375,7 @@
             "pending": 1,
             "total": 23
           },
-          "chars": 9400,
+          "chars": 10169,
           "tools": [
             "get_time",
             "spawn",
@@ -3362,6 +3392,7 @@
             "remember",
             "forget",
             "recall",
+            "attach",
             "note"
           ],
           "tool_schemas": [
@@ -3380,6 +3411,7 @@
             "586116d509af3c65",
             "cafcfe6a23f2d30a",
             "cafcfe6a23f2d30a",
+            "88ce697038f07fbd",
             "f3a1e2d34406faeb"
           ],
           "candidates": [
@@ -3561,17 +3593,17 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_fbbfb6d6c00c33ec1be814b237bb7496cf029d46a5ec7c3dd1efb206e41f86aa",
+            "exchange": "art_5c930b5040791f3a324b9f62b6f3f2bbc2cb1d34cf8665e5cd22b8e0097e1fd2",
             "digest": {
               "context_hash": "36cb279145f4f39e20edd1629ede478c",
-              "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+              "tools_hash": "cb771ea63b179960c8846f093557cbe3",
               "items": {
                 "history": 0,
                 "journal": 0,
                 "pending": 1,
                 "total": 2
               },
-              "chars": 7967,
+              "chars": 8736,
               "tools": [
                 "get_time",
                 "spawn",
@@ -3588,6 +3620,7 @@
                 "remember",
                 "forget",
                 "recall",
+                "attach",
                 "note"
               ],
               "tool_schemas": [
@@ -3606,6 +3639,7 @@
                 "586116d509af3c65",
                 "cafcfe6a23f2d30a",
                 "cafcfe6a23f2d30a",
+                "88ce697038f07fbd",
                 "f3a1e2d34406faeb"
               ],
               "candidates": [
@@ -3650,20 +3684,20 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_fbbfb6d6c00c33ec1be814b237bb7496cf029d46a5ec7c3dd1efb206e41f86aa"
+            "exchange": "art_5c930b5040791f3a324b9f62b6f3f2bbc2cb1d34cf8665e5cd22b8e0097e1fd2"
           }
         ]
       },
       "digest": {
         "context_hash": "36cb279145f4f39e20edd1629ede478c",
-        "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+        "tools_hash": "cb771ea63b179960c8846f093557cbe3",
         "items": {
           "history": 0,
           "journal": 0,
           "pending": 1,
           "total": 2
         },
-        "chars": 7967,
+        "chars": 8736,
         "tools": [
           "get_time",
           "spawn",
@@ -3680,6 +3714,7 @@
           "remember",
           "forget",
           "recall",
+          "attach",
           "note"
         ],
         "tool_schemas": [
@@ -3698,6 +3733,7 @@
           "586116d509af3c65",
           "cafcfe6a23f2d30a",
           "cafcfe6a23f2d30a",
+          "88ce697038f07fbd",
           "f3a1e2d34406faeb"
         ],
         "candidates": [
@@ -3772,12 +3808,16 @@
                 "schema_hash": "cafcfe6a23f2d30a"
               },
               {
+                "name": "attach",
+                "schema_hash": "88ce697038f07fbd"
+              },
+              {
                 "name": "note",
                 "schema_hash": "f3a1e2d34406faeb"
               }
             ],
             "removed": [],
-            "hash": "428c651f6a5fcfa6d00062e971b1f899"
+            "hash": "cb771ea63b179960c8846f093557cbe3"
           }
         },
         {
@@ -3867,10 +3907,10 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_019334ecf4288f4d8eb1703d7cae1405325b5acaafe7c30efec4dac7a671fc7a",
+            "exchange": "art_163a406b64378a83b7593c8f6b409aa2afa33c580f2f5a6ecf35b3623fa5c47d",
             "digest": {
               "context_hash": "1b65f58d9aadcc5257b90f00f60a434a",
-              "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+              "tools_hash": "cb771ea63b179960c8846f093557cbe3",
               "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
               "items": {
                 "history": 2,
@@ -3878,7 +3918,7 @@
                 "pending": 1,
                 "total": 4
               },
-              "chars": 7985,
+              "chars": 8754,
               "tools": [
                 "get_time",
                 "spawn",
@@ -3895,6 +3935,7 @@
                 "remember",
                 "forget",
                 "recall",
+                "attach",
                 "note"
               ],
               "tool_schemas": [
@@ -3913,6 +3954,7 @@
                 "586116d509af3c65",
                 "cafcfe6a23f2d30a",
                 "cafcfe6a23f2d30a",
+                "88ce697038f07fbd",
                 "f3a1e2d34406faeb"
               ],
               "candidates": [
@@ -3957,13 +3999,13 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_019334ecf4288f4d8eb1703d7cae1405325b5acaafe7c30efec4dac7a671fc7a"
+            "exchange": "art_163a406b64378a83b7593c8f6b409aa2afa33c580f2f5a6ecf35b3623fa5c47d"
           }
         ]
       },
       "digest": {
         "context_hash": "1b65f58d9aadcc5257b90f00f60a434a",
-        "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+        "tools_hash": "cb771ea63b179960c8846f093557cbe3",
         "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
         "items": {
           "history": 2,
@@ -3971,7 +4013,7 @@
           "pending": 1,
           "total": 4
         },
-        "chars": 7985,
+        "chars": 8754,
         "tools": [
           "get_time",
           "spawn",
@@ -3988,6 +4030,7 @@
           "remember",
           "forget",
           "recall",
+          "attach",
           "note"
         ],
         "tool_schemas": [
@@ -4006,6 +4049,7 @@
           "586116d509af3c65",
           "cafcfe6a23f2d30a",
           "cafcfe6a23f2d30a",
+          "88ce697038f07fbd",
           "f3a1e2d34406faeb"
         ],
         "candidates": [
@@ -4101,10 +4145,10 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_fd2a659f8845796fd424376af9d0bd3527d73b85dd1b8d95057a640191a4d763",
+            "exchange": "art_6936b050330d5f52f06bc77d7288677652b2658edb826fa9c18a4e45bc8477d1",
             "digest": {
               "context_hash": "eaaa0c57014109c53986d3deb3739394",
-              "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+              "tools_hash": "cb771ea63b179960c8846f093557cbe3",
               "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
               "items": {
                 "history": 4,
@@ -4112,7 +4156,7 @@
                 "pending": 1,
                 "total": 6
               },
-              "chars": 8017,
+              "chars": 8786,
               "tools": [
                 "get_time",
                 "spawn",
@@ -4129,6 +4173,7 @@
                 "remember",
                 "forget",
                 "recall",
+                "attach",
                 "note"
               ],
               "tool_schemas": [
@@ -4147,6 +4192,7 @@
                 "586116d509af3c65",
                 "cafcfe6a23f2d30a",
                 "cafcfe6a23f2d30a",
+                "88ce697038f07fbd",
                 "f3a1e2d34406faeb"
               ],
               "candidates": [
@@ -4212,13 +4258,13 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_fd2a659f8845796fd424376af9d0bd3527d73b85dd1b8d95057a640191a4d763"
+            "exchange": "art_6936b050330d5f52f06bc77d7288677652b2658edb826fa9c18a4e45bc8477d1"
           }
         ]
       },
       "digest": {
         "context_hash": "eaaa0c57014109c53986d3deb3739394",
-        "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+        "tools_hash": "cb771ea63b179960c8846f093557cbe3",
         "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
         "items": {
           "history": 4,
@@ -4226,7 +4272,7 @@
           "pending": 1,
           "total": 6
         },
-        "chars": 8017,
+        "chars": 8786,
         "tools": [
           "get_time",
           "spawn",
@@ -4243,6 +4289,7 @@
           "remember",
           "forget",
           "recall",
+          "attach",
           "note"
         ],
         "tool_schemas": [
@@ -4261,6 +4308,7 @@
           "586116d509af3c65",
           "cafcfe6a23f2d30a",
           "cafcfe6a23f2d30a",
+          "88ce697038f07fbd",
           "f3a1e2d34406faeb"
         ],
         "candidates": [
@@ -4569,10 +4617,10 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_4d7a8a6e2d55b9176110fd889613f3f1f483433a981347c1a3310175bcf97c61",
+            "exchange": "art_30bf2433810b19478f6527501b7fb161af99ca28bbed840761a6ec19d9d7a0dc",
             "digest": {
               "context_hash": "6c967bf991c1416c94decbaf990f5d6f",
-              "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+              "tools_hash": "cb771ea63b179960c8846f093557cbe3",
               "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
               "items": {
                 "history": 4,
@@ -4580,7 +4628,7 @@
                 "pending": 0,
                 "total": 15
               },
-              "chars": 8830,
+              "chars": 9599,
               "tools": [
                 "get_time",
                 "spawn",
@@ -4597,6 +4645,7 @@
                 "remember",
                 "forget",
                 "recall",
+                "attach",
                 "note"
               ],
               "tool_schemas": [
@@ -4615,6 +4664,7 @@
                 "586116d509af3c65",
                 "cafcfe6a23f2d30a",
                 "cafcfe6a23f2d30a",
+                "88ce697038f07fbd",
                 "f3a1e2d34406faeb"
               ],
               "candidates": [
@@ -4658,13 +4708,13 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_4d7a8a6e2d55b9176110fd889613f3f1f483433a981347c1a3310175bcf97c61"
+            "exchange": "art_30bf2433810b19478f6527501b7fb161af99ca28bbed840761a6ec19d9d7a0dc"
           }
         ]
       },
       "digest": {
         "context_hash": "6c967bf991c1416c94decbaf990f5d6f",
-        "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+        "tools_hash": "cb771ea63b179960c8846f093557cbe3",
         "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
         "items": {
           "history": 4,
@@ -4672,7 +4722,7 @@
           "pending": 0,
           "total": 15
         },
-        "chars": 8830,
+        "chars": 9599,
         "tools": [
           "get_time",
           "spawn",
@@ -4689,6 +4739,7 @@
           "remember",
           "forget",
           "recall",
+          "attach",
           "note"
         ],
         "tool_schemas": [
@@ -4707,6 +4758,7 @@
           "586116d509af3c65",
           "cafcfe6a23f2d30a",
           "cafcfe6a23f2d30a",
+          "88ce697038f07fbd",
           "f3a1e2d34406faeb"
         ],
         "candidates": [
@@ -4904,10 +4956,10 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_6f46310aac264472aec8eae51fc807da7e5eda359ff9b4cca2b93aa9905f25a8",
+            "exchange": "art_51a18caa3a52b116c593c58a1d4418cf7459244d143c26640c91b8be17d98ab5",
             "digest": {
               "context_hash": "fcd7eb6e9f475d6afe0ef02957e04f40",
-              "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+              "tools_hash": "cb771ea63b179960c8846f093557cbe3",
               "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
               "items": {
                 "history": 14,
@@ -4915,7 +4967,7 @@
                 "pending": 1,
                 "total": 17
               },
-              "chars": 8916,
+              "chars": 9685,
               "tools": [
                 "get_time",
                 "spawn",
@@ -4932,6 +4984,7 @@
                 "remember",
                 "forget",
                 "recall",
+                "attach",
                 "note"
               ],
               "tool_schemas": [
@@ -4950,6 +5003,7 @@
                 "586116d509af3c65",
                 "cafcfe6a23f2d30a",
                 "cafcfe6a23f2d30a",
+                "88ce697038f07fbd",
                 "f3a1e2d34406faeb"
               ],
               "candidates": [
@@ -4995,13 +5049,13 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_6f46310aac264472aec8eae51fc807da7e5eda359ff9b4cca2b93aa9905f25a8"
+            "exchange": "art_51a18caa3a52b116c593c58a1d4418cf7459244d143c26640c91b8be17d98ab5"
           }
         ]
       },
       "digest": {
         "context_hash": "fcd7eb6e9f475d6afe0ef02957e04f40",
-        "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+        "tools_hash": "cb771ea63b179960c8846f093557cbe3",
         "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
         "items": {
           "history": 14,
@@ -5009,7 +5063,7 @@
           "pending": 1,
           "total": 17
         },
-        "chars": 8916,
+        "chars": 9685,
         "tools": [
           "get_time",
           "spawn",
@@ -5026,6 +5080,7 @@
           "remember",
           "forget",
           "recall",
+          "attach",
           "note"
         ],
         "tool_schemas": [
@@ -5044,6 +5099,7 @@
           "586116d509af3c65",
           "cafcfe6a23f2d30a",
           "cafcfe6a23f2d30a",
+          "88ce697038f07fbd",
           "f3a1e2d34406faeb"
         ],
         "candidates": [
@@ -5185,10 +5241,10 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_9f93048e4ffddfbfe03f4a9c46d455c456af312216d302e8d8e7b8dc5512c21a",
+            "exchange": "art_771a2f7d71ade271ecf952e6c74df5e4d74ce92eb1652771d1a750a1dc1e6607",
             "digest": {
               "context_hash": "f2162e051fae712c03af0bfe58645d45",
-              "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+              "tools_hash": "cb771ea63b179960c8846f093557cbe3",
               "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
               "items": {
                 "history": 14,
@@ -5196,7 +5252,7 @@
                 "pending": 0,
                 "total": 20
               },
-              "chars": 9205,
+              "chars": 9974,
               "tools": [
                 "get_time",
                 "spawn",
@@ -5213,6 +5269,7 @@
                 "remember",
                 "forget",
                 "recall",
+                "attach",
                 "note"
               ],
               "tool_schemas": [
@@ -5231,6 +5288,7 @@
                 "586116d509af3c65",
                 "cafcfe6a23f2d30a",
                 "cafcfe6a23f2d30a",
+                "88ce697038f07fbd",
                 "f3a1e2d34406faeb"
               ],
               "candidates": [
@@ -5274,13 +5332,13 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_9f93048e4ffddfbfe03f4a9c46d455c456af312216d302e8d8e7b8dc5512c21a"
+            "exchange": "art_771a2f7d71ade271ecf952e6c74df5e4d74ce92eb1652771d1a750a1dc1e6607"
           }
         ]
       },
       "digest": {
         "context_hash": "f2162e051fae712c03af0bfe58645d45",
-        "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+        "tools_hash": "cb771ea63b179960c8846f093557cbe3",
         "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
         "items": {
           "history": 14,
@@ -5288,7 +5346,7 @@
           "pending": 0,
           "total": 20
         },
-        "chars": 9205,
+        "chars": 9974,
         "tools": [
           "get_time",
           "spawn",
@@ -5305,6 +5363,7 @@
           "remember",
           "forget",
           "recall",
+          "attach",
           "note"
         ],
         "tool_schemas": [
@@ -5323,6 +5382,7 @@
           "586116d509af3c65",
           "cafcfe6a23f2d30a",
           "cafcfe6a23f2d30a",
+          "88ce697038f07fbd",
           "f3a1e2d34406faeb"
         ],
         "candidates": [
@@ -5712,10 +5772,10 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_76b3bb9daa00c843cbe76058641a5db83c30e92ecf9aae65abee6cf4d282f1dd",
+            "exchange": "art_bb8daec55353f17520b344f4d2474d26bad720c611caef8a534d1fde40d0348c",
             "digest": {
               "context_hash": "3aed64587e568fc0b1fcda44b4266178",
-              "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+              "tools_hash": "cb771ea63b179960c8846f093557cbe3",
               "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
               "items": {
                 "history": 19,
@@ -5723,7 +5783,7 @@
                 "pending": 1,
                 "total": 23
               },
-              "chars": 9400,
+              "chars": 10169,
               "tools": [
                 "get_time",
                 "spawn",
@@ -5740,6 +5800,7 @@
                 "remember",
                 "forget",
                 "recall",
+                "attach",
                 "note"
               ],
               "tool_schemas": [
@@ -5758,6 +5819,7 @@
                 "586116d509af3c65",
                 "cafcfe6a23f2d30a",
                 "cafcfe6a23f2d30a",
+                "88ce697038f07fbd",
                 "f3a1e2d34406faeb"
               ],
               "candidates": [
@@ -5803,13 +5865,13 @@
               "reasoning_micros": 0,
               "source": "fixtures"
             },
-            "exchange": "art_76b3bb9daa00c843cbe76058641a5db83c30e92ecf9aae65abee6cf4d282f1dd"
+            "exchange": "art_bb8daec55353f17520b344f4d2474d26bad720c611caef8a534d1fde40d0348c"
           }
         ]
       },
       "digest": {
         "context_hash": "3aed64587e568fc0b1fcda44b4266178",
-        "tools_hash": "428c651f6a5fcfa6d00062e971b1f899",
+        "tools_hash": "cb771ea63b179960c8846f093557cbe3",
         "prefix_hash": "edcb0d697fbaed15b46a74d2de1183f4",
         "items": {
           "history": 19,
@@ -5817,7 +5879,7 @@
           "pending": 1,
           "total": 23
         },
-        "chars": 9400,
+        "chars": 10169,
         "tools": [
           "get_time",
           "spawn",
@@ -5834,6 +5896,7 @@
           "remember",
           "forget",
           "recall",
+          "attach",
           "note"
         ],
         "tool_schemas": [
@@ -5852,6 +5915,7 @@
           "586116d509af3c65",
           "cafcfe6a23f2d30a",
           "cafcfe6a23f2d30a",
+          "88ce697038f07fbd",
           "f3a1e2d34406faeb"
         ],
         "candidates": [

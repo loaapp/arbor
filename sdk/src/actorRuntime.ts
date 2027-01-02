@@ -6,6 +6,7 @@
 import { agentName } from './agent';
 import type { ActorCtx, ActorDef, ActorMessage, ChildHandle, LedgerEntry, LedgerReader, Sender, SubscribeSource, Via } from './actor';
 import type { Bundle } from './bundle';
+import { attachOf } from './attach';
 import { effectKey, emitForNobodyKey, emitWire } from './emit';
 import { isRelayDef, ownRelayEcho } from './relay';
 import { inboxOf } from './inbox';
@@ -280,6 +281,7 @@ function actorCtx(bundle: Bundle, host: Host, session: SessionInfo, info: AgentI
     emit(type, body, opts) {
       effect('emit', emitWire(type, body, opts));
     },
+    attach: attachOf(call as never),
     async call(name, fn, opts) {
       if (typeof name !== 'string' || name.trim() === '') throw new Error('call(name, fn): name the call');
       if (typeof fn !== 'function') throw new Error('call(name, fn): fn is the call to record');

@@ -217,6 +217,31 @@ func (s *ArtifactStore) SetDescription(_ context.Context, sessionID, ref, descri
 	return s.writeMeta(a)
 }
 
+// Offer is domain.ArtifactStore.Offer: the record is rewritten whole by a
+// rename, so a reader sees it offered or not, and the bytes are not touched.
+func (s *ArtifactStore) Offer(ctx context.Context, sessionID, ref string) error {
+	if err := domain.ValidateArtifactOffer(sessionID, ref); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return domain.Unavailable("artifact offer canceled", err)
+	}
+	if err := errors.Join(safe(sessionID), safe(ref)); err != nil {
+		return domain.NotFound("artifact", sessionID+"/"+ref)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, err := s.readMeta(sessionID, ref)
+	if err != nil {
+		return err
+	}
+	if a.Offered {
+		return nil
+	}
+	a.Offered = true
+	return s.writeMeta(a)
+}
+
 func (s *ArtifactStore) List(_ context.Context, sessionID string) ([]domain.Artifact, error) {
 	if err := safe(sessionID); err != nil {
 		return nil, nil
