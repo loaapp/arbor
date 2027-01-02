@@ -129,6 +129,12 @@ type App struct {
 	// WithContentKeySource and WithContentCipher, nil when not given.
 	ContentKeySource domain.KeySource
 	ContentCipher    domain.ContentCipher
+	// Retriever is the search backend WithRetriever gave the node, nil when
+	// none was given (the modules' built-in retriever is their own chunk
+	// table); Fuser is what merges a hybrid search's lists (WithFuser, else
+	// domain.DefaultFuser(): reciprocal rank fusion).
+	Retriever domain.Retriever
+	Fuser     domain.Fuser
 	// PII is the PII detector the node asks about control fields before it
 	// stores them in clear (WithPIIDetector, else --pii-detector's);
 	// domain.NoPII when there is none.
@@ -438,6 +444,8 @@ type Deps struct {
 	ToolPricer           price.ToolPricer                     // asked before the live sheet and the built-in rates
 	ToolSources          []loop.ToolSource                    // offered beside the tools file's registry
 	ToolSearcher         domain.ToolSearcher                  // ranks tools for tool_search (progressive loading); nil = tools.Lexical
+	Retriever            domain.Retriever                     // the search backend of search by meaning (WithRetriever); nil = the modules' built-in one
+	Fuser                domain.Fuser                         // merges a hybrid search's lists (WithFuser); nil = domain.DefaultFuser()
 	SignInURL            string                               // the sign-in page the option names (WithSignInURL), beside Config.SignInURL
 	AuthCookies          []httpapi.AuthCookie                 // the cookies the option names (WithAuthCookie, once each call), after Config.AuthCookies
 	Authenticators       []domain.Authenticator               // added to the chain Config.Auth names, after users (WithAuthenticator)
@@ -913,9 +921,13 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	}
 	settingsWalk = settingsWalk.WithEnvRefs(envRefs).WithCredentialRules(deps.credentialSources)
 	modules := newModuleHost(registry, stores.Coord, clock, logger, tel.Tracer("arbor.module"))
+	fuser := deps.Fuser
+	if fuser == nil {
+		fuser = domain.DefaultFuser()
+	}
 	deps.resources = modules
 	lifecycle := newSpendRecorder(modules, stores.Coord, usecase.Archives{Artifacts: stores.Artifacts, Codec: archive.Codec{}}, stores.Catalog, logger)
-	a := &App{Cfg: cfg, Telemetry: tel, Traces: traces, Cipher: cipher, ContentKeySource: deps.ContentKeySource, ContentCipher: deps.ContentCipher, Content: content.cipher, PII: pii, Warnings: warnings, SecretPlane: secretPlane, Secrets: secretChain, Clock: clock, IDs: ids, Stores: stores, Opened: opened, Issuer: issuer, OutsideIssuer: outsideIssuer, Modules: registry, Settings: settingsWalk, Memory: mem, Outbound: outbound,
+	a := &App{Cfg: cfg, Telemetry: tel, Traces: traces, Cipher: cipher, ContentKeySource: deps.ContentKeySource, ContentCipher: deps.ContentCipher, Content: content.cipher, PII: pii, Retriever: deps.Retriever, Fuser: fuser, Warnings: warnings, SecretPlane: secretPlane, Secrets: secretChain, Clock: clock, IDs: ids, Stores: stores, Opened: opened, Issuer: issuer, OutsideIssuer: outsideIssuer, Modules: registry, Settings: settingsWalk, Memory: mem, Outbound: outbound,
 		Schedules: scheds, ScheduleSource: scheduleSource, Quality: qualityMod, Coding: codingMod, Connections: connMod, Credentials: deps.credentials, Chaos: chaos, random: deps.Random, timers: timers}
 	// The token source (docs/2026-11-11-design-identity.md §9): with an outside issuer
 	// and the principal the fleet signs as; it fetches nothing until a
