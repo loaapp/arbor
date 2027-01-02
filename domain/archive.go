@@ -72,6 +72,29 @@ type Archive struct {
 	// session's home in the blob store kept (StateDocument), so an import
 	// restores a step's state with its rows.
 	States []StateDoc
+	// Blobs are the files its rows name (docs/2026-12-26-design-attachments.md
+	// §12, Q8): an attachment a message carries, the text a converter made
+	// of it, a stored tool result, a file an actor offered, each with its
+	// record and its bytes in the clear (a sealed node opens them to write
+	// and seals them again, under the importing session's scope, to read).
+	// Only an export carries them (usecase.ArchiveFile): the file a session
+	// is archived to holds none, its blobs staying beside it in the
+	// session's home until the purge.
+	Blobs []BlobDoc
+}
+
+// BlobDoc is one blob as an archive carries it: its ref and record as the
+// blob store holds them, and its bytes. Ref is the name the session's rows
+// use; an import checks the bytes are the file it names (the digest of the
+// archive's scope) and refuses the archive if they are not.
+type BlobDoc struct {
+	Ref         string    `json:"ref"`
+	Mime        string    `json:"mime"`
+	Description string    `json:"description,omitempty"`
+	CreatedBy   string    `json:"created_by,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	Offered     bool      `json:"offered,omitempty"`
+	Data        []byte    `json:"data"`
 }
 
 // StateDoc is one state document as an archive holds it: the hash its

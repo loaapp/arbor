@@ -720,8 +720,12 @@ type ResidueCmd struct {
 	App, Partition string
 	Sessions       []string // sessions purged, and a partition's imports erased with it
 	Actors         []string // the actors of a purge (PurgeSessionResult.Actors); none for an erase
-	Limit          int      // the budget in rows read (0: DefaultCheckBudget)
-	After          string
+	// Subject is the person of a participant's erase: the sessions are then
+	// the ones alive (EraseParticipantResult.Sessions) and the check looks
+	// for the files that person made, and for nothing else of them.
+	Subject string
+	Limit   int // the budget in rows read (0: DefaultCheckBudget)
+	After   string
 }
 
 // residueCursor is where a paged residue check stands: the index of the next
@@ -804,6 +808,27 @@ func (u *ConsistencyCheck) DoResidue(ctx context.Context, cmd ResidueCmd) (Check
 		id := cmd.Sessions[cur.I]
 		cur.I++
 		run.read++
+		if cmd.Subject != "" {
+			// a participant's erase leaves the sessions standing: what is left
+			// of the person is the files they made there, and nothing else
+			if u.Blobs != nil {
+				arts, err := u.Blobs.List(ctx, id)
+				if err != nil {
+					return CheckAnswer{}, err
+				}
+				run.read += len(arts)
+				var mine []domain.Artifact
+				for _, a := range arts {
+					if a.CreatedBy == cmd.Subject {
+						mine = append(mine, a)
+					}
+				}
+				if len(mine) > 0 {
+					add(id, "residue.participant_blob", "%d files made by the erased participant are still in the session's home (first: %s)", len(mine), mine[0].Ref)
+				}
+			}
+			continue
+		}
 		if _, err := u.Coord.GetSession(ctx, id); err == nil {
 			add(id, "residue.session", "the session's row is still there")
 		} else if !domain.IsGone(err) {

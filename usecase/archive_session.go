@@ -67,6 +67,10 @@ type ArchiveSession struct {
 type ArchiveSessionResult struct {
 	Archived bool
 	Archive  domain.SessionArchive
+	// Attachments is how many files stay in the session's home beside the
+	// archive file until the purge (the files its rows name; the platform's
+	// own records are not counted).
+	Attachments int
 }
 
 // archiveAttempts bounds how many times one call reads the session again
@@ -116,6 +120,7 @@ func (u ArchiveSession) do(ctx context.Context, c domain.Caller, sessionID strin
 		if err != nil {
 			return ArchiveSessionResult{}, err
 		}
+		res.Attachments = attachmentsIn(ctx, u.Artifacts, sessionID)
 		return res, u.finish(ctx, snap, res.Archive)
 	}
 	return ArchiveSessionResult{}, err
@@ -441,13 +446,28 @@ func (u ArchiveFile) Do(ctx context.Context, c domain.Caller, sessionID string, 
 			return domain.SessionArchive{}, nil, err
 		}
 		if head == 0 || head == s.Archive.Head {
-			return *s.Archive, data, nil
+			// the file as it is stored, unless the home holds files its rows
+			// name: the export carries them (the stored file holds none)
+			files, err := homeHoldsFiles(ctx, u.Artifacts, s.ID)
+			if err != nil {
+				return domain.SessionArchive{}, nil, err
+			}
+			if !files {
+				return *s.Archive, data, nil
+			}
 		}
 		a, err := u.Codec.Decode(bytes.NewReader(data))
 		if err != nil {
 			return domain.SessionArchive{}, nil, readArchiveError(s.ID, err)
 		}
-		return u.cut(ctx, a, head)
+		rec, out, n, err := u.cutCounting(ctx, a, head)
+		if err != nil {
+			return domain.SessionArchive{}, nil, err
+		}
+		if n == 0 && (head == 0 || head == s.Archive.Head) {
+			return *s.Archive, data, nil // no file of the home is one its rows name: the stored file as it is
+		}
+		return rec, out, nil
 	}
 	snap, err := domain.SessionSnapshotOf(ctx, u.Coord, domain.SnapshotQuery{SessionIDs: []string{sessionID}, Ledger: true, Outside: true, Bindings: true})
 	if err != nil {
@@ -463,19 +483,29 @@ func (u ArchiveFile) Do(ctx context.Context, c domain.Caller, sessionID string, 
 	return u.cut(ctx, a, head)
 }
 
-// cut is a's file up to head, with its record.
+// cut is a's file up to head, with its record and the files its rows name
+// (blobsOf; the archive a session is archived to carries none).
 func (u ArchiveFile) cut(ctx context.Context, a domain.Archive, head int64) (domain.SessionArchive, []byte, error) {
+	rec, out, _, err := u.cutCounting(ctx, a, head)
+	return rec, out, err
+}
+
+// cutCounting is cut and the number of files the export carries.
+func (u ArchiveFile) cutCounting(ctx context.Context, a domain.Archive, head int64) (domain.SessionArchive, []byte, int, error) {
 	a, err := a.Prefix(ctx, digesterOf(u.Digester), head)
 	if err != nil {
-		return domain.SessionArchive{}, nil, err
+		return domain.SessionArchive{}, nil, 0, err
+	}
+	if a.Blobs, err = blobsOf(ctx, u.Artifacts, digesterOf(u.Digester), a); err != nil {
+		return domain.SessionArchive{}, nil, 0, err
 	}
 	var buf bytes.Buffer
 	if err := u.Codec.Encode(&buf, a); err != nil {
-		return domain.SessionArchive{}, nil, domain.Internal("write the archive of "+a.Session.ID, err)
+		return domain.SessionArchive{}, nil, 0, domain.Internal("write the archive of "+a.Session.ID, err)
 	}
 	rec := domain.SessionArchive{Ref: domain.BlobRef(buf.Bytes()), Size: int64(buf.Len()), Head: a.Head, Outcome: endedOf(a.Entries)}
 	if u.Clock != nil {
 		rec.At = u.Clock.Now().UTC()
 	}
-	return rec, buf.Bytes(), nil
+	return rec, buf.Bytes(), len(a.Blobs), nil
 }

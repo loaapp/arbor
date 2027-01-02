@@ -845,13 +845,14 @@ func (s *Server) purgeSession(w http.ResponseWriter, r *http.Request, c domain.C
 		SessionID string                 `json:"session_id"`
 		Purged    bool                   `json:"purged"`
 		Blobs     int                    `json:"blobs"`
+		Attach    int                    `json:"attachments,omitempty"`
 		Keys      int                    `json:"keys"`
 		Traces    bool                   `json:"traces_erased"`
 		TraceErr  string                 `json:"traces_error,omitempty"`
 		KeysErr   string                 `json:"keys_error,omitempty"`
 		Actors    []string               `json:"actors,omitempty"`
 		Modules   []domain.ModuleOutcome `json:"modules,omitempty"`
-	}{id, res.Purged, res.Blobs, res.Keys, res.TracesErased, res.TracesError, res.KeysError, res.Actors, res.Modules})
+	}{id, res.Purged, res.Blobs, res.Attachments, res.Keys, res.TracesErased, res.TracesError, res.KeysError, res.Actors, res.Modules})
 	return nil
 }
 
@@ -880,7 +881,9 @@ func (s *Server) archiveSession(w http.ResponseWriter, r *http.Request, c domain
 		SessionID string          `json:"session_id"`
 		Archived  bool            `json:"archived"`
 		Archive   archiveRecordJS `json:"archive"`
-	}{id, res.Archived, archiveRecordOf(res.Archive)})
+		// Attachments are the files that stay in the session's home until the purge
+		Attachments int `json:"attachments,omitempty"`
+	}{id, res.Archived, archiveRecordOf(res.Archive), res.Attachments})
 	return nil
 }
 

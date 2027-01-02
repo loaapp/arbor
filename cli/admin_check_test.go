@@ -99,6 +99,15 @@ func TestAdminCheckResidue(t *testing.T) {
 	assert.Equal(t, []any{"s7"}, sent["sessions"])
 	assert.Equal(t, []any{"a1", "a2"}, sent["actors"])
 
+	// a participant's erase: the sessions stand, their files are what is looked for
+	person := `{"app":"care","subject":"okta|ana","secrets":{"scope":"app/care/participant/okta|ana"},"sessions":["s1"],"blobs":2}`
+	_, err = runCheckAdmin(t, cfg, person, "check", "residue", "--from", "-")
+	require.NoError(t, err)
+	sent = map[string]any{}
+	require.NoError(t, json.Unmarshal([]byte((*bodies)[3]), &sent))
+	assert.Equal(t, "okta|ana", sent["subject"])
+	assert.Equal(t, []any{"s1"}, sent["sessions"])
+
 	_, err = runCheckAdmin(t, cfg, "", "check", "residue")
 	require.Error(t, err)
 	assert.Equal(t, 2, ExitCode(err), "nothing to look for is a request error")

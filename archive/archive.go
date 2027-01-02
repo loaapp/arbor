@@ -19,7 +19,11 @@
 //     session, as it exports it;
 //  8. each state document its steps name ("state"), once, in the order
 //     the steps first name them: the hash and the document
-//     (domain.StateDoc).
+//     (domain.StateDoc);
+//  9. each file its rows name ("blob"), once, in the order the rows first
+//     name them: the ref, the blob's record and its bytes (domain.BlobDoc).
+//     Only an export carries them; the file a session is archived to has
+//     none.
 //
 // The version is in the header. The reader reads every version from Baseline
 // through a chain of line upgraders (Chain) and refuses one outside it. A
@@ -46,7 +50,7 @@ import (
 // Format names the file; Version is the one this package writes and reads.
 const (
 	Format  = "arbor.session-archive"
-	Version = 24 // 24: a state document is named by its digest (StateDoc.Digest, "digest" in the file; keyed under the session's scope on a node that seals, so the note's field is renamed from sha256 as well); 23: a binding row carries the position it was made at (Binding.Created: a fork or an import keeps a binding only if it was made at or before its point), a step row the projection it returned (TurnStep.Projection) and an actor row the one it was created with (Agent.InitialProjection: a fork or an import shows an actor's projection as of its point); 22: the session row carries the partition an import came from (Session.OriginApp, OriginPartition, written by an import from the archive's session row; a whole-archive import keeps them); 21: a step row carries its session step (TurnStep.SessionStep), an actor row the session step that spawned it and its newest (Agent.SpawnedSessionStep, LastSessionStep), and an outbox row its uncarried mark (LedgerEntry.Uncarried); 20: the session row carries how it ended (Session.Outcome, written by its close); 19: a ledger row may be a withdrawal (domain.EntryWithdrawn: a pending message its sender took back, Step.Withdraw), and an actor's own ledger indexes it; 18: the session row carries its clock's offset (Session.ClockOffset, Sessions.AdvanceClock); 17: the state documents the steps name are a section ("state", domain.StateDoc); 16: an outbox row carries its audience (LedgerEntry.For); 15: a message row carries its due time when it is later than its arrival (LedgerEntry.DeliverAt), and an import keeps it; 14: an actor row carries its principal (domain.Agent.Principal: who it acts for); 13: the session row carries its placement (Session.Placement, the origin's, for the record: an import is placed anew); 12: an outside row carries its speaker (OutsideEntry.Speaker) and a posted payload no copy of it; 11: a binding to a root's stream targets {"stream": <root>} (BindingTarget.Stream); 10: an actor row carries the epoch of its newest final step (domain.Agent.FinalEpoch); 9: a message row and an outbox row carry their speaker (LedgerEntry.Speaker: who spoke, the platform's); 8: the header carries the origin's definition (Definition: digest, app, release, revision) and each actor's own ledger is a section ("index"); 7: the session row carries its kind (Kind: live or replay); 6: the session row carries its successor's links (Successor, Predecessor); 5: the session pins its partition mode (Definition.PartitionMode); 4: a release is its semver version
+	Version = 25 // 25: a blob section, the files an export's rows name (Archive.Blobs, "blob" lines, domain.BlobDoc); 24: a state document is named by its digest (StateDoc.Digest, "digest" in the file; keyed under the session's scope on a node that seals, so the note's field is renamed from sha256 as well); 23: a binding row carries the position it was made at (Binding.Created: a fork or an import keeps a binding only if it was made at or before its point), a step row the projection it returned (TurnStep.Projection) and an actor row the one it was created with (Agent.InitialProjection: a fork or an import shows an actor's projection as of its point); 22: the session row carries the partition an import came from (Session.OriginApp, OriginPartition, written by an import from the archive's session row; a whole-archive import keeps them); 21: a step row carries its session step (TurnStep.SessionStep), an actor row the session step that spawned it and its newest (Agent.SpawnedSessionStep, LastSessionStep), and an outbox row its uncarried mark (LedgerEntry.Uncarried); 20: the session row carries how it ended (Session.Outcome, written by its close); 19: a ledger row may be a withdrawal (domain.EntryWithdrawn: a pending message its sender took back, Step.Withdraw), and an actor's own ledger indexes it; 18: the session row carries its clock's offset (Session.ClockOffset, Sessions.AdvanceClock); 17: the state documents the steps name are a section ("state", domain.StateDoc); 16: an outbox row carries its audience (LedgerEntry.For); 15: a message row carries its due time when it is later than its arrival (LedgerEntry.DeliverAt), and an import keeps it; 14: an actor row carries its principal (domain.Agent.Principal: who it acts for); 13: the session row carries its placement (Session.Placement, the origin's, for the record: an import is placed anew); 12: an outside row carries its speaker (OutsideEntry.Speaker) and a posted payload no copy of it; 11: a binding to a root's stream targets {"stream": <root>} (BindingTarget.Stream); 10: an actor row carries the epoch of its newest final step (domain.Agent.FinalEpoch); 9: a message row and an outbox row carry their speaker (LedgerEntry.Speaker: who spoke, the platform's); 8: the header carries the origin's definition (Definition: digest, app, release, revision) and each actor's own ledger is a section ("index"); 7: the session row carries its kind (Kind: live or replay); 6: the session row carries its successor's links (Successor, Predecessor); 5: the session pins its partition mode (Definition.PartitionMode); 4: a release is its semver version
 )
 
 // Baseline is the oldest version of the format this package reads: the reader
@@ -59,7 +63,7 @@ const (
 // rewritten under its new name. From the cut on a bump adds an upgrader from
 // the version it leaves and a golden file for the version it makes, and the
 // golden of a released version is never touched again.
-const Baseline = 24
+const Baseline = 25
 
 // MaxLine bounds one line a reader accepts (a large ledger entry included).
 const MaxLine = 64 << 20
@@ -74,9 +78,10 @@ const (
 	KindOutside = "outside"
 	KindModule  = "module"
 	KindState   = "state"
+	KindBlob    = "blob"
 )
 
-var order = map[string]int{KindHeader: 0, KindActor: 1, KindBinding: 2, KindEntry: 3, KindIndex: 4, KindOutside: 5, KindModule: 6, KindState: 7}
+var order = map[string]int{KindHeader: 0, KindActor: 1, KindBinding: 2, KindEntry: 3, KindIndex: 4, KindOutside: 5, KindModule: 6, KindState: 7, KindBlob: 8}
 
 // Header is the first line.
 type Header struct {
@@ -115,6 +120,7 @@ type line struct {
 	Outside *domain.OutsideEntry  `json:"outside,omitempty"`
 	Module  *domain.ModuleExport  `json:"module,omitempty"`
 	State   *domain.StateDoc      `json:"state,omitempty"`
+	Blob    *domain.BlobDoc       `json:"blob,omitempty"`
 }
 
 // Writer streams an archive: NewWriter writes the header, each call one
@@ -142,7 +148,7 @@ var ErrNoWriter = errors.New("archive: no writer for that format version")
 // docs/2026-12-29-design-migrations.md §6): while a node of the previous
 // release runs, a file it could not read is not written, so the release that
 // bumps Version keeps the version it wrote before, in a downgrader this
-// package then holds. None exists yet (Version 24 is the first a downgrader
+// package then holds. None exists yet (Version 25 is the first a downgrader
 // could be asked for), so any other version is ErrNoWriter: the node is
 // refused at the write, not handed a file half of the fleet cannot read.
 func NewWriterAt(w io.Writer, s domain.Session, head int64, version int) (*Writer, error) {
@@ -214,6 +220,9 @@ func (w *Writer) State(d domain.StateDoc) error {
 	return w.write(line{Kind: KindState, State: &d})
 }
 
+// Blob writes a file its rows name, with its record and bytes.
+func (w *Writer) Blob(b domain.BlobDoc) error { return w.write(line{Kind: KindBlob, Blob: &b}) }
+
 // Close ends the archive (the gzip trailer); the underlying writer stays
 // open.
 func (w *Writer) Close() error {
@@ -248,6 +257,7 @@ type Record struct {
 	Outside domain.OutsideEntry
 	Module  domain.ModuleExport
 	State   domain.StateDoc
+	Blob    domain.BlobDoc
 }
 
 // errFormat is a file that is not an archive this package reads.
@@ -523,6 +533,11 @@ func (r *Reader) Next() (Record, error) {
 		if !missing {
 			rec.State = *l.State
 		}
+	case KindBlob:
+		missing = l.Blob == nil
+		if !missing {
+			rec.Blob = *l.Blob
+		}
 	}
 	if missing {
 		return Record{}, fmt.Errorf("archive: a %s line without its record", l.Kind)
@@ -556,6 +571,9 @@ func Write(w io.Writer, a domain.Archive) error {
 	}
 	for _, x := range a.States {
 		_ = aw.State(x)
+	}
+	for _, x := range a.Blobs {
+		_ = aw.Blob(x)
 	}
 	return aw.Close()
 }
@@ -600,6 +618,8 @@ func ReadChain(r io.Reader, c Chain) (domain.Archive, error) {
 			out.Modules = append(out.Modules, rec.Module)
 		case KindState:
 			out.States = append(out.States, rec.State)
+		case KindBlob:
+			out.Blobs = append(out.Blobs, rec.Blob)
 		}
 	}
 }

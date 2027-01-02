@@ -1036,7 +1036,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	// what each module keeps across it
 	a.ErasePartition = usecase.ErasePartition{Coord: stores.Coord, Clock: clock, Purge: a.PurgeSession, Modules: partitionModules{r: registry}, Quiesce: partitionModules{r: registry}, Secrets: scopeEraser{plane: secretPlane, destroyers: content.erasers}}
 	// a person's data erased: their scope of the secret plane and its key
-	a.EraseParticipant = usecase.EraseParticipant{Secrets: scopeEraser{plane: secretPlane, destroyers: content.erasers}, Modules: participantModules{r: registry}}
+	a.EraseParticipant = usecase.EraseParticipant{Secrets: scopeEraser{plane: secretPlane, destroyers: content.erasers}, Modules: participantModules{r: registry}, Coord: stores.Coord, Artifacts: stores.Artifacts}
 	a.Recrypt = buildRecrypt(cfg, content, rawCoord, sealedBlobs, secretPlane, registry, clock)
 	a.CheckConsistency = &usecase.ConsistencyCheck{Coord: stores.Coord, Rows: rawCoord, Blobs: stores.Artifacts, Archives: usecase.Archives{Artifacts: stores.Artifacts, Codec: archive.Codec{}},
 		Ephemeral: stores.Ephemeral, Modules: checkModules{r: registry}, Clock: clock}

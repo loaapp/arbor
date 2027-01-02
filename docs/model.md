@@ -2592,13 +2592,13 @@ audience and stream are not in the ledger's rows), and one line per module the a
 pin by reference: its build digest, app, release and revision, what an import runs and
 checks a revision against; a session row that leaves its definition out (a transcript
 written outside) reads it from there. A reader refuses a version it does not know.
-This node reads version 24 (`archive.Version`, whose comment lists what each version
+This node reads version 25 (`archive.Version`, whose comment lists what each version
 added; 21: a step row's session step, an actor row's two session steps, an outbox row's
 uncarried mark), and a transcript written outside carries 21 in its header like any
 archive. An import of a file of another version is refused, `req.invalid.archive`, and a
 session's stored archive of another version answers `conflict.archive_outdated` (the
-session is purged). A golden file pins the format. Blobs are not copied: they stay in the session's home, beside the file, until the
-purge.
+session is purged). A golden file pins the format. The file a session is archived to carries no blobs: they stay in the session's home, beside the file, until the
+purge; an export (`ArchiveFile`) carries the files its rows name in a `blob` section (version 25) and an import stores them.
 
 `usecase.ArchiveSession` works in an order a second call can finish: the session must
 be closed, and the modules done with it (`module.SessionDrainer`: an outbound target

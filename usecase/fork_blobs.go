@@ -208,6 +208,35 @@ func (sc *ForkScan) placeholders(entries json.RawMessage, what string) {
 	walk(v)
 }
 
+// Row reads one ledger row of the origin: what a step's notes, its recorded
+// entries and a message's payload name (ScanFork's loop body, and the
+// export's over the rows an archive holds).
+func (sc *ForkScan) Row(e domain.LedgerEntry) {
+	switch {
+	case e.Step != nil:
+		sc.Steps += e.Step.Meter.Get(domain.CounterSteps)
+		what := fmt.Sprintf("step %d of actor %s", e.Step.SessionStep, e.Step.AgentID)
+		if ch, ok := domain.StateChangeOf(e.Step.Notes); ok {
+			sc.addState(e.Step.AgentID, ch.Before)
+			sc.addState(e.Step.AgentID, ch.Digest)
+			if ch.Changed {
+				sc.add(domain.StateRef(ch.Digest), true, "the state document of "+what)
+			}
+			if ch.Before != "" {
+				sc.add(domain.StateRef(ch.Before), false, "")
+			}
+		}
+		sc.placeholders(e.Step.Entries, what)
+		sc.scanText(e.Step.Entries)
+	case e.Entry == "message":
+		sc.scanText(e.Payload)
+	}
+}
+
+// NewForkScan is a scan with nothing read: Row each row, AddStates each
+// actor's state, and Refs names what they hold.
+func NewForkScan() *ForkScan { return &ForkScan{idx: map[string]int{}} }
+
 // ScanFork reads the origin's ledger once, up to the fork point at, for the
 // blobs its rows name and the steps they carry: the documents of the hashes
 // the step rows' notes record (domain.StateChangeOf; the one a step changed
@@ -215,7 +244,7 @@ func (sc *ForkScan) placeholders(entries json.RawMessage, what string) {
 // is never put), the stored results their placeholders point at, and any other
 // ref in a step's recorded entries or a message's payload.
 func ScanFork(ctx context.Context, l domain.Ledger, originID string, at int64) (*ForkScan, error) {
-	sc := &ForkScan{idx: map[string]int{}}
+	sc := NewForkScan()
 	var after int64
 	for {
 		rows, err := l.LedgerSince(ctx, originID, after, 500)
@@ -227,25 +256,7 @@ func ScanFork(ctx context.Context, l domain.Ledger, originID string, at int64) (
 			if e.Pos > at {
 				return sc, nil
 			}
-			switch {
-			case e.Step != nil:
-				sc.Steps += e.Step.Meter.Get(domain.CounterSteps)
-				what := fmt.Sprintf("step %d of actor %s", e.Step.SessionStep, e.Step.AgentID)
-				if ch, ok := domain.StateChangeOf(e.Step.Notes); ok {
-					sc.addState(e.Step.AgentID, ch.Before)
-					sc.addState(e.Step.AgentID, ch.Digest)
-					if ch.Changed {
-						sc.add(domain.StateRef(ch.Digest), true, "the state document of "+what)
-					}
-					if ch.Before != "" {
-						sc.add(domain.StateRef(ch.Before), false, "")
-					}
-				}
-				sc.placeholders(e.Step.Entries, what)
-				sc.scanText(e.Step.Entries)
-			case e.Entry == "message":
-				sc.scanText(e.Payload)
-			}
+			sc.Row(e)
 		}
 		if last {
 			return sc, nil

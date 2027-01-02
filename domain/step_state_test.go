@@ -3,6 +3,7 @@ package domain_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -109,4 +110,22 @@ func TestAnArchivePrefixCutsItsBindingsCursorsAtItsHead(t *testing.T) {
 	assert.Equal(t, int64(1), late.Bindings[1].Position, "a cursor short of the head stays")
 	whole := at(4, 1)
 	assert.Equal(t, int64(4), whole.Bindings[0].Position, "the archive itself is not changed")
+}
+
+// A prefix carries the files its kept rows name and leaves out one only a
+// later row named (an export's blobs, Archive.Blobs).
+func TestAnArchivePrefixKeepsTheFilesItsRowsStillName(t *testing.T) {
+	early, late := "art_"+strings.Repeat("a", 64), "art_"+strings.Repeat("b", 64)
+	msg := func(pos int64, ref string) domain.LedgerEntry {
+		return domain.LedgerEntry{Pos: pos, Entry: "message", ForkPoint: true, Payload: json.RawMessage(`{"attachments":[{"ref":"` + ref + `","name":"f"}]}`)}
+	}
+	arc := domain.Archive{Head: 2, Entries: []domain.LedgerEntry{msg(1, early), msg(2, late)},
+		Blobs: []domain.BlobDoc{{Ref: early, Data: []byte("one")}, {Ref: late, Data: []byte("two")}}}
+	cut, err := arc.Prefix(context.Background(), domain.PlainDigester{}, 1)
+	require.NoError(t, err)
+	require.Len(t, cut.Blobs, 1)
+	assert.Equal(t, early, cut.Blobs[0].Ref)
+	whole, err := arc.Prefix(context.Background(), domain.PlainDigester{}, 0)
+	require.NoError(t, err)
+	assert.Len(t, whole.Blobs, 2, "the whole archive is itself")
 }

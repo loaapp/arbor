@@ -129,8 +129,10 @@ type ErasePartitionResult struct {
 	// apart from Sessions.
 	ImportedSessions []string
 	Blobs            int
-	Secrets          *domain.ScopeErased
-	TracesKept       []string
+	// Attachments is how many of the blobs were files (PurgeSessionResult.Attachments).
+	Attachments int
+	Secrets     *domain.ScopeErased
+	TracesKept  []string
 	// KeysKept are the sessions whose per-actor ephemeral keys the purge
 	// could not name and did not remove (PurgeSessionResult.KeysError).
 	KeysKept []string
@@ -311,6 +313,7 @@ func (u ErasePartition) erase(ctx context.Context, cmd ErasePartitionCmd) (Erase
 				}
 			}
 			res.Blobs += p.Blobs
+			res.Attachments += p.Attachments
 			if p.TracesError != "" {
 				res.TracesKept = append(res.TracesKept, s.ID)
 			}
