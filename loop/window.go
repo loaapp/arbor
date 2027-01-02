@@ -246,8 +246,20 @@ func (r *run) withAttachments(ctx context.Context, m domain.Message, it domain.I
 		} else {
 			art, err = r.e.cfg.Artifacts.Stat(ctx, r.agent.SessionID, at.Ref)
 		}
-		lines = append(lines, attachmentLine(at, art, err, r.agent.Epoch))
+		var conv converted
+		var asked bool
+		if err == nil && needsConversion(art.Mime) {
+			conv, asked = r.convert(ctx, at, art)
+		}
+		lines = append(lines, attachmentLine(at, art, err, r.agent.Epoch, conv, asked))
 		if err != nil {
+			continue
+		}
+		if asked && !conv.failed {
+			// the derived text is the file the model reads: its ref is the
+			// item's handle, so a replay and a fork never run the converter
+			ref := mustJSON(domain.ImageRef{Artifact: conv.derived.Ref, Scope: r.agent.SessionID, MIME: "text/plain", Name: at.Name, Bytes: conv.derived.Bytes, Text: true})
+			handles = append(handles, domain.Part{Type: domain.PartInputFile, File: ref, Filename: at.Name})
 			continue
 		}
 		ref := mustJSON(domain.ImageRef{Artifact: at.Ref, Scope: r.agent.SessionID, MIME: art.Mime, Name: at.Name, Bytes: art.Bytes})
@@ -265,13 +277,20 @@ func (r *run) withAttachments(ctx context.Context, m domain.Message, it domain.I
 
 // attachmentLine is one attachment as the model reads it; turn is the epoch
 // it arrived in.
-func attachmentLine(at domain.Attachment, art domain.Artifact, err error, turn int64) string {
+func attachmentLine(at domain.Attachment, art domain.Artifact, err error, turn int64, conv converted, asked bool) string {
 	if err != nil {
 		return "[attachment " + at.Name + ": unavailable, ref " + at.Ref + "]"
 	}
 	line := fmt.Sprintf("[attachment %s: %s, %d bytes, ref %s", at.Name, art.Mime, art.Bytes, at.Ref)
 	if art.Description != "" {
 		line += ", " + strconv.Quote(art.Description)
+	}
+	switch {
+	case asked && conv.failed:
+		line += ", could not be converted to text"
+	case asked:
+		// read {"ref": D} brings the rest of what the window holds of it
+		line += ", as text: ref " + conv.derived.Ref
 	}
 	return line + ", turn " + strconv.FormatInt(turn, 10) + "]"
 }

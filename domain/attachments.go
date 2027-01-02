@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -62,6 +63,21 @@ const DefaultAttachmentInlineBytes int64 = 64 << 10
 // size past which a tool result is stored once as a blob and, after the turn
 // it was produced in, read from an index entry (the loop's placeholder).
 const DefaultResultThresholdBytes int64 = 4 << 10
+
+// Scan-failure policy (attachments.scan_fail): what an upload does when a
+// scanner cannot answer.
+const (
+	ScanFailClosed = "closed" // the upload is refused as unavailable (the default)
+	ScanFailOpen   = "open"   // the file is stored as it came, the scanner skipped
+)
+
+// DefaultAttachmentConvertBytes is attachments.convert_bytes unset: the most
+// a conversion may total.
+const DefaultAttachmentConvertBytes int64 = 1 << 20
+
+// DefaultAttachmentConvertTimeout is attachments.convert_timeout unset: how
+// long a converter may take for one file.
+func DefaultAttachmentConvertTimeout() time.Duration { return 30 * time.Second }
 
 // DefaultAttachmentTypes is the node's ceiling list when attachments.types
 // is unset: the types no root may exceed. SVG and HTML are off it (script
@@ -152,6 +168,40 @@ type AttachmentSettings struct {
 	// blob and the journal holds an index entry (the turn it was produced in
 	// reads it whole); 0: DefaultResultThresholdBytes. Pinned on the session.
 	ResultThresholdBytes int64 `json:"result_threshold_bytes,omitempty" arbor:""`
+	// ScanFail is what an upload does when a scanner cannot answer: closed
+	// (the default) refuses it as unavailable, open stores it unscanned.
+	ScanFail string `json:"scan_fail,omitempty" arbor:""`
+	// ConvertBytes is the most a converter's result may total (the text
+	// the model is given of a file it cannot read); 0:
+	// DefaultAttachmentConvertBytes. Pinned on the session.
+	ConvertBytes int64 `json:"convert_bytes,omitempty" arbor:""`
+	// ConvertTimeout is how long a converter may take for one file; 0:
+	// DefaultAttachmentConvertTimeout. Pinned on the session.
+	ConvertTimeout Duration `json:"convert_timeout,omitempty" arbor:""`
+}
+
+// ScanFailOrDefault is the scan-failure policy in force.
+func (a *AttachmentSettings) ScanFailOrDefault() string {
+	if a == nil || a.ScanFail == "" {
+		return ScanFailClosed
+	}
+	return a.ScanFail
+}
+
+// ConvertBytesOrDefault is the conversion bound in force.
+func (a *AttachmentSettings) ConvertBytesOrDefault() int64 {
+	if a == nil || a.ConvertBytes <= 0 {
+		return DefaultAttachmentConvertBytes
+	}
+	return a.ConvertBytes
+}
+
+// ConvertTimeoutOrDefault is the converter's deadline in force.
+func (a *AttachmentSettings) ConvertTimeoutOrDefault() time.Duration {
+	if a == nil || a.ConvertTimeout <= 0 {
+		return DefaultAttachmentConvertTimeout()
+	}
+	return time.Duration(a.ConvertTimeout)
 }
 
 // InlineBytesOrDefault is the text cap in force.
@@ -201,6 +251,17 @@ func (a AttachmentSettings) details(prefix string) []Detail {
 	}
 	if a.ResultThresholdBytes < 0 {
 		out = append(out, FieldDetail(prefix+".result_threshold_bytes", "min", "at least 0 (0: the default)"))
+	}
+	switch a.ScanFail {
+	case "", ScanFailClosed, ScanFailOpen:
+	default:
+		out = append(out, FieldDetail(prefix+".scan_fail", "enum", fmt.Sprintf("unknown policy %q; want closed or open", a.ScanFail)))
+	}
+	if a.ConvertBytes < 0 {
+		out = append(out, FieldDetail(prefix+".convert_bytes", "min", "at least 0 (0: the default)"))
+	}
+	if a.ConvertTimeout < 0 {
+		out = append(out, FieldDetail(prefix+".convert_timeout", "min", "at least 0 (0: the default)"))
 	}
 	return out
 }

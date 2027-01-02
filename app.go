@@ -424,35 +424,41 @@ type Deps struct {
 	ContentKeySource domain.KeySource                     // the keys content is sealed with (WithContentKeySource); nil: the secret plane's own cipher's
 	ContentCipher    domain.ContentCipher                 // replaces the built-in content cipher (WithContentCipher)
 	PIIDetector      domain.PIIDetector                   // asked about control fields before they are stored (WithPIIDetector); nil: --pii-detector's
-	Pricer           price.Pricer                         // asked before the live sheet and the built-in rates
-	ToolPricer       price.ToolPricer                     // asked before the live sheet and the built-in rates
-	ToolSources      []loop.ToolSource                    // offered beside the tools file's registry
-	ToolSearcher     domain.ToolSearcher                  // ranks tools for tool_search (progressive loading); nil = tools.Lexical
-	SignInURL        string                               // the sign-in page the option names (WithSignInURL), beside Config.SignInURL
-	AuthCookies      []httpapi.AuthCookie                 // the cookies the option names (WithAuthCookie, once each call), after Config.AuthCookies
-	Authenticators   []domain.Authenticator               // added to the chain Config.Auth names, after users (WithAuthenticator)
-	Authorizer       httpapi.Authorizer                   // nil = auth.NewScopeTable(Config.OperatorAudiences, Config.AudienceScopes)
-	ExchangeSinks    []domain.ExchangeSink                // copies of every model call (a company's own trace store, …), after the artifact record
-	Tunables         domain.Tunables                      // the fleet's settings store; nil = per Config.Tunables
-	Describe         Describer                            // what the node says it runs; nil = DefaultDescriber()
-	BookFloor        *usecase.BookFloor                   // the activity books' floor (WithBookFloor); nil = usecase.DefaultBookFloor()
-	BooksBudget      int64                                // the activity books' bound in bytes (WithBooksBudget); 0 = usecase.DefaultBooksBudget
-	TSCDirs          func() []string                      // where builds look for tsc past node_modules (WithTSCDirs); nil = build.DefaultBinDirs
-	Install          *build.Install                       // how the node was installed (WithInstall); nil = what the process says (processInstall)
-	Capabilities     []domain.Capability                  // more entries in GET /v1/capabilities (WithCapability)
-	Random           domain.Random                        // nil = domain.NewRandom (random.go)
-	AppSources       []AppSource                          // apps built at boot beside Config.AppSources (apps.go)
-	Modules          []module.Module                      // the node's resource modules (WithModule, modules.go)
-	HTTPTransport    http.RoundTripper                    // arbor:http's transport; nil = one whose dialer re-checks every address (WithHTTPTransport)
-	HTTPResolver     httpmod.Resolver                     // arbor:http's DNS for the address guard; nil = net.DefaultResolver (WithHTTPResolver)
-	OutboundStore    outmod.Store                         // the outbound module's store; nil = beside the kernel's tables (WithOutboundStore)
-	SchedulesStore   schedmod.Store                       // the schedules module's store; nil = beside the kernel's tables (WithSchedulesStore)
-	QualityStore     qualitymod.Store                     // the quality module's store; nil = beside the kernel's tables (WithQualityStore)
-	CodingStore      codingmod.Store                      // the coding module's store; nil = beside the kernel's tables (WithCodingStore)
-	CodingBrowser    codingmod.Browser                    // the workspaces' browser runtime; nil = --coding-browser's (WithCodingBrowser)
-	CodingAfter      func(time.Duration) <-chan time.Time // the coding module's own wait (WithCodingAfter, the tests' seam); nil = the wall's
-	CodingHosts      *CodingHosts                         // the hosts a test places workspaces on (WithCodingHosts); nil: none
-	ConnectionsStore connmod.Store                        // the connections module's store; nil = beside the kernel's tables (WithConnectionsStore)
+	// AttachmentScanners see every upload, in order, before it is stored
+	// (WithAttachmentScanner); none: nothing scans.
+	AttachmentScanners []domain.AttachmentScanner
+	// AttachmentConverters are the embedder's converters, asked before the
+	// text inliner that ships (WithAttachmentConverter, in the order given).
+	AttachmentConverters domain.AttachmentConverters
+	Pricer               price.Pricer                         // asked before the live sheet and the built-in rates
+	ToolPricer           price.ToolPricer                     // asked before the live sheet and the built-in rates
+	ToolSources          []loop.ToolSource                    // offered beside the tools file's registry
+	ToolSearcher         domain.ToolSearcher                  // ranks tools for tool_search (progressive loading); nil = tools.Lexical
+	SignInURL            string                               // the sign-in page the option names (WithSignInURL), beside Config.SignInURL
+	AuthCookies          []httpapi.AuthCookie                 // the cookies the option names (WithAuthCookie, once each call), after Config.AuthCookies
+	Authenticators       []domain.Authenticator               // added to the chain Config.Auth names, after users (WithAuthenticator)
+	Authorizer           httpapi.Authorizer                   // nil = auth.NewScopeTable(Config.OperatorAudiences, Config.AudienceScopes)
+	ExchangeSinks        []domain.ExchangeSink                // copies of every model call (a company's own trace store, …), after the artifact record
+	Tunables             domain.Tunables                      // the fleet's settings store; nil = per Config.Tunables
+	Describe             Describer                            // what the node says it runs; nil = DefaultDescriber()
+	BookFloor            *usecase.BookFloor                   // the activity books' floor (WithBookFloor); nil = usecase.DefaultBookFloor()
+	BooksBudget          int64                                // the activity books' bound in bytes (WithBooksBudget); 0 = usecase.DefaultBooksBudget
+	TSCDirs              func() []string                      // where builds look for tsc past node_modules (WithTSCDirs); nil = build.DefaultBinDirs
+	Install              *build.Install                       // how the node was installed (WithInstall); nil = what the process says (processInstall)
+	Capabilities         []domain.Capability                  // more entries in GET /v1/capabilities (WithCapability)
+	Random               domain.Random                        // nil = domain.NewRandom (random.go)
+	AppSources           []AppSource                          // apps built at boot beside Config.AppSources (apps.go)
+	Modules              []module.Module                      // the node's resource modules (WithModule, modules.go)
+	HTTPTransport        http.RoundTripper                    // arbor:http's transport; nil = one whose dialer re-checks every address (WithHTTPTransport)
+	HTTPResolver         httpmod.Resolver                     // arbor:http's DNS for the address guard; nil = net.DefaultResolver (WithHTTPResolver)
+	OutboundStore        outmod.Store                         // the outbound module's store; nil = beside the kernel's tables (WithOutboundStore)
+	SchedulesStore       schedmod.Store                       // the schedules module's store; nil = beside the kernel's tables (WithSchedulesStore)
+	QualityStore         qualitymod.Store                     // the quality module's store; nil = beside the kernel's tables (WithQualityStore)
+	CodingStore          codingmod.Store                      // the coding module's store; nil = beside the kernel's tables (WithCodingStore)
+	CodingBrowser        codingmod.Browser                    // the workspaces' browser runtime; nil = --coding-browser's (WithCodingBrowser)
+	CodingAfter          func(time.Duration) <-chan time.Time // the coding module's own wait (WithCodingAfter, the tests' seam); nil = the wall's
+	CodingHosts          *CodingHosts                         // the hosts a test places workspaces on (WithCodingHosts); nil: none
+	ConnectionsStore     connmod.Store                        // the connections module's store; nil = beside the kernel's tables (WithConnectionsStore)
 	// ConnectionsTransport carries the connections module's token and
 	// revocation calls; nil = http.DefaultTransport (WithConnectionsTransport).
 	ConnectionsTransport http.RoundTripper
@@ -937,7 +943,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	a.PostMessage = usecase.PostMessage{Coord: stores.Coord, Artifacts: stores.Artifacts, Settings: usecase.ReadLiveSettings{Catalog: stores.Catalog}.Do, Clock: clock, IDs: ids, Dev: cfg.Dev}
 	a.Roots = usecase.Roots{Coord: stores.Coord, Clock: clock, IDs: ids}
 	a.Tail = usecase.Tail{Coord: stores.Coord, Ephemeral: stores.Ephemeral, Clock: clock}
-	a.Blobs = usecase.Blobs{Artifacts: stores.Artifacts, Clock: clock, Settings: usecase.ReadLiveSettings{Catalog: stores.Catalog}.Do}
+	a.Blobs = usecase.Blobs{Artifacts: stores.Artifacts, Clock: clock, Settings: usecase.ReadLiveSettings{Catalog: stores.Catalog}.Do, Scanners: deps.AttachmentScanners}
 	a.JoinParticipant = usecase.JoinParticipant{Coord: stores.Coord, Clock: clock, IDs: ids}
 	a.LeaveParticipant = usecase.LeaveParticipant{Coord: stores.Coord, Clock: clock, IDs: ids}
 	a.IdentifyParticipant = usecase.IdentifyParticipant{Coord: stores.Coord, Clock: clock, IDs: ids}
@@ -1195,6 +1201,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	}
 	warnings = append(warnings, codingWarnings...)
 	ncfg.Warnings, ncfg.Coding = warnings, codingNode
+	ncfg.Attachments = attachmentPlugPoints(deps)
 	sdkTypes := a.SDKTypes.SDKEmbedded
 	ncfg.SDKTypes = &sdkTypes
 	tunables := deps.Tunables

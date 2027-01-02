@@ -694,6 +694,11 @@ type ImageRef struct {
 	// turn names both without asking the store.
 	Name  string `json:"name,omitempty"`
 	Bytes int64  `json:"bytes,omitempty"`
+	// Text says the blob holds the text of the file the handle stands for (a
+	// conversion's derived blob, docs/2026-12-26-design-attachments.md
+	// §15.3): it is read as text whatever type the store recorded it under (a
+	// conversion that changed nothing dedupes with its own source).
+	Text bool `json:"text,omitempty"`
 }
 
 // OutputImages is a result's output as parts when it carries an image (a

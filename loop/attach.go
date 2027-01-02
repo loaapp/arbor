@@ -216,6 +216,10 @@ func (rs resolver) resolve(ctx context.Context, partType string, ref domain.Imag
 	if got != "" {
 		mime = strings.ToLower(got)
 	}
+	if ref.Text {
+		// a conversion's derived blob: its text, whatever it was recorded as
+		mime = "text/plain"
+	}
 	if mime == "" && partType == domain.PartInputImage {
 		mime = "image/png"
 	}

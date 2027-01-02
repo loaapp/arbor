@@ -89,9 +89,14 @@ type Config struct {
 	ContextCache ContextCache // the history cache; nil walks the journal every activation
 	// Ledger reads the session's ledger events (the supervisor's reads of
 	// the session); nil: none.
-	Ledger     domain.SessionLedger
-	Artifacts  domain.ArtifactStore // where large tool results go (§9); nil keeps previews only
-	ToolPricer price.ToolPricer     // prices tool calls that did not report their own cost; nil = unpriced
+	Ledger    domain.SessionLedger
+	Artifacts domain.ArtifactStore // where large tool results go (§9); nil keeps previews only
+	// AttachmentConverters turn an attachment of a type the model cannot
+	// read into text, once, when the message naming it is consumed
+	// (docs/2026-12-26-design-attachments.md §15.3); the first whose match
+	// fits wins. Nil: no conversion, the attachment is a note.
+	AttachmentConverters domain.AttachmentConverters
+	ToolPricer           price.ToolPricer // prices tool calls that did not report their own cost; nil = unpriced
 	// Exchanges receives every model call as made (domain.Exchange): the
 	// request sent and the response that came back. The sink that sets
 	// Exchange.Ref (the artifact sink) makes the ref ride the call's cost

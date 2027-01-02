@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -183,4 +184,37 @@ func TestTheAttachmentSettings(t *testing.T) {
 	require.NotNil(t, round.Attachments)
 	assert.Equal(t, []string{"image/png"}, round.Attachments.Types)
 	assert.EqualValues(t, 5, round.Attachments.SessionBytes)
+}
+
+// The plug points' keys: a scan failure policy, the bound and the deadline of
+// a conversion, each with the default when unset and a check on write.
+func TestTheAttachmentPlugPointSettings(t *testing.T) {
+	var none *domain.AttachmentSettings
+	assert.Equal(t, domain.ScanFailClosed, none.ScanFailOrDefault())
+	assert.EqualValues(t, 1<<20, none.ConvertBytesOrDefault())
+	assert.Equal(t, 30*time.Second, none.ConvertTimeoutOrDefault())
+	set := &domain.AttachmentSettings{ScanFail: domain.ScanFailOpen, ConvertBytes: 4096, ConvertTimeout: domain.Duration(5 * time.Second)}
+	assert.Equal(t, domain.ScanFailOpen, set.ScanFailOrDefault())
+	assert.EqualValues(t, 4096, set.ConvertBytesOrDefault())
+	assert.Equal(t, 5*time.Second, set.ConvertTimeoutOrDefault())
+
+	s := goodSettings()
+	s.Attachments = &domain.AttachmentSettings{ScanFail: "open", ConvertBytes: 10, ConvertTimeout: domain.Duration(time.Second)}
+	require.NoError(t, domain.ValidateSettingsShape(s))
+	s.Attachments = &domain.AttachmentSettings{ScanFail: "shrug", ConvertBytes: -1, ConvertTimeout: domain.Duration(-time.Second)}
+	err := domain.ValidateSettingsShape(s)
+	require.Error(t, err)
+	var fields []string
+	for _, d := range domain.As(err).Details {
+		fields = append(fields, d.Field)
+	}
+	assert.Contains(t, fields, "attachments.scan_fail")
+	assert.Contains(t, fields, "attachments.convert_bytes")
+	assert.Contains(t, fields, "attachments.convert_timeout")
+
+	var round domain.AppSettings
+	require.NoError(t, json.Unmarshal([]byte(`{"name":"rpg","attachments":{"scan_fail":"open","convert_bytes":7,"convert_timeout":"2s"}}`), &round))
+	assert.Equal(t, domain.ScanFailOpen, round.Attachments.ScanFail)
+	assert.EqualValues(t, 7, round.Attachments.ConvertBytes)
+	assert.Equal(t, 2*time.Second, round.Attachments.ConvertTimeoutOrDefault())
 }

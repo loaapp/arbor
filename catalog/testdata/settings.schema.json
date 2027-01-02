@@ -867,6 +867,25 @@
       "additionalProperties": false,
       "description": "the files a person puts on a message: the types the node takes at all and how much a session may hold (an actor says what it accepts itself: its declaration's accepts)",
       "properties": {
+        "convert_bytes": {
+          "default": 1048576,
+          "description": "the most text a converter may hand the model for one file it cannot read itself (a node that runs a converter for that type); a result past it is refused and the model is told the file could not be converted. Pinned when a session opens",
+          "examples": [
+            262144
+          ],
+          "type": "integer"
+        },
+        "convert_timeout": {
+          "default": "30s",
+          "description": "how long a converter may take for one file; past it the conversion is given up and the model is told the file could not be converted, and the turn goes on. Pinned when a session opens",
+          "examples": [
+            "10s"
+          ],
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
         "inline_bytes": {
           "default": 65536,
           "description": "how much of a text attachment (plain text, Markdown, CSV, JSON) the model reads as text on the turn it arrives in; past it the head is sent with a note that read brings the rest. After that turn the model sees one index line and reads the file again with read. Pinned when a session opens",
@@ -882,6 +901,18 @@
             32768
           ],
           "type": "integer"
+        },
+        "scan_fail": {
+          "default": "closed",
+          "description": "what an upload does when a scanner the node runs (a virus or data-loss check a deployment plugs in) cannot answer: closed refuses the upload as unavailable and stores nothing; open stores the file unscanned. A node with no scanner ignores it",
+          "enum": [
+            "closed",
+            "open"
+          ],
+          "examples": [
+            "open"
+          ],
+          "type": "string"
         },
         "session_bytes": {
           "default": 268435456,

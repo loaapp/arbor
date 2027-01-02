@@ -79,6 +79,9 @@ type Config struct {
 	// Coding is the coding module's facts, stamped on the reflection as
 	// the root found them at boot (nil: no module).
 	Coding *domain.NodeCoding
+	// Attachments is the attachment plug points' implementations by name,
+	// reflected as they are (nil: a node that does not say).
+	Attachments *domain.NodeAttachments
 	// SDKTypes is whether the binary embeds the SDK's declarations, as the
 	// root found at boot (NodeReflection.SDKTypes); nil says nothing.
 	SDKTypes *bool
