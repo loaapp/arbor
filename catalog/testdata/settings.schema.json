@@ -873,7 +873,11 @@
           "examples": [
             262144
           ],
-          "type": "integer"
+          "type": "integer",
+          "x-arbor-home": "environment",
+          "x-arbor-scope": [
+            "env"
+          ]
         },
         "convert_timeout": {
           "default": "30s",
@@ -884,6 +888,10 @@
           "type": [
             "string",
             "integer"
+          ],
+          "x-arbor-home": "environment",
+          "x-arbor-scope": [
+            "env"
           ]
         },
         "inline_bytes": {
@@ -912,7 +920,11 @@
           "examples": [
             "open"
           ],
-          "type": "string"
+          "type": "string",
+          "x-arbor-home": "environment",
+          "x-arbor-scope": [
+            "env"
+          ]
         },
         "session_bytes": {
           "default": 268435456,

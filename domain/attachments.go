@@ -151,7 +151,7 @@ func acceptsDetails(field string, a *AcceptsDecl) []Detail {
 }
 
 // AttachmentSettings is the attachments section of the configuration
-// (attachments.*): the node's ceiling list of types (environment-only) and
+// (attachments.*): the node's ceiling list of types, its scanner and converter bounds (environment-only) and
 // the bytes a session's uploads may total.
 type AttachmentSettings struct {
 	// Types is the ceiling list: the types no root may exceed and no upload
@@ -170,14 +170,14 @@ type AttachmentSettings struct {
 	ResultThresholdBytes int64 `json:"result_threshold_bytes,omitempty" arbor:""`
 	// ScanFail is what an upload does when a scanner cannot answer: closed
 	// (the default) refuses it as unavailable, open stores it unscanned.
-	ScanFail string `json:"scan_fail,omitempty" arbor:""`
+	ScanFail string `json:"scan_fail,omitempty" arbor:"scope=env"`
 	// ConvertBytes is the most a converter's result may total (the text
 	// the model is given of a file it cannot read); 0:
 	// DefaultAttachmentConvertBytes. Pinned on the session.
-	ConvertBytes int64 `json:"convert_bytes,omitempty" arbor:""`
+	ConvertBytes int64 `json:"convert_bytes,omitempty" arbor:"scope=env"`
 	// ConvertTimeout is how long a converter may take for one file; 0:
 	// DefaultAttachmentConvertTimeout. Pinned on the session.
-	ConvertTimeout Duration `json:"convert_timeout,omitempty" arbor:""`
+	ConvertTimeout Duration `json:"convert_timeout,omitempty" arbor:"scope=env"`
 }
 
 // ScanFailOrDefault is the scan-failure policy in force.

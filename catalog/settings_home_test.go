@@ -60,3 +60,21 @@ func TestCheckDefaultsDoc(t *testing.T) {
 
 	assert.Error(t, catalog.CheckDefaultsDoc(nil, json.RawMessage(`[1]`)), "a document is an object")
 }
+
+// The node bounds what attachments do: the scanner is the deployment's policy
+// and the converter's bounds are the node's, so an app's own settings (the
+// defaults a deploy carries) refuse them as they refuse attachments.types.
+func TestAnAppsSettingsCannotSetTheAttachmentPlugPointKeys(t *testing.T) {
+	for key, doc := range map[string]string{
+		"attachments.types":           `{"attachments":{"types":["image/png"]}}`,
+		"attachments.scan_fail":       `{"attachments":{"scan_fail":"open"}}`,
+		"attachments.convert_bytes":   `{"attachments":{"convert_bytes":1}}`,
+		"attachments.convert_timeout": `{"attachments":{"convert_timeout":"1h"}}`,
+	} {
+		err := catalog.CheckDefaultsDoc(nil, json.RawMessage(doc))
+		require.Error(t, err, key)
+		assert.Equal(t, domain.CodeInvalidParams, domain.CodeOf(err), key)
+		assert.Equal(t, "environment_only", fieldsOf(domain.As(err).Details)[key], key)
+		assert.NoError(t, catalog.CheckSettingsDocScopes(domain.KernelSettings(), catalog.SettingsEnvironment, json.RawMessage(doc)), "the environment may set "+key)
+	}
+}

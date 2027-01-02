@@ -3579,10 +3579,10 @@
               "default": "closed",
               "secret": false,
               "scopes": [
-                "app"
+                "env"
               ],
               "live": false,
-              "home": "any",
+              "home": "environment",
               "enum": [
                 "closed",
                 "open"
@@ -3597,10 +3597,10 @@
               "default": "1048576",
               "secret": false,
               "scopes": [
-                "app"
+                "env"
               ],
               "live": false,
-              "home": "any"
+              "home": "environment"
             },
             {
               "path": "attachments.convert_timeout",
@@ -3611,10 +3611,10 @@
               "default": "30s",
               "secret": false,
               "scopes": [
-                "app"
+                "env"
               ],
               "live": false,
-              "home": "any"
+              "home": "environment"
             }
           ]
         }
