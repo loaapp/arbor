@@ -3,6 +3,7 @@ docker
 git
 git-http-backend
 node
+ollama
 python3
 sdk-types
 tsc

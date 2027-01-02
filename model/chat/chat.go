@@ -59,8 +59,9 @@ const name = "chat"
 // Provider speaks Chat Completions to one endpoint.
 type Provider struct {
 	service  openai.ChatCompletionService
-	unusable error    // why the endpoint cannot be called, reported by Generate
-	cfLogged sync.Map // model name -> struct{}{}, so the max_tokens floor is logged once per model
+	embed    openai.EmbeddingService // POST {base}/embeddings, on the same endpoint (embed.go)
+	unusable error                   // why the endpoint cannot be called, reported by Generate
+	cfLogged sync.Map                // model name -> struct{}{}, so the max_tokens floor is logged once per model
 }
 
 // cfReasoningMinTokens is the max_tokens floor applied to a Cloudflare
@@ -101,7 +102,7 @@ func New(ep model.Endpoint) (*Provider, error) {
 		opts = append(opts, option.WithHeader(k, v))
 	}
 	// Not openai.NewClient: that one reads the environment (see the package comment).
-	return &Provider{service: openai.NewChatCompletionService(opts...)}, nil
+	return &Provider{service: openai.NewChatCompletionService(opts...), embed: openai.NewEmbeddingService(opts...)}, nil
 }
 
 func (p *Provider) Name() string { return name }
@@ -649,6 +650,14 @@ func (p *Provider) post(ctx context.Context, body openai.ChatCompletionNewParams
 			sent = true
 			return next(r)
 		}))
+	return reply2xx(ctx, err, resp, sent)
+}
+
+// reply2xx is what a call through the SDK came to: the 2xx reply with its
+// body unread, or the failure classified (a refusal by its status and body,
+// a transport failure, the caller's own cancellation). The chat and the
+// embedding calls make it the same way.
+func reply2xx(ctx context.Context, err error, resp *http.Response, sent bool) (*http.Response, error) {
 	var rejected *openai.Error
 	switch {
 	case errors.As(err, &rejected):

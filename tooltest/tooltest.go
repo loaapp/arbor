@@ -22,7 +22,10 @@
 //
 // docker names the executable only: a test that needs the daemon and an image
 // asks the daemon itself (module/coding/provision/docker's tests), and fails
-// where docker is required and the daemon does not answer.
+// where docker is required and the daemon does not answer. ollama is the same:
+// a test that needs the server and an embedding model pulled asks the server
+// itself (model/chat's live embedder test), and fails where ollama is required
+// and the server or the model is not there.
 //
 // The known names are Names(), and names.txt beside this file holds the same
 // names one per line for a shell step to read (TestTheNamesFileIsTheList
@@ -54,21 +57,24 @@ const (
 	// GitHTTPBackendProbe.
 	GitHTTPBackend = "git-http-backend"
 	Node           = "node"
-	Python3        = "python3"
-	SDKTypes       = "sdk-types"
-	TSC            = "tsc"
+	// Ollama names the executable only, as Docker does: a test that needs
+	// the server and a model pulled asks the server itself.
+	Ollama   = "ollama"
+	Python3  = "python3"
+	SDKTypes = "sdk-types"
+	TSC      = "tsc"
 )
 
 // Names is every name the variable may hold, sorted.
 func Names() []string {
-	return []string{Bash, Docker, Git, GitHTTPBackend, Node, Python3, SDKTypes, TSC}
+	return []string{Bash, Docker, Git, GitHTTPBackend, Node, Ollama, Python3, SDKTypes, TSC}
 }
 
 // versionArgs are the executables among the names and how each is run for
 // its version.
 func versionArgs(name string) ([]string, bool) {
 	switch name {
-	case Bash, Docker, Git, Node, Python3, TSC:
+	case Bash, Docker, Git, Node, Ollama, Python3, TSC:
 		return []string{"--version"}, true
 	}
 	return nil, false

@@ -70,6 +70,9 @@ type Provider struct {
 	seen    []model.Request
 	nextID  int
 	latency time.Duration
+
+	embedder  *Embedder // what Embed answers through (SetEmbedder)
+	embedSeen []model.EmbedRequest
 }
 
 // New returns a provider speaking as api name (what Name reports) that

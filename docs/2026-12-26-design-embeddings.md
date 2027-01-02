@@ -1,6 +1,6 @@
 # Search with embeddings
 
-**Design · accepted, 2026-12-26 · written with Claude; the owner's rulings D7 to D11 are folded in (§2.1). Nothing is built.**
+**Design · accepted, 2026-12-26 · written with Claude; the owner's rulings D7 to D11 are folded in (§2.1). Wave E1 is built (2027-01-02, §17); nothing else is.**
 
 Written 2026-12-26 as the brief for search's second stage: embeddings computed through the
 model gateway, a hybrid ranking of the lexical and the vector result, and today's BM25 kept
@@ -799,3 +799,95 @@ contextual embeddings plus contextual BM25, then a reranker) and the embedding-i
 literature (Vec2Text and its successors). Claims about these are from the author's reading of
 them and not re-verified for this brief; the build's first task, E2, is to measure rather than
 assume.
+
+## 17. Built (E1)
+
+Wave E1 is built (2027-01-02): the embedder and its seam, the gateway's `Embed`, the chat
+provider's `/embeddings`, the scripted embedder. It touches no module, no settings and no
+search; those are E3 to E7. What exists, and where it differs from the brief above (where they
+disagree, the code wins):
+
+- **`domain.Embedder`** (`domain/embedder.go`): `Embed(ctx, EmbedRequest{Inputs, Kind,
+  Dimensions}) (EmbedResult{Vectors, Model, Dim, Usage, Cost}, error)`, as §12.1 has it, with
+  `EmbedKind` (`document`, the default, and `query`), `MaxEmbedInputs` 2048 (OpenAI's bound; a
+  caller batches), `EmbedRequest.Validate` (no inputs, a blank input, too many, an unknown kind,
+  negative dimensions: `req.invalid` with the field in each detail) and `EmbedResult.Check`
+  with `CheckEmbedding` (a vector an input, none empty, one width, the width asked for, every
+  value finite), which a bring-your-own embedder's consumer and the gateway both use. The
+  brief did not say a blank (whitespace-only) input is refused; it is, since a blank chunk has
+  no meaning.
+- **`domain/embedtest`** is the contract, `Run(t, build)` over a `Harness` (the embedder, its
+  dimension, whether it is deterministic, a `Dimensions` it honours, a `Long` input it must
+  refuse with the `LongLimit` its reason names): order and length, a stable stated dimension
+  and the model named, both kinds, dimensions honoured, usage reported, nothing to embed
+  refused as `req.invalid`, an over-long input refused naming the limit, a done context
+  `unavailable`. It runs on the scripted embedder directly, on the gateway's embedder over the
+  scripted provider and over the chat provider against an `httptest` server of OpenAI's shape,
+  and on Ollama (`model/chat/embed_live_test.go`).
+- **`arbor.WithEmbedder`** sets `Deps.Embedder`, which the node holds as **`App.Embedder`**
+  (nil when none was given). The brief made the gateway's embedder the default; the root does
+  **not** build it, because it needs an app's embedding policy (its candidates, its
+  credentials, its price), and those are the `embedding.*` settings of E4. Until then a
+  caller that wants the gateway's makes one with `gateway.NewEmbedder`.
+- **`model.Embedder`** (`model/embed.go`) is the provider's optional face:
+  `Embed(ctx, model.EmbedRequest) (*model.EmbedResponse, error)`. The request has the model, the
+  inputs, the kind, the dimensions, the candidate's options and the credentials' context; the
+  response the vectors, the model that answered, the usage and the provider's reported cost,
+  and, set by the gateway, what served, the attempts, the cost and the candidates passed over.
+  It is a face found by assertion and not a field of `model.Capabilities`.
+- **`chat.Provider.Embed`** (`model/chat/embed.go`) is `POST {base_url}/embeddings` on the SDK's
+  embedding service, built as the chat call is (no environment, no retries, the same request
+  options, trace propagation, error classification through one shared `reply2xx`): the batch
+  in one request as a list of strings, `encoding_format: float`, `dimensions` only when asked,
+  the candidate's options laid over the body, usage from `prompt_tokens`, a gateway's cost
+  header. The reply is checked for the shape before it is trusted (a vector at each index
+  however the server ordered them, none repeated, each a list of numbers) and is `malformed`
+  otherwise. **`Kind` is not sent:** the wire has no field for it. Models that want a
+  prefix on a query and on a document (nomic-embed-text's `search_query: ` and `search_document: `)
+  are therefore embedded without it; where the prefix belongs (the candidate's options cannot
+  carry it, it is text) is for E4's settings or E3, and the live test adds the prefixes itself.
+  The `responses` provider, whose API has the same endpoint, is not given the face; Anthropic's
+  API has none.
+- **`Gateway.Embed(ctx, policy, model.EmbedRequest) (*model.EmbedResponse, error)`** reuses
+  `call.run` and `candidate`, so resolution (scoped providers and their credentials), the
+  budget hold, admission, the breaker (one circuit for chat and embedding on an endpoint and
+  model), retries with backoff, rate-limit throttling and the fallback list are the chat
+  call's code and not a copy. What is new: a candidate whose provider has no embedding face is
+  passed over as `invalid` before anything is asked of it; an answer is held to the request
+  with `CheckEmbedding` and is `malformed` (retried, then passed over) when it does not fit;
+  one `arbor.llm.embed` span an attempt, with the chat span's attributes (`llm.finish` is
+  left off, an embedding does not finish for a reason); the same `arbor.llm.calls`,
+  `arbor.llm.cost_micros` and `arbor.llm.unpriced` counters. Not recorded: the tokens and
+  latency series, which the loop writes for a model call and the gateway does not. A call is
+  priced as any call is: the provider's figure, else the candidate's stated `price` (a local
+  model at `input: 0, output: 0` is zero and said to be; a stated price needs both, as
+  settings already require), else the sheet at the **input rate** with no new price field,
+  else unpriced, which is not zero. Nothing is added to `price/builtin.yaml` (ruling D11).
+  The failure of a call no candidate served is `*Exhausted`, as for a generation; the request
+  it refuses before any candidate (no policy, an invalid request) is `invalid`, and a done
+  context is its own error.
+- **`gateway.NewEmbedder(gateway, policy, credentials)`** is the gateway's `domain.Embedder`,
+  `Gateway.Embed` in the domain's codes: a request a model refuses (`invalid`,
+  `context_length`, `content_filter`) is `req.invalid` in the model's words, a spent budget
+  `limit.budget`, a rate limit that named its wait `limit.rate`, a done context and every
+  other failure `unavailable`. The brief had the `Gateway.Embed` itself return the domain's
+  result; the split keeps the gateway's own types (`Exhausted`, fallbacks) for the tests and
+  the spans, and gives the domain an error it can branch on to fall back to BM25.
+- **`scripted.Embedder`** (`model/scripted/embed.go`) is `domain.Embedder` with the faults:
+  `scripted.Vector(text, dim)` (a hashed bag of words to a unit vector, 32 wide by default),
+  `Fix` (chosen vectors), `SetDim`, `SetMaxChars` (a limit to refuse past), `WrongDim`,
+  `FailNext(n, err)` and `FailWhen(fn)` (an error as given: a refusal, unavailable, a rate
+  limit), `Requests`. `scripted.Provider.Embed` is the same script as a `model.Embedder`
+  (`SetEmbedder`, `EmbedRequests`), so it runs under the real gateway. The brief's "a timeout
+  by an injected clock" is not built: a hang is a test's own provider (the gateway tests block
+  a call on its context).
+- **`tooltest`** knows `ollama` (the executable, as `docker` is: the test asks the server and
+  the model itself). `model/chat`'s `TestOllamaEmbedsWithNomic` needs a server at
+  `OLLAMA_HOST` (default `localhost:11434`) with `nomic-embed-text` pulled, skips where either
+  is absent and fails where `ollama` is in `ARBOR_REQUIRE_TOOLS`. No CI job names `ollama`,
+  so the must-tools action has no probe for it, as for `docker`. **It did not run on the
+  builder's machine**: the server answered and the model was not pulled. Ollama's own error
+  bodies for a model not pulled (404) and for an input past the context (400, "input after
+  truncation exceeds maximum context length") were read from the running server and are cases
+  of the chat provider's classification tests. Whether Ollama refuses or truncates an over-long
+  input for nomic is its setting and not verified, so the live harness states no `Long`.

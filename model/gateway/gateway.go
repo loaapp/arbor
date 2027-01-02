@@ -300,6 +300,11 @@ type call struct {
 	last        error
 	lastServing error // the last failure that was not a refusal of the request
 	lastRate    error // the last rate limit whose wait the call could not wait out
+
+	// embed is the request when the call is an embedding (Gateway.Embed)
+	// and nil when it is a generation; embedded is its answer.
+	embed    *model.EmbedRequest
+	embedded *model.EmbedResponse
 }
 
 // Generate serves one model call. It yields the serving candidate's events,
@@ -315,6 +320,53 @@ func (g *Gateway) Generate(ctx context.Context, policy domain.ModelPolicy, req m
 		c := &call{g: g, policy: policy, req: req, yield: yield}
 		c.run(ctx)
 	}
+}
+
+// Embed serves one embedding call under a policy, as Generate serves a
+// generation (docs/2026-12-26-design-embeddings.md §1.3, D1): the same
+// candidate list and fallbacks, admission control per endpoint, budget and
+// rate holds, circuit breaker, retries with backoff, pricing and records of
+// what served, with a candidate whose API has no embedding face passed over.
+// The answer is one vector for each input in the order of the inputs, held
+// to the request, with the candidate that served, what the call used and what
+// it cost (the provider's figure, the candidate's stated price, a sheet's at
+// the input rate, or unpriced). A call no candidate could serve fails with
+// *Exhausted, as a generation does; a request that cannot be sent is
+// model.ClassInvalid, found before anything is asked of anyone; a done
+// context is its own error, returned as it is. The domain's embedder
+// (NewEmbedder) is this call in the domain's codes.
+func (g *Gateway) Embed(ctx context.Context, policy domain.ModelPolicy, req model.EmbedRequest) (*model.EmbedResponse, error) {
+	if len(policy.Candidates) == 0 {
+		return nil, model.Invalid("gateway", "the policy names no model")
+	}
+	if err := (domain.EmbedRequest{Inputs: req.Inputs, Kind: req.Kind, Dimensions: req.Dimensions}).Validate(); err != nil {
+		reason := "the embedding request is not valid"
+		if e := domain.As(err); e != nil {
+			for _, d := range e.Details {
+				reason += "; " + d.Field + ": " + d.Message
+			}
+		}
+		return nil, model.Invalid("gateway", reason)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var failed error
+	c := &call{g: g, policy: policy, embed: &req, req: model.Request{Credentials: req.Credentials},
+		yield: func(_ model.Event, err error) bool {
+			if err != nil {
+				failed = err
+			}
+			return true
+		}}
+	c.run(ctx)
+	switch {
+	case failed != nil:
+		return nil, failed
+	case c.embedded == nil:
+		return nil, model.Malformed("gateway", "no candidate answered and none failed", nil)
+	}
+	return c.embedded, nil
 }
 
 func (c *call) emit(ev model.Event) bool {
@@ -404,6 +456,12 @@ func (c *call) candidate(ctx context.Context, rank int, queue bool) (done, waita
 		return !c.pass(from, ReasonFailed, model.Invalid("gateway", "no provider for the candidate: "+err.Error())), false
 	}
 	from.Provider = provider.Name()
+	if c.embed != nil {
+		if _, ok := provider.(model.Embedder); !ok {
+			// its API has no embeddings: nothing to ask, and nothing against the endpoint
+			return !c.pass(from, ReasonFailed, model.Invalid(provider.Name(), "the "+provider.Name()+" API cannot embed: it has no embeddings endpoint")), false
+		}
+	}
 
 	// A spent budget holds the endpoint for the calling app: passed over
 	// with the refusal it answered, nothing asked.
@@ -457,7 +515,7 @@ func (c *call) candidate(ctx context.Context, rank int, queue bool) (done, waita
 
 	strategy := c.policy.Strategy
 	for attempt := 1; ; attempt++ {
-		res := c.attempt(ctx, provider, cand, from, attempt)
+		res := c.try(ctx, provider, cand, from, attempt)
 		switch {
 		case c.stopped:
 			return true, false
@@ -470,7 +528,7 @@ func (c *call) candidate(ctx context.Context, rank int, queue bool) (done, waita
 			return !c.passed(model.Fallback{From: res.resp.Served, Reason: ReasonRefused, Usage: &res.resp.Usage, Cost: &res.resp.Cost}), false
 		case res.err == nil:
 			outcome = breaker.Success
-			c.finish(res.resp, from, attempt)
+			c.finish(res, attempt)
 			return true, false
 		case ctx.Err() != nil:
 			c.fail(ctx.Err())
@@ -615,6 +673,7 @@ func (c *call) backoffFrom(d time.Duration, attempt int) time.Duration {
 // attempted is how one attempt went.
 type attempted struct {
 	resp     *model.Response
+	embed    *model.EmbedResponse // an embedding's answer; resp then holds its usage and what it cost, for the accounting they share
 	err      error
 	streamed string // the text that reached the consumer
 	refused  bool
@@ -744,6 +803,49 @@ func (c *call) attempt(ctx context.Context, provider model.Provider, cand domain
 	return out
 }
 
+// try is one attempt on a candidate: a generation's, or an embedding's.
+func (c *call) try(ctx context.Context, provider model.Provider, cand domain.ModelConfig, from domain.Served, n int) attempted {
+	if c.embed != nil {
+		return c.attemptEmbed(ctx, provider.(model.Embedder), cand, from, n)
+	}
+	return c.attempt(ctx, provider, cand, from, n)
+}
+
+// attemptEmbed calls the provider's embedding face once. It is one span, arbor.llm.embed,
+// with the attributes a generation's carries, and its answer is held to the
+// request before it is trusted: a vector an input, one width, the width
+// asked for, every value finite. A provider that answers otherwise has
+// answered something unreadable (malformed), which is retried and passed over
+// as an unreadable chat reply is.
+func (c *call) attemptEmbed(ctx context.Context, emb model.Embedder, cand domain.ModelConfig, from domain.Served, n int) attempted {
+	req := *c.embed
+	req.Model = cand.Model
+	req.Options = cand.OptionsFor() // only its own API's entry
+	ctx, span := c.g.cfg.Tracer.Start(ctx, "arbor.llm.embed", trace.WithAttributes(append(telemetry.FacetsFrom(ctx).Attributes(),
+		telemetry.KeyLLMProvider.String(from.Provider), telemetry.KeyModelProvider.String(cand.Provider), telemetry.KeyLLMRequestModel.String(cand.Model),
+		telemetry.KeyLLMCandidateRank.Int(from.Rank), telemetry.KeyLLMAttempt.Int(n))...))
+	var out attempted
+	defer func() { c.endAttempt(ctx, span, out, from, cand.Provider, cand.Model) }()
+
+	resp, err := emb.Embed(ctx, req)
+	switch {
+	case err != nil:
+		out.err = err
+	case resp == nil:
+		out.err = model.Malformed(from.Provider, "the provider ended without a response", nil)
+	default:
+		if _, err := domain.CheckEmbedding(resp.Vectors, len(req.Inputs), req.Dimensions); err != nil {
+			out.err = model.Malformed(from.Provider, "the embeddings do not fit the request: "+err.Error(), nil)
+			break
+		}
+		out.embed = resp
+		out.resp = &model.Response{Model: resp.Model, Usage: resp.Usage, CostMicros: resp.CostMicros}
+		c.account(span, out.resp, from, cand.Price)
+		resp.Served, resp.Cost = out.resp.Served, out.resp.Cost
+	}
+	return out
+}
+
 // account says what served the response and what it cost, on the response
 // and on the attempt's span.
 func (c *call) account(span trace.Span, resp *model.Response, from domain.Served, stated *domain.ModelPrice) {
@@ -776,8 +878,15 @@ func (c *call) retract(res attempted, from domain.Served, reason string, cause e
 	return c.emit(model.Event{Type: model.EventRetract, Retract: &r})
 }
 
-// finish prices the response, says what served it, and ends the call.
-func (c *call) finish(resp *model.Response, from domain.Served, attempts int) {
+// finish says what served the response and how, and ends the call.
+func (c *call) finish(res attempted, attempts int) {
+	if res.embed != nil {
+		res.embed.Attempts = attempts
+		res.embed.Fallbacks = c.fallbacks
+		c.embedded = res.embed
+		return
+	}
+	resp := res.resp
 	resp.Attempts = attempts
 	resp.Fallbacks, resp.Retractions = c.fallbacks, c.retractions
 	c.emit(model.Event{Type: model.EventDone, Response: resp})
@@ -814,8 +923,11 @@ func (c *call) endAttempt(ctx context.Context, span trace.Span, out attempted, f
 		if out.refused {
 			outcome = "refused"
 		}
+		if out.resp.Finish != "" { // an embedding does not finish for a reason
+			span.SetAttributes(telemetry.KeyLLMFinish.String(string(out.resp.Finish)))
+		}
 		span.SetAttributes(
-			telemetry.KeyLLMOutcome.String(outcome), telemetry.KeyLLMFinish.String(string(out.resp.Finish)),
+			telemetry.KeyLLMOutcome.String(outcome),
 			telemetry.KeyUsageInput.Int64(u.Input), telemetry.KeyUsageOutput.Int64(u.Output),
 			telemetry.KeyUsageCacheRead.Int64(u.CacheRead), telemetry.KeyUsageCacheWrite.Int64(u.CacheWrite),
 			telemetry.KeyUsageReasoning.Int64(u.Reasoning))

@@ -41,7 +41,7 @@ func TestTheDecision(t *testing.T) {
 		{"unset, broken: fail", "", "git", broken, tooltest.Fail, []string{"git is present at /tmp/x/git and broken", "exit status 1"}},
 		{"required and broken: fail", "git", "git", broken, tooltest.Fail, []string{"git is present at /tmp/x/git and broken"}},
 		{"another tool required, broken: fail", "tsc", "git", broken, tooltest.Fail, []string{"broken"}},
-		{"unknown name, present: fail", "gti", "git", present, tooltest.Fail, []string{`ARBOR_REQUIRE_TOOLS="gti"`, `names "gti"`, "bash, docker, git, git-http-backend, node, python3, sdk-types, tsc"}},
+		{"unknown name, present: fail", "gti", "git", present, tooltest.Fail, []string{`ARBOR_REQUIRE_TOOLS="gti"`, `names "gti"`, "bash, docker, git, git-http-backend, node, ollama, python3, sdk-types, tsc"}},
 		{"unknown name, absent: fail", "gti", "git", absent, tooltest.Fail, []string{`names "gti"`}},
 		{"unknown name in a list: fail", "git,pyhton3", "git", present, tooltest.Fail, []string{`names "pyhton3"`}},
 		{"a test asking for an unknown tool: fail", "", "podman", present, tooltest.Fail, []string{`needs "podman"`}},
@@ -77,7 +77,7 @@ func TestTheNamesArePinned(t *testing.T) {
 	if !sort.StringsAreSorted(names) {
 		t.Fatalf("Names() is not sorted: %v", names)
 	}
-	if got := strings.Join(names, ","); got != "bash,docker,git,git-http-backend,node,python3,sdk-types,tsc" {
+	if got := strings.Join(names, ","); got != "bash,docker,git,git-http-backend,node,ollama,python3,sdk-types,tsc" {
 		t.Fatalf("Names() = %s", got)
 	}
 }

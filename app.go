@@ -133,6 +133,12 @@ type App struct {
 	// stores them in clear (WithPIIDetector, else --pii-detector's);
 	// domain.NoPII when there is none.
 	PII domain.PIIDetector
+	// Embedder is the embedder the node was given (WithEmbedder), which
+	// search holds for meaning in place of the model gateway's
+	// (docs/2026-12-26-design-embeddings.md §12.1); nil when none was given.
+	// The gateway's own embedder is made where an app's embedding policy is
+	// known (gateway.NewEmbedder; the settings are a later wave's).
+	Embedder domain.Embedder
 	// Content is the cipher this node seals content with (the one given,
 	// else the built-in over the given key source, else over the secret
 	// plane's own: one source backs both), nil when it stores content in
@@ -438,6 +444,7 @@ type Deps struct {
 	ToolPricer           price.ToolPricer                     // asked before the live sheet and the built-in rates
 	ToolSources          []loop.ToolSource                    // offered beside the tools file's registry
 	ToolSearcher         domain.ToolSearcher                  // ranks tools for tool_search (progressive loading); nil = tools.Lexical
+	Embedder             domain.Embedder                      // embeds for search, in place of the model gateway's (WithEmbedder); nil: none given
 	SignInURL            string                               // the sign-in page the option names (WithSignInURL), beside Config.SignInURL
 	AuthCookies          []httpapi.AuthCookie                 // the cookies the option names (WithAuthCookie, once each call), after Config.AuthCookies
 	Authenticators       []domain.Authenticator               // added to the chain Config.Auth names, after users (WithAuthenticator)
@@ -915,7 +922,7 @@ func BuildWith(ctx context.Context, cfg Config, deps Deps) (*App, error) {
 	modules := newModuleHost(registry, stores.Coord, clock, logger, tel.Tracer("arbor.module"))
 	deps.resources = modules
 	lifecycle := newSpendRecorder(modules, stores.Coord, usecase.Archives{Artifacts: stores.Artifacts, Codec: archive.Codec{}}, stores.Catalog, logger)
-	a := &App{Cfg: cfg, Telemetry: tel, Traces: traces, Cipher: cipher, ContentKeySource: deps.ContentKeySource, ContentCipher: deps.ContentCipher, Content: content.cipher, PII: pii, Warnings: warnings, SecretPlane: secretPlane, Secrets: secretChain, Clock: clock, IDs: ids, Stores: stores, Opened: opened, Issuer: issuer, OutsideIssuer: outsideIssuer, Modules: registry, Settings: settingsWalk, Memory: mem, Outbound: outbound,
+	a := &App{Cfg: cfg, Telemetry: tel, Traces: traces, Cipher: cipher, ContentKeySource: deps.ContentKeySource, ContentCipher: deps.ContentCipher, Content: content.cipher, PII: pii, Embedder: deps.Embedder, Warnings: warnings, SecretPlane: secretPlane, Secrets: secretChain, Clock: clock, IDs: ids, Stores: stores, Opened: opened, Issuer: issuer, OutsideIssuer: outsideIssuer, Modules: registry, Settings: settingsWalk, Memory: mem, Outbound: outbound,
 		Schedules: scheds, ScheduleSource: scheduleSource, Quality: qualityMod, Coding: codingMod, Connections: connMod, Credentials: deps.credentials, Chaos: chaos, random: deps.Random, timers: timers}
 	// The token source (docs/2026-11-11-design-identity.md §9): with an outside issuer
 	// and the principal the fleet signs as; it fetches nothing until a
