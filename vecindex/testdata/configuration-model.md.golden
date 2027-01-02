@@ -1,0 +1,49 @@
+0	The configuration model: scopes, the tag, components, secrets	65	978	242	cf9fa6d39821
+1	The configuration model: scopes, the tag, components, secrets > 1. The scopes	998	2489	392	5129a65d3615
+2	The configuration model: scopes, the tag, components, secrets > 1. The scopes	2289	3835	405	036f543236c7
+3	The configuration model: scopes, the tag, components, secrets > 2. The two rules inside the app's configuration	3889	5700	481	08fd54d2701d
+4	The configuration model: scopes, the tag, components, secrets > 3. Where new configuration goes	5738	7014	343	de4e258bca64
+5	The configuration model: scopes, the tag, components, secrets > 4. The vocabulary, fixed	7045	8909	487	d2f95540d560
+6	The configuration model: scopes, the tag, components, secrets > 5. The tag: one declaration of where a key may be set	8969	10152	326	e96a2ce827fa
+7	The configuration model: scopes, the tag, components, secrets > 5. The tag: one declaration of where a key may be set	9960	10984	286	9cf203a10ba2
+8	The configuration model: scopes, the tag, components, secrets > 5. The tag: one declaration of where a key may be set	10791	12286	403	deb44087a3fb
+9	The configuration model: scopes, the tag, components, secrets > 6. Components: one shape for the LLM, memory, the sandbox, HTTP and the rest	12369	13890	416	abef5177d637
+10	The configuration model: scopes, the tag, components, secrets > 6. Components: one shape for the LLM, memory, the sandbox, HTTP and the rest	13702	15128	392	3f12f3b623fd
+11	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	15171	16405	334	e0803bc2ad75
+12	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	16208	17931	456	8d5b08e3952b
+13	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	17741	19165	381	173d7a8e4dfb
+14	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	18976	19609	184	e9e8e480fc30
+15	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	19410	21128	455	733f98dbc5ae
+16	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	20930	22561	433	b4d1b11ed508
+17	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	22363	24058	449	728e45ed64f5
+18	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	23863	25526	437	0b06af6d74ee
+19	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	25328	26615	347	185166dd9dcc
+20	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	26416	27867	388	26ce6cbe056f
+21	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	27667	28639	269	c8667ee9f83a
+22	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	28442	29783	361	9e0f5e9b51c8
+23	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	29583	30704	306	70f85892fc5d
+24	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	30504	31970	392	11aee5b52d9b
+25	The configuration model: scopes, the tag, components, secrets > 7. Secrets and credentials, by scope	31774	33460	446	7e9654d3f785
+26	The configuration model: scopes, the tag, components, secrets > 8. The build	33479	35481	520	676591c21d93
+27	The configuration model: scopes, the tag, components, secrets > 9. Decisions, taken (the owner, 2026-11-10)	35531	36277	213	61b96f63d8a1
+28	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10)	36332	36639	105	51769fd33caf
+29	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10)	36641	38239	428	0a04315c5077
+30	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10)	38044	39805	469	5f342c5f2a91
+31	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10)	39611	41352	464	5b733b80c4c8
+32	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10)	41153	42537	375	4ebcb6b74556
+33	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C2, the component face (built 2026-11-10)	42587	42917	122	0191214cbb08
+34	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C2, the component face (built 2026-11-10)	42919	44468	427	efb112b6687b
+35	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C2, the component face (built 2026-11-10)	44273	46053	485	0d79e309479e
+36	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C2, the component face (built 2026-11-10)	45855	47648	488	11aa7a46ad25
+37	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C2, the component face (built 2026-11-10)	47448	48601	328	ad37437d7aae
+38	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C2, the component face (built 2026-11-10)	48409	49290	260	ebc45a1d0a4d
+39	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C3, the secret plane, the cipher, the keys (built 2026-11-10)	49359	49784	151	b7e2d7b8a7f4
+40	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C3, the secret plane, the cipher, the keys (built 2026-11-10)	49586	51368	490	e47a54f4c9e3
+41	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C3, the secret plane, the cipher, the keys (built 2026-11-10)	51168	52901	478	307f574bf278
+42	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C3, the secret plane, the cipher, the keys (built 2026-11-10)	52705	54468	485	b885ef4762e9
+43	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C3, the secret plane, the cipher, the keys (built 2026-11-10)	54271	55808	429	84faa1a13498
+44	The configuration model: scopes, the tag, components, secrets > 10. Decisions and commits (C1, built 2026-11-10) > C3, the secret plane, the cipher, the keys (built 2026-11-10)	55616	56731	323	0ab393e639f8
+45	The configuration model: scopes, the tag, components, secrets > 11. Credential sources (2026-12-20)	56773	57177	126	c65636492181
+46	The configuration model: scopes, the tag, components, secrets > 11. Credential sources (2026-12-20)	56981	58760	470	9c9bdd1443fa
+47	The configuration model: scopes, the tag, components, secrets > 11. Credential sources (2026-12-20)	58568	60291	456	fd31ae0f9479
+48	The configuration model: scopes, the tag, components, secrets > 11. Credential sources (2026-12-20)	60098	60771	194	4b5a62e445b8

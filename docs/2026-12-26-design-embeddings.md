@@ -1,6 +1,6 @@
 # Search with embeddings
 
-**Design · accepted, 2026-12-26 · written with Claude; the owner's rulings D7 to D11 are folded in (§2.1). Nothing is built.**
+**Design · accepted, 2026-12-26 · written with Claude; the owner's rulings D7 to D11 are folded in (§2.1). Wave E2 is built (§13, "Built (E2)"); the rest is not.**
 
 Written 2026-12-26 as the brief for search's second stage: embeddings computed through the
 model gateway, a hybrid ranking of the lexical and the vector result, and today's BM25 kept
@@ -748,6 +748,64 @@ green and the lexical behaviour unchanged. E1 and E2 can run in parallel.
 A thin vertical slice for a first live look: E1, E2 and E3 for a single kind on SQLite and
 the memory store, with Ollama, is about a week and answers whether hybrid pays on the owner's
 own artifacts before E4 to E7 are spent.
+
+### Built (E2)
+
+Built 2027-01-02 on `embeddings-e2` (`vecindex`, `domain.Fuser`, `domain.Retriever`, the in-memory retriever and the two
+options). No embedder, no settings key, nothing in a module: E1 and E3 to E6 own those. Where this brief and the code
+disagree the code wins; what differs:
+
+- **`vecindex.Cut`, not `Chunk`.** `Chunk` is the type. The chunker has §3.2's markdown and text rules only; the structured
+  kinds' one-chunk-an-instance rule and the memory note's rule are E3's and E6's (`vecindex` does not know a kind's schema).
+  It cannot use `textindex`'s sectioner (`vecindex` imports nothing of ours), so it carries its own cut at ATX headings
+  with the same two regular expressions and the same fence rule, and a heading path joined by " > ". Rules it adds to the
+  brief: a section with no text under its heading makes no chunk; a last piece under 64 tokens is joined to the piece
+  before it when the two fit 512; a joined run is always one stretch of the source (the next heading's line stays in it), so
+  `Body` is `text[Start:End]` for every chunk and a snippet is cut from the source, as §6 wants; the overlap begins at
+  a word; a paragraph longer than a piece is cut at the last sentence end in the window's second half, else at a space,
+  else inside a word. A zero `Options` field is the brief's size; a negative overlap is none.
+- **RRF is in `domain`, not in `vecindex`** (§11 listed it there). `domain.RRF` is the default `domain.Fuser`
+  (`domain.DefaultFuser()`); `vecindex` cannot name `domain.Match` and `domain` cannot import `vecindex`. The terms of a
+  document's score are added smallest first, so the sum does not depend on the order of the lists. The `1e4` rounding of
+  a fused score is left to the module, as it is today's rounding of a lexical one.
+- **`Fuse(ctx, lists, weights, k) ([]Match, error)`**, with the context and the error §12.1 gives it in its second
+  sentence, `RankedList` a slice of `Match` (only the order counts), k 0 all of it, a list of weight 0 ranking nothing.
+  `domain.FuseOrDefault` is the fallback §12.1 asks for and says whether it fell back. The suite reads "a chunk in both
+  lists outranks its place in either" as: a chunk in both, at places (i, j), is ahead of every chunk in one list only at
+  a place no better than min(i, j).
+- **`Retriever.Caps()` returns `domain.RetrieverCaps`** (`Capabilities` is taken by the tools'), with the two fields §12.2
+  and §12.3 name and §12.1's list leaves out: `Filter` and `Encryption` (`node`, `backend`, `bring-your-own`). The
+  shapes the brief left open: `Namespace` a string made by `NewNamespace(app, partition, kind)` (no slash, space or
+  control character in a part; the partition may be empty); `Doc{ID, Text, Vector, Hash, Meta}`, where an upsert of the same
+  ID with the same non-empty `Hash` writes nothing and `Upsert` returns how many it wrote; `Filter` is
+  `map[string][]string` (a document passes when, for each key, its `Meta` holds one of the values); `Delete` takes a
+  `Selector{IDs, Filter, All}` and refuses one that chooses nothing, so that an empty value is never a delete of a
+  namespace; `K` 0 is 10, more than 1000 or less than 0 is `req.invalid`; every vector of a namespace has one dimension,
+  and a namespace emptied takes another.
+- **The in-memory retriever is `retrievertest.Memory`** (beside its suite, as `piitest.Memory` is), not in a module's store;
+  `vecindex.Local` is E3's. It scans with `vecindex.Matrix` and scores words with `textindex.Tokens`, so
+  `internal/boundaries` lets `domain/retrievertest` import those two beside `domain`. It models `SetDown`, `FailNext(n)`,
+  `FailNextAfterApply(n)` (a write applied and its reply lost) and a done context, each with a scenario in the suite.
+- **The node holds them as `App.Retriever` (nil when none was given: the built-in is the modules' own chunk tables, E3) and
+  `App.Fuser` (RRF when none was given).** `WithRetriever(nil)` and `WithFuser(nil)` keep the defaults.
+- **The codec** has no header: a blob is each component's IEEE 754 binary32 bits, little endian, four bytes a component;
+  the length is the dimension (§5.3), and `Decode` checks it against the row's. NaN and the infinities are refused both
+  ways; negative zero and subnormals survive.
+- **The scan** ranks by a dot product of unit vectors, each product rounded to float32 before it is added (an explicit
+  conversion, since arm64 fuses a multiply and an add and amd64 does not) and the four lanes added in a fixed order: the
+  same bits on every machine. Ties break by ID; a filter is applied before a row is scored. The per-scope LRU of matrices
+  (§5.2) is E3's; `Matrix.Size` is the figure it will count and `Matrix.Grow` allocates once for a scope loaded in one
+  pass.
+- **Measured, §5.2's sizes** (`go test ./vecindex -bench Scan`): one query, top 10, 768 components, one core, on an Apple
+  M5 Pro laptop (64 GB, Go 1.27.1) with other work running, not a runner's number. Median of three runs of 20:
+  1,000 chunks 0.28 ms; 10,000 1.98 ms; 100,000 19.7 ms; 1,000,000 200 ms (3 GB of matrix). With a filter that admits one
+  row in ten: 0.033, 0.24, 3.4 and 39 ms. 100,000 chunks of 1,024 components: 27 ms. Decoding a blob and setting its row
+  costs 2.4 µs a chunk (a cold scope of 100,000 is about a quarter of a second before its first scan). The scan is
+  memory bound at about 16 GB/s. So §5.2's "tens of milliseconds at 100,000" holds on this machine and a runner will
+  differ; the threshold at which exact search stops being enough is still to be measured on each store in E3.
+- **The chunker's golden files** are of copies of three documents (`vecindex/testdata/docs/`), not the live ones: a test that
+  opens `docs/` would break the test-inputs rule (CLAUDE.md), and a golden that moved with the documents would test the
+  documents. `go test ./vecindex -run Golden -update` rewrites them.
 
 ## 14. Left out, by choice
 

@@ -162,15 +162,22 @@ var allowed = map[string][]string{
 	"uplink/uplinktest": {"uplink"},
 	"jsonschema":        {},
 	"textindex":         {},
-	"store/memory":      {"domain"},
-	"store/postgres":    {"domain", "storeerr"},
-	"store/sqlite":      {"domain", "storeerr"},
-	"store/redis":       {"domain", "storeerr", "storeerr/rediserr"},
-	"store/localfs":     {"domain"},
-	"store/routed":      {"domain"},
-	"runtime":           {"domain", "telemetry"},
-	"script":            {"domain", "telemetry", "script", "jsonschema", "textindex"},
-	"httpapi":           {"domain", "telemetry", "usecase", "catalog", "directory"},
+	// search by meaning (docs/2026-12-26-design-embeddings.md §5.2, §11): the chunker, the
+	// float32 blob codec and the exact scan import nothing of ours, as textindex does
+	"vecindex": {},
+	// the in-memory retriever (docs/2026-12-26-design-embeddings.md §12.1) scans with
+	// vecindex and scores words with textindex's tokens: the two packages that import
+	// nothing of ours, and domain
+	"domain/retrievertest": {"domain", "vecindex", "textindex"},
+	"store/memory":         {"domain"},
+	"store/postgres":       {"domain", "storeerr"},
+	"store/sqlite":         {"domain", "storeerr"},
+	"store/redis":          {"domain", "storeerr", "storeerr/rediserr"},
+	"store/localfs":        {"domain"},
+	"store/routed":         {"domain"},
+	"runtime":              {"domain", "telemetry"},
+	"script":               {"domain", "telemetry", "script", "jsonschema", "textindex"},
+	"httpapi":              {"domain", "telemetry", "usecase", "catalog", "directory"},
 	// arbor:node, the node's own API from actor code (docs/2026-10-11-design-node.md):
 	// a host module over the use cases, which the root shapes as the API's
 	// views; never the edge itself, never a store
@@ -371,7 +378,7 @@ func TestLayering(t *testing.T) {
 		"module/coding/provision", "module/coding/provision/provisiontest", "module/coding/provision/docker", "module/coding/control", "module/coding/control/controltest", "module/coding/daemontest", "module/coding/remote",
 		"module/connections", "module/connections/recipes", "module/connections/storetest", "module/connections/store/memory", "module/connections/store/sqlite", "module/connections/store/postgres",
 		"module/console", "module/quality/check", "module/quality/match", "nodemod",
-		"jsonmerge", "jsonschema", "textindex", "content/cipher", "content/kernel", "content/artifact", "content/ephemeral", "content/pii", "content/recrypt", "content/recrypt/sqlplane", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
+		"jsonmerge", "jsonschema", "textindex", "vecindex", "domain/fusetest", "domain/retrievertest", "content/cipher", "content/kernel", "content/artifact", "content/ephemeral", "content/pii", "content/recrypt", "content/recrypt/sqlplane", "secrets", "secrets/storetest", "secrets/store/memory", "secrets/store/sqlite", "secrets/store/postgres", "archive",
 		"storeerr", "storeerr/sqliteerr", "storeerr/pgerr", "storeerr/rediserr",
 		"uplink", "uplink/edge", "uplink/uplinktest",
 		"catalog", "catalog/catalogtest", "catalog/store/memory", "catalog/store/sqlite", "catalog/store/postgres",

@@ -398,6 +398,22 @@ func WithToolSource(src loop.ToolSource) Option {
 // descriptions, a company registry's own search.
 func WithToolSearcher(s domain.ToolSearcher) Option { return func(d *Deps) { d.ToolSearcher = s } }
 
+// WithRetriever gives the node a search backend for search by meaning
+// (docs/2026-12-26-design-embeddings.md §12.1): a domain.Retriever, held to
+// domain/retrievertest.Run, that the modules that search by meaning index their
+// chunks in and ask, in place of the built-in one over their own chunk tables.
+// The node holds it as App.Retriever. The module keeps the source of truth and
+// decides access: whatever the backend returns is re-checked against the source
+// before a caller sees it (§12.2). nil keeps the built-in.
+func WithRetriever(r domain.Retriever) Option { return func(d *Deps) { d.Retriever = r } }
+
+// WithFuser replaces how a hybrid search merges its lexical and vector lists
+// (domain.DefaultFuser, reciprocal rank fusion, by default; §7.1, §12.1): a
+// weighted sum, a learned fuser or a re-ranker, held to domain/fusetest.Run.
+// The node holds it as App.Fuser. A fuser that fails falls back to the default
+// (domain.FuseOrDefault). nil keeps the default.
+func WithFuser(f domain.Fuser) Option { return func(d *Deps) { d.Fuser = f } }
+
 // WithExchangeSink gives another sink a copy of every model call as made
 // (domain.Exchange): a company's own trace store. It runs after
 // the artifact record, so it sees the record's Ref.
