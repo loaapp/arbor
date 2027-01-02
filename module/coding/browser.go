@@ -28,7 +28,7 @@ import (
 // under the workspace's temp. Its operations are the server's under the
 // module's policy: navigate, snapshot (the accessibility tree as text),
 // click, type, press, select, wait, console, screenshot; a screenshot is
-// stored under Home(app) and answered as an image part.
+// stored as a blob of the session and answered as an image part.
 
 // OpBrowser is the browser operation: {tool, ...its arguments}.
 const (
@@ -270,7 +270,9 @@ func (m *Module) browser(ctx context.Context, _ engine.Call, w Workspace, e *eng
 	result := map[string]any{"text": text}
 	if len(res.Images) > 0 && m.d.Blobs != nil {
 		img := res.Images[0]
-		art, err := m.d.Blobs.Put(ctx, Home(w.App, w.Partition), img.MIME, img.Data, Name, m.d.Clock.Now())
+		// the session's own blob: the agent's read recalls it on a later turn
+		// (docs/2026-12-26-design-attachments.md §8), the session's purge takes it
+		art, err := m.d.Blobs.Put(ctx, w.Session, img.MIME, img.Data, Name, m.d.Clock.Now())
 		if err != nil {
 			return engine.Reply{}, err
 		}
@@ -278,7 +280,7 @@ func (m *Module) browser(ctx context.Context, _ engine.Call, w Workspace, e *eng
 		note := fmt.Sprintf("%s\n[the screenshot is kept as %s for the person to see]", text, art.Ref)
 		result = map[string]any{"parts": []map[string]any{
 			{"type": domain.PartInputText, "text": note},
-			{"type": domain.PartInputImage, "image": map[string]any{"artifact": art.Ref, "scope": Home(w.App, w.Partition), "mime": img.MIME}},
+			{"type": domain.PartInputImage, "image": map[string]any{"artifact": art.Ref, "scope": w.Session, "mime": img.MIME, "bytes": len(img.Data)}},
 		}}
 	}
 	return engine.Reply{Result: mustJSON(result), Fact: &engine.Fact{Kind: FactBrowser, Body: mustJSON(body)}}, nil

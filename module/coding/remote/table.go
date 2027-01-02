@@ -55,6 +55,10 @@ var table = map[string]entry{
 	engine.OpCommit:   {tools: []string{"git_commit"}, run: (*run).commit, changes: true, dedupe: DedupeMemory, effects: EffectsHost, standing: true},
 	engine.OpPush:     {tools: []string{"git_push"}, run: (*run).push, changes: true, dedupe: DedupeIdempotent, effects: EffectsHost},
 	engine.OpCheckout: {tools: []string{"git_reset"}, run: (*run).checkout, changes: true, dedupe: DedupeMemory, effects: EffectsHost, standing: true},
+	// a session blob into the tree and a file of it out as a blob: the bytes travel beside the call (Request.Blob, Take), as the
+	// daemon's write and read carry text only (workspace/1's upload and download are in its contract and built by no daemon)
+	OpImport: {tools: []string{"write"}, run: (*run).importFile, changes: true, dedupe: DedupeReceipt, effects: EffectsHost, standing: true},
+	OpExport: {tools: []string{"read"}, run: (*run).exportFile},
 	"browser": {refused: CodeBrowser, why: "a remote workspace has no browser: the browser runs beside a tree on this node, and this workspace's tree is on a workspace host. " +
 		"Use ws_shell to fetch or test a page from the workspace."},
 }

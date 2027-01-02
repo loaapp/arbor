@@ -525,7 +525,7 @@ func (m *Module) answerMethod(ctx context.Context, call module.CallInfo, args js
 }
 
 // Operations are the operations in the order the tools are offered: the
-// engine's, and the browser after the processes.
+// engine's, the browser after the processes, and import and export last.
 func Operations() []string {
 	var out []string
 	for _, op := range engine.Operations() {
@@ -534,7 +534,7 @@ func Operations() []string {
 			out = append(out, OpBrowser)
 		}
 	}
-	return out
+	return append(out, OpImport, OpExport)
 }
 
 // hostMethod answers a host notice ({host, generation, notice} from

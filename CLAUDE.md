@@ -178,7 +178,9 @@ module/coding/        the coding module (docs/2026-11-09-design-coding-tools.md)
                       the group killed on a timeout or made a process), background processes and the held wait (module/coding/host:
                       the engine's wake posts the workspace a notice, the watcher's tick, Module.Run, one for a wait past its
                       deadline), the browser (browser.go: playwright-mcp per
-                      workspace through the root's tools/mcp, a screenshot an image part).
+                      workspace through the root's tools/mcp, a screenshot a blob of the session and an image part;
+                      import and export: transfer.go, a session blob to a path of the tree and a file of it to a blob, on a host
+                      the daemon's write and read of text, module/coding/remote/ops_transfer.go).
                       The engines' states are under --coding-home; the policy is the environment's coding.* (module/coding.Config),
                       read at an open. Imports domain and module, its own control, provision and remote, and, of the workspace
                       module, engine, engine/fault, engine/files, engine/gitws, engine/proxy, engine/sandbox and
@@ -413,7 +415,7 @@ content/artifact/     the content codec over the blob store (docs/2026-12-26-des
                       partition, artifacts~<app>~app on the app, quality~<app>~p~<partition>~prefixes and
                       coding~<app>~p~<partition>~outputs on the partition (owner D16, wave C7: the module's home carries the
                       partition, quality.Home(app, partition) and coding.Home(app, partition), so a partition's erase makes its
-                      prefix files and screenshots unreadable by destroying its key; the home with no partition,
+                      prefix files unreadable by destroying its key; the home with no partition,
                       quality~<app>~prefixes and coding~<app>~outputs, is the app's own scope), and
                       catalog~<app>~packages (code) on none: stored as it is (TestEveryModuleHomeHasAPlacement pins the
                       module functions to the parser). ArtifactSealer.PutIn and CopyIn put into a session home whose row is not written yet under the scope the caller states (the fork's and the import's own blobs are written before their rows, C4; the row, when it exists, decides, and a scope that is not its own is conflict.content_scope). Copy inside one scope is the store's own copy (the sealed bytes, no

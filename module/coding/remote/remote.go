@@ -113,6 +113,14 @@ type Request struct {
 	// in an argument, and scrubbed from every error. The map prints and logs
 	// without its values (engine.CallEnv).
 	Env engine.CallEnv
+	// Blob is the bytes an import writes: the node read them from the
+	// session's blob, and they ride only in the daemon's write, never in Args
+	// (the recorded call names the blob by its reference).
+	Blob []byte
+	// Take receives the bytes an export read, once, when they are whole and
+	// proven to be the file's; the node keeps them as a blob of the session.
+	// They are in no reply.
+	Take func([]byte)
 }
 
 // Do performs the operation on the daemon. A refusal (the daemon's, or this
@@ -161,6 +169,13 @@ func (c *Client) Do(ctx context.Context, req Request) (engine.Reply, error) {
 // not retryable: the operation does not exist on a remote workspace.
 const (
 	CodeBrowser = "unavailable.workspace_remote.browser"
+	// CodeBinary is a file that is not text, which workspace/1 has no tool to
+	// write or to read; CodeInexact a file the host's read cannot show exactly.
+	CodeBinary  = "unavailable.workspace_remote.binary"
+	CodeInexact = "unavailable.workspace_remote.inexact"
+	// CodeTooLarge is a file past what a host's one call carries (an import)
+	// or what the node puts together from its pages (an export).
+	CodeTooLarge = "req.too_large.transfer"
 	// CodeHostFault is a daemon's answer that is not in the shape its
 	// contract gives: a host at fault, not retryable.
 	CodeHostFault = "internal.workspace_host"

@@ -122,6 +122,21 @@ func (p remotePlace) Operate(ctx context.Context, w Workspace, call engine.Call,
 		return engine.Reply{}, p.m.emptiedHost(ctx, w, err, call.ID != "")
 	}
 	req := remote.Request{Call: call, Op: op, Args: args}
+	// a file between the session's blobs and the host's tree: the bytes ride beside the call, never in it
+	var art domain.Artifact
+	var kept []byte
+	switch op {
+	case OpImport:
+		in, err := decodeImport(args)
+		if err != nil {
+			return engine.Reply{}, err
+		}
+		if art, req.Blob, err = p.m.importSource(ctx, w, in.Ref); err != nil {
+			return engine.Reply{}, err
+		}
+	case OpExport:
+		req.Take = func(b []byte) { kept = b }
+	}
 	var secrets map[string]string
 	if op == engine.OpShell {
 		// the node judges, the host runs what it is sent: a held command is never sent
@@ -153,6 +168,9 @@ func (p remotePlace) Operate(ctx context.Context, w Workspace, call engine.Call,
 		end(errCallNeverRan)
 	} else {
 		end(raw)
+	}
+	if err == nil {
+		r, err = p.m.finishTransfer(ctx, w, op, args, r, art, kept)
 	}
 	if len(secrets) > 0 {
 		// beside the host's own redaction of what the command printed: Arbor's label, on the

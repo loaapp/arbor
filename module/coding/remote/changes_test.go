@@ -21,16 +21,18 @@ func TestEveryOperationDeclaresWhetherItChanges(t *testing.T) {
 		"status":  false, "diff": false, "log": false, "commit": true, "push": true,
 		"checkout": true, // git_reset on the host
 		"browser":  false,
+		"import":   true,  // the daemon's write, held to a path where nothing is
+		"export":   false, // the daemon's read: the node keeps the bytes as a blob of the session
 	}
 	// how the workspace module's daemon (the version the node links: toolset/change.go, commands.go,
 	// git.go, gated.go) answers a repeat of a changing call's id
 	dedupe := map[string]string{
-		"write": remote.DedupeReceipt, "edit": remote.DedupeReceipt, "patch": remote.DedupeReceipt,
+		"write": remote.DedupeReceipt, "edit": remote.DedupeReceipt, "patch": remote.DedupeReceipt, "import": remote.DedupeReceipt,
 		"shell":  remote.DedupeProcess,
 		"commit": remote.DedupeMemory, "push": remote.DedupeIdempotent,
 		"checkout": remote.DedupeMemory,
 	}
-	effects := map[string]string{"write": remote.EffectsHost, "edit": remote.EffectsHost, "patch": remote.EffectsHost, "shell": remote.EffectsOutside,
+	effects := map[string]string{"write": remote.EffectsHost, "edit": remote.EffectsHost, "patch": remote.EffectsHost, "import": remote.EffectsHost, "shell": remote.EffectsOutside,
 		"commit": remote.EffectsHost, "push": remote.EffectsHost, "checkout": remote.EffectsHost}
 	for op, d := range remote.Decisions() {
 		want, ok := declared[op]
@@ -72,7 +74,7 @@ func TestEveryOperationDeclaresWhetherItChanges(t *testing.T) {
 	assert.True(t, remote.ChangesCall("checkout", json.RawMessage(`{"ref":"main"}`)), "a checkout is a changing call of the host")
 	assert.True(t, remote.ChangesCall("shell", json.RawMessage(`{"command":"true"}`)))
 	assert.True(t, remote.EffectsOutsideHost("shell", json.RawMessage(`{"command":"true"}`)), "a command may have done something outside the host")
-	for _, op := range []string{"write", "edit", "patch", "commit", "push"} {
+	for _, op := range []string{"write", "edit", "patch", "import", "commit", "push"} {
 		assert.False(t, remote.EffectsOutsideHost(op, json.RawMessage(`{}`)), op)
 	}
 	assert.False(t, remote.EffectsOutsideHost("process", json.RawMessage(`{"action":"kill"}`)))
@@ -82,7 +84,7 @@ func TestEveryOperationDeclaresWhetherItChanges(t *testing.T) {
 // within a window, a push (idempotent) whenever, the rest are refused.
 func TestWhatBecomesOfARepeatOfAChangingCall(t *testing.T) {
 	for op, want := range map[string]remote.Repeat{"write": remote.RepeatSendWithin, "edit": remote.RepeatSendWithin, "patch": remote.RepeatSendWithin,
-		"shell": remote.RepeatSendWithin, "push": remote.RepeatSend, "commit": remote.RepeatRefuse, "read": remote.RepeatRefuse} {
+		"shell": remote.RepeatSendWithin, "import": remote.RepeatSendWithin, "push": remote.RepeatSend, "commit": remote.RepeatRefuse, "read": remote.RepeatRefuse} {
 		assert.Equal(t, want, remote.RepeatOf(op, json.RawMessage(`{}`)), op)
 	}
 	assert.Equal(t, remote.RepeatRefuse, remote.RepeatOf("process", json.RawMessage(`{"action":"kill"}`)))

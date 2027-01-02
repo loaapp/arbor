@@ -51,7 +51,7 @@ export const HOST_STARTING_CODE = 'unavailable.workspace_host.starting';
 const MODULE = 'coding';
 
 /** The operations a workspace takes, each a message kind and a tool `ws_<op>`. */
-export const workspaceOperations = ['read', 'write', 'edit', 'patch', 'list', 'outline', 'glob', 'grep', 'shell', 'process', 'browser', 'status', 'diff', 'log', 'commit', 'checkout', 'push'] as const;
+export const workspaceOperations = ['read', 'write', 'edit', 'patch', 'list', 'outline', 'glob', 'grep', 'shell', 'process', 'browser', 'status', 'diff', 'log', 'commit', 'checkout', 'push', 'import', 'export'] as const;
 export type WorkspaceOperation = (typeof workspaceOperations)[number];
 
 /** A workspace's spawn input: a repository alias of the environment, or the dev node's local clone. */
@@ -332,6 +332,10 @@ export function workspaceSummary(op: string, r: Pick<Reply, 'error' | 'fact' | '
       return `wrote ${str(b['path'])} ${lines(b)}`;
     case 'coding.read':
       return `read ${str(b['path'])}`;
+    case 'coding.import':
+      return `imported ${str(b['path'])}`;
+    case 'coding.export':
+      return `exported ${str(b['path'])}`;
     case 'coding.commit':
       return `committed ${str(b['hash']).slice(0, 7)}: ${str(b['message'])}`;
     case 'coding.checkout':

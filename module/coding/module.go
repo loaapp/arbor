@@ -17,7 +17,7 @@
 // node, the mirror, the branch, the engine's state directory, the policy it
 // opened under), places and removes the trees (gitws.Place, PlaceAt,
 // Remove), and holds an engine for each workspace in use (live.go). A
-// screenshot is kept in the node's ArtifactStore under Home(app). It
+// screenshot is kept in the node's ArtifactStore as a blob of the session. It
 // imports domain and module only, and its own packages; the root wires the
 // store, the settings read, the git runner and the host.
 package coding
@@ -62,8 +62,9 @@ const (
 const Definition = "workspace"
 
 // Home is the module's home in the node's ArtifactStore for one partition
-// of app ("" for a session outside any: the app's own home): a browser's
-// screenshot is kept there, named by its digest. The home carries the
+// of app ("" for a session outside any: the app's own home): the engines'
+// kept outputs are there, named by their digest (a browser's screenshot is a
+// blob of the session, which the agent's read recalls). The home carries the
 // partition so the blob store seals it under the partition's key, and an
 // erase of the partition makes it unreadable by destroying that key
 // (docs/2026-12-26-design-content-encryption.md, owner D16).
@@ -100,8 +101,9 @@ type Deps struct {
 	Store Store
 	Clock domain.Clock
 	IDs   domain.IDGen
-	// Blobs is the node's ArtifactStore (Home(app)): the browser's
-	// screenshots; nil keeps none.
+	// Blobs is the node's ArtifactStore: the browser's screenshots and the
+	// files ws_import and ws_export move are the session's blobs (the
+	// engines' kept outputs are under Home(app)); nil keeps none.
 	Blobs  domain.ArtifactStore
 	Config Configuration
 	// Roots are what a local workspace may name (--coding-roots; none:

@@ -186,9 +186,16 @@ func (r *run) write() (engine.Reply, error) {
 	if err := r.decode(&a); err != nil {
 		return engine.Reply{}, err
 	}
-	args := map[string]any{"path": a.Path, "content": a.Content}
-	if a.Shown != "" {
-		args["version"] = version(a.Shown)
+	return r.writeTo(a.Path, a.Content, a.Shown)
+}
+
+// writeTo is the daemon's write of content at path, held to the version shown
+// (absent: a file is made, and nothing is overwritten), answered as the engine
+// answers a write.
+func (r *run) writeTo(path, content, shown string) (engine.Reply, error) {
+	args := map[string]any{"path": path, "content": content}
+	if shown != "" {
+		args["version"] = version(shown)
 	}
 	res, err := r.invoke("write", args, true, false)
 	if err != nil {

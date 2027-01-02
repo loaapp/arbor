@@ -195,6 +195,20 @@ func toolSpecs() []toolSpec {
 			"Read the files again after it.",
 			params: map[string]any{"ref": prop("string", "the commit, checkpoint or tag")}, required: []string{"ref"}},
 		{op: engine.OpPush, description: "Push the workspace's branch to its repository, for a person to review: the delivery. A person approves the session's first push; it is sent only if the branch is still at the commit the person was shown, otherwise it is refused and you call ws_push again. A push that carries a change to a protected or hidden path (.github/workflows, .husky, .npmrc and the like, or one the owner hides from reading) is refused, naming the protected paths.", params: map[string]any{}},
+		{op: OpImport, description: "Copy a file of this session into the workspace's tree: a picture or a document a person attached to a message, a screenshot you took, " +
+			"or a file you exported. Give its art_… reference (the attachment's ref, or the one a tool result names) and the path it goes to; " +
+			"the path is created (with its parent directories) and must not exist: this makes a file and replaces none. The bytes are copied exactly, " +
+			"at most 15728640 bytes (15 MiB); nothing of them comes back to you, and you look at a picture with read on its reference.",
+			params: map[string]any{"ref": prop("string", "the art_… reference of the file in this session"),
+				"path": prop("string", "where the file goes, relative to the workspace's root (for example design/target.png)")},
+			required: []string{"ref", "path"}},
+		{op: OpExport, readOnly: true, description: "Make a file of the workspace's tree a file of this session, and answer its art_… reference: " +
+			"read it with read (a picture is shown to you, text comes as text), or attach it to your reply. " +
+			"Use it to look at what the workspace made (a generated image, a report), and to hand it on. The bytes are copied exactly, at most 15728640 bytes (15 MiB). " +
+			"Its type comes from the file; give mime to say another.",
+			params: map[string]any{"path": prop("string", "the file's path, relative to the workspace's root"),
+				"name": prop("string", "the name the file is shown under (default: the file's own)"), "mime": prop("string", "the media type, such as image/png (default: from the file)")},
+			required: []string{"path"}},
 	}
 }
 
@@ -241,6 +255,9 @@ var hostedNote = map[string]string{
 	engine.OpWrite: " On a workspace on a host one call carries at most 64 KiB of text (a larger file is refused): make a large file in parts with ws_edit, " +
 		"or build it with a command through ws_shell.",
 	engine.OpPatch: " On a workspace on a host one patch carries at most 64 KiB of text.",
+	OpImport: " On a workspace on a host only a text file of at most 64 KiB is copied in (its daemon has no tool that carries bytes: a picture or a larger file is refused, " +
+		"and a command in the workspace may fetch it instead).",
+	OpExport: " On a workspace on a host only a text file of at most 256 KiB is copied out, and one with a line of over 2000 characters or mixed line endings is refused.",
 }
 
 // tools are the agent's ws_ tools.
@@ -252,6 +269,8 @@ func (m *Module) tools(a module.ActorScope) []module.Tool {
 		switch {
 		case s.op == engine.OpPatch && !patch, (s.op == engine.OpEdit || s.op == engine.OpWrite) && patch:
 			continue
+		case (s.op == OpImport || s.op == OpExport) && m.d.Blobs == nil:
+			continue // a node that keeps no files has nothing to copy from or to
 		}
 		specs = append(specs, s)
 	}

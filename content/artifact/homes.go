@@ -34,7 +34,7 @@ type SessionReader interface {
 //	artifacts~<app>~app               its app home: the app's scope
 //	quality~<app>~p~<partition>~prefixes   the quality module's prefix blobs of a partition: the partition's scope
 //	quality~<app>~prefixes                those of a session outside any partition: the app's scope
-//	coding~<app>~p~<partition>~outputs    the coding module's kept outputs and screenshots of a partition: the partition's scope
+//	coding~<app>~p~<partition>~outputs    the coding module's kept outputs of a partition: the partition's scope
 //	coding~<app>~outputs                  those of a session outside any partition: the app's scope
 //	catalog~<app>~packages            the app's package tarballs: code, not sealed
 //

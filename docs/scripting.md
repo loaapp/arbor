@@ -2010,8 +2010,11 @@ typographic quotes forgiven; a miss answers the closest lines; the result shows 
 region), `ws_list(path?, depth?)`, `ws_glob(pattern, path?, limit?)`, `ws_grep(pattern,
 path?, include?, mode?, limit?, offset?)` (RE2), `ws_status`, `ws_diff(ref?, path?)`,
 `ws_log(limit?)`, `ws_commit(message, paths?)`, `ws_checkout(ref)` (a dirty tree is
-committed as a checkpoint first) and `ws_push` (a person approves the first push of a
-session). A call
+committed as a checkpoint first), `ws_push` (a person approves the first push of a
+session), `ws_import(ref, path)` (a file of the session, an attachment or a screenshot,
+copied to a new path of the tree) and `ws_export(path, name?, mime?)` (a file of the tree
+made a file of the session, answering its `art_…` reference). On a workspace on a host they
+carry text only: a file of at most 64 KiB in, 256 KiB out, no picture. A call
 is a message to the workspace carrying the call's id and the agent (no completion token:
 the message is on the workspace's ledger) and a held call (`call_waiting` with reason
 `external`, its correlation the workspace's id) until that workspace answers it, through
@@ -2083,8 +2086,8 @@ refused until they post it again with `confirm: true` (or `$! <command>`).
 runtime (`--coding-browser`), the model also gets `ws_browser_navigate`, `snapshot` (the
 page's accessibility tree as text: read it rather than a screenshot), `click`, `type`,
 `press`, `select`, `wait`, `console` and `screenshot`, one playwright-mcp per workspace
-under its sandbox, its network the workspace's proxy. A screenshot is kept for the
-person and handed to the model as an image (a tool result may carry parts: `{ parts:
+under its sandbox, its network the workspace's proxy. A screenshot is kept as a file of the session for the
+person, handed to the model as an image, and read again on a later turn with `read` and its `art_…` reference (a tool result may carry parts: `{ parts:
 [{ type: 'input_text', … }, { type: 'input_image', image: { artifact, scope } }] }`).
 
 **Read before write.** A file may be written over or edited only when this workspace has

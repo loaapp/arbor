@@ -121,7 +121,21 @@ type Options struct {
 	Bind func(ctx context.Context, agent domain.Agent, srv Server) (Binding, bool, error)
 	// IdleTTL is how long a holder's session is kept unused (default 10m).
 	IdleTTL time.Duration
+	// Blobs is where an image a tool returns is kept, as a blob of the
+	// calling agent's session (docs/2026-12-26-design-attachments.md §8): the
+	// result is then parts, the image by its handle, as the browser's
+	// screenshot is, and the model sees it. Nil keeps none: an image is
+	// described (its type and size), as it was.
+	Blobs domain.ArtifactStore
+	// MaxImageBytes bounds one image that is kept (default
+	// DefaultMaxImageBytes, the smallest limit a provider states); a larger
+	// one is described in a note and not kept.
+	MaxImageBytes int64
 }
+
+// DefaultMaxImageBytes is the largest image kept by default: 5 MiB, Anthropic's
+// limit per image, the smallest of the providers'.
+const DefaultMaxImageBytes = 5 << 20
 
 // Source is a tools.Source over MCP servers.
 type Source struct {
@@ -171,6 +185,9 @@ func New(servers []Server, opts Options) (*Source, error) {
 	}
 	if opts.IdleTTL <= 0 {
 		opts.IdleTTL = 10 * time.Minute
+	}
+	if opts.MaxImageBytes <= 0 {
+		opts.MaxImageBytes = DefaultMaxImageBytes
 	}
 	if opts.Clock == nil {
 		return nil, domain.Invalid("an mcp source needs a clock", domain.FieldDetail("clock", "required", "a domain.Clock"))
@@ -521,7 +538,7 @@ func (s *Source) callOn(ctx context.Context, call domain.ToolCall, srv Server, c
 	if micros, ok := metaMicros(res.Meta); ok {
 		call.ReportCost(domain.Priced(micros, domain.CostFromProvider, ""))
 	}
-	return resultJSON(res), nil
+	return s.resultOf(ctx, call, srv, res), nil
 }
 
 // metaMicros reads _meta.cost_micros as a whole number of micro-dollars.
@@ -552,6 +569,84 @@ func metaMicros(meta mcp.Meta) (int64, bool) {
 func answered(err error) bool {
 	var wire *jsonrpc.Error
 	return errors.As(err, &wire)
+}
+
+// resultOf is a tool's result as the journal and the model have it: parts
+// when the result holds an image the node keeps (imageParts), else
+// resultJSON.
+func (s *Source) resultOf(ctx context.Context, call domain.ToolCall, srv Server, res *mcp.CallToolResult) json.RawMessage {
+	if s.opts.Blobs != nil {
+		if raw, ok := s.imageParts(ctx, call, srv, res); ok {
+			return raw
+		}
+	}
+	return resultJSON(res)
+}
+
+// imageParts keeps each image of res as a blob of the calling agent's session
+// and answers the result as {parts: [...]}: the server's text as text parts,
+// each image an input_image naming its blob ({artifact, scope, mime, bytes}),
+// never its bytes (they are in the store, and the loop hands them to the model
+// for the turn). An image the node does not keep (a type no provider takes, one
+// over the cap, a store that fails) is a text part saying so. ok is false when
+// the result has no image, or the call has no session to keep one in.
+func (s *Source) imageParts(ctx context.Context, call domain.ToolCall, srv Server, res *mcp.CallToolResult) (json.RawMessage, bool) {
+	session := call.Agent().SessionID
+	if session == "" {
+		return nil, false
+	}
+	var images int
+	for _, c := range res.Content {
+		if _, ok := c.(*mcp.ImageContent); ok {
+			images++
+		}
+	}
+	if images == 0 {
+		return nil, false
+	}
+	var parts []domain.Part
+	if res.StructuredContent != nil {
+		if raw, err := json.Marshal(res.StructuredContent); err == nil {
+			parts = append(parts, domain.Part{Type: domain.PartInputText, Text: string(raw)})
+		}
+	}
+	for _, c := range res.Content {
+		switch v := c.(type) {
+		case *mcp.TextContent:
+			if res.StructuredContent == nil {
+				parts = append(parts, domain.Part{Type: domain.PartInputText, Text: v.Text})
+			}
+		case *mcp.ImageContent:
+			parts = append(parts, s.keepImage(ctx, session, srv, v))
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"parts": parts})
+	if err != nil {
+		return nil, false
+	}
+	return raw, true
+}
+
+// keepImage puts one image in the session's blobs and answers its part.
+func (s *Source) keepImage(ctx context.Context, session string, srv Server, img *mcp.ImageContent) domain.Part {
+	note := func(why string) domain.Part {
+		return domain.Part{Type: domain.PartInputText, Text: fmt.Sprintf("[an image from %s, %s, %d bytes, %s]", srv.Name, img.MIMEType, len(img.Data), why)}
+	}
+	mime := strings.ToLower(strings.TrimSpace(strings.SplitN(img.MIMEType, ";", 2)[0]))
+	switch mime {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+	default:
+		return note(mime + " is not a type a model takes: not kept")
+	}
+	if int64(len(img.Data)) > s.opts.MaxImageBytes {
+		return note(fmt.Sprintf("over the %d-byte limit: not kept", s.opts.MaxImageBytes))
+	}
+	art, err := s.opts.Blobs.Put(ctx, session, mime, img.Data, "mcp:"+srv.Name, s.opts.Clock.Now())
+	if err != nil {
+		return note("could not be kept: the blob store did not take it")
+	}
+	handle, _ := json.Marshal(domain.ImageRef{Artifact: art.Ref, Scope: session, MIME: mime, Bytes: int64(len(img.Data))})
+	return domain.Part{Type: domain.PartInputImage, Image: handle}
 }
 
 // resultJSON renders a tool result for the journal and the model: the
