@@ -163,6 +163,7 @@ func TestAPartitionEraseDestroysItsContentKeyWhateverSourceSealsIt(t *testing.T)
 			}
 			for _, s := range []string{ash, ember} {
 				arbortest.CloseAndWait(t, n, s, arbortest.Caller{Identity: arbortest.Service})
+				n.WaitAtRest(s) // the pump's appends to the streams read below are made
 			}
 
 			// the copy of the volume: every sealed text in the database, and in the
